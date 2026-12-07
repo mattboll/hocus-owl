@@ -641,7 +641,7 @@ async fn sync_13_a_send_whose_base_changed_stops_at_the_check() {
 /// reaches the submission server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sync_13_the_runner_gives_nothing_of_a_send_whose_base_changed() {
-    use crate::outbox::{mails, password, responder, run, server_of, until};
+    use crate::outbox::{Signer, mails, password, responder, run, server_of, until};
 
     let sandbox = Sandbox::new();
     let lot = Lot::new(&sandbox, Kind::Gmail);
@@ -684,9 +684,11 @@ async fn sync_13_the_runner_gives_nothing_of_a_send_whose_base_changed() {
     let running = run(
         &lot.bench,
         lot.storage.clone(),
-        &id,
-        ME,
-        password(&id),
+        Signer {
+            id: &id,
+            address: ME,
+            sign_in: password(&id),
+        },
         server_of(&smtp),
         &post,
         &wire,

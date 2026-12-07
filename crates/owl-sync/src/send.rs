@@ -135,6 +135,18 @@ struct Server {
     service: &'static str,
 }
 
+/// One record's sending: what each of its sends reads besides its
+/// targets, and the steps it committed so far.
+struct Pass<'a> {
+    server: &'a Server,
+    id: RecordId,
+    /// An undo, or a return: a store waits on the modseq it read
+    /// (`UNCHANGEDSINCE`).
+    undo: bool,
+    /// The record's steps committed in this sending (SYNC-06).
+    step: u32,
+}
+
 /// Targets by their index among a record's, each at its place.
 type Members = Vec<(usize, Uid)>;
 
@@ -524,20 +536,23 @@ impl<'s, S: Storage> Sender<'s, S> {
         let returning = record.who.origin == Origin::Later;
         let undo = record.undoes.is_some() || returning;
         let deciding = undo && record.state == RecordState::Sending;
-        let mut step = 0u32;
         if matches!(record.kind, GestureKind::Trash | GestureKind::Untrash) {
-            self.trash(session, server, record, &mut runs, deciding, &mut step)
+            self.trash(session, server, record, &mut runs, deciding)
                 .await?;
         } else {
             self.read(session, server, &mut runs, deciding, returning)
                 .await
                 .map_err(|f| self.stop(f, false))?;
+            let mut pass = Pass {
+                server,
+                id,
+                undo,
+                step: 0,
+            };
             if server.gmail {
-                self.gmail(session, server, id, &mut runs, undo, &mut step)
-                    .await?;
+                self.gmail(session, &mut pass, &mut runs).await?;
             } else {
-                self.plain(session, server, id, &mut runs, undo, &mut step)
-                    .await?;
+                self.plain(session, &mut pass, &mut runs).await?;
             }
         }
         let answered: Vec<Answered> = runs
@@ -664,15 +679,11 @@ impl<'s, S: Storage> Sender<'s, S> {
 
     // --- Gmail: everything in All Mail, by labels and flags ---
 
-    #[allow(clippy::too_many_arguments)]
     async fn gmail(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
-        undo: bool,
-        step: &mut u32,
     ) -> Result<(), Stop> {
         // Adds before removes (section 2): a stop between leaves a message
         // with both, never with neither.
@@ -694,10 +705,8 @@ impl<'s, S: Storage> Sender<'s, S> {
             if members.is_empty() {
                 continue;
             }
-            self.store_op(
-                session, server, id, runs, &members, &delta, &attribute, undo, step,
-            )
-            .await?;
+            self.store_op(session, pass, runs, &members, &delta, &attribute)
+                .await?;
         }
         Ok(())
     }
@@ -705,23 +714,19 @@ impl<'s, S: Storage> Sender<'s, S> {
     /// One `UID STORE` of `delta` on the members' places, in chunks, each
     /// chunk's step committed before the next; a `NO` on several sent again
     /// one by one, so only those the server refuses are refused.
-    #[allow(clippy::too_many_arguments)]
     async fn store_op(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
         members: &[usize],
         delta: &Delta,
         attribute: &Attribute,
-        undo: bool,
-        step: &mut u32,
     ) -> Result<(), Stop> {
         // Each member at its place: the mailbox to select, its UID there.
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let at = place_for(&runs[i], server);
+            let at = place_for(&runs[i], pass.server);
             match at {
                 Some(uid) => by_mailbox
                     .entry(uid.mailbox.clone())
@@ -733,26 +738,24 @@ impl<'s, S: Storage> Sender<'s, S> {
         for (mailbox, members) in by_mailbox {
             self.select(session, &mailbox).await?;
             for chunk in members.chunks(CHUNK) {
-                self.store_chunk(session, server, runs, chunk, delta, undo)
-                    .await?;
-                self.step_done(id, step, Vec::new()).await?;
+                self.store_chunk(session, pass, runs, chunk, delta).await?;
+                self.step_done(pass.id, &mut pass.step, Vec::new()).await?;
             }
         }
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn store_chunk(
         &self,
         session: &mut GestureSession,
-        server: &Server,
+        pass: &Pass<'_>,
         runs: &mut [Run],
         chunk: &[(usize, Uid)],
         delta: &Delta,
-        undo: bool,
     ) -> Result<(), Stop> {
+        let server = pass.server;
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
-        let since = (undo && server.condstore)
+        let since = (pass.undo && server.condstore)
             .then(|| chunk.iter().filter_map(|(i, _)| runs[*i].modseq).max())
             .flatten();
         match session.uid_store(&uids, delta, since).await {
@@ -779,11 +782,10 @@ impl<'s, S: Storage> Sender<'s, S> {
                     for one in chunk {
                         Box::pin(self.store_chunk(
                             session,
-                            server,
+                            pass,
                             runs,
                             std::slice::from_ref(one),
                             delta,
-                            undo,
                         ))
                         .await?;
                     }
@@ -897,16 +899,13 @@ impl<'s, S: Storage> Sender<'s, S> {
 
     // --- a plain server: flags where each message is, moves for places ---
 
-    #[allow(clippy::too_many_arguments)]
     async fn plain(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
-        undo: bool,
-        step: &mut u32,
     ) -> Result<(), Stop> {
+        let server = pass.server;
         // Flags first, where the message is now: a stop before its move
         // leaves it read in the inbox, or unread in the archive.
         let mut flags: BTreeMap<(bool, Attribute), Vec<usize>> = BTreeMap::new();
@@ -939,10 +938,8 @@ impl<'s, S: Storage> Sender<'s, S> {
         }
         for ((remove, attribute), members) in flags {
             let delta = plain_delta(&attribute, !remove);
-            self.store_op(
-                session, server, id, runs, &members, &delta, &attribute, undo, step,
-            )
-            .await?;
+            self.store_op(session, pass, runs, &members, &delta, &attribute)
+                .await?;
         }
         for (dest, members) in moving {
             let members: Vec<usize> = members
@@ -980,8 +977,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                     }
                 },
             };
-            self.move_op(session, server, id, runs, &members, &to, step)
-                .await?;
+            self.move_op(session, pass, runs, &members, &to).await?;
         }
         Ok(())
     }
@@ -1072,18 +1068,15 @@ impl<'s, S: Storage> Sender<'s, S> {
     /// The members moved from where they are to `to`: `UID MOVE`, or a copy
     /// checked by `COPYUID`, then `\Deleted` and `UID EXPUNGE` of exactly
     /// those UIDs; the copies kept by their step first (SYNC-04).
-    #[allow(clippy::too_many_arguments)]
     async fn move_op(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
         members: &[usize],
         to: &str,
-        step: &mut u32,
     ) -> Result<(), Stop> {
-        if !server.uidplus {
+        if !pass.server.uidplus {
             for &i in members {
                 runs[i].result = Some(TargetResult::Refused(NO_UIDPLUS.to_owned()));
             }
@@ -1123,28 +1116,25 @@ impl<'s, S: Storage> Sender<'s, S> {
                     .cloned()
                     .partition(|(i, _)| runs[*i].copied.as_ref().is_some_and(|c| c.mailbox == to));
                 if !fresh.is_empty() {
-                    self.move_chunk(session, server, id, runs, &fresh, to, step)
-                        .await?;
+                    self.move_chunk(session, pass, runs, &fresh, to).await?;
                 }
                 if !copied.is_empty() {
-                    self.end_move(session, runs, &copied, step, id).await?;
+                    self.end_move(session, pass, runs, &copied).await?;
                 }
             }
         }
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn move_chunk(
         &self,
         session: &mut GestureSession,
-        server: &Server,
-        id: RecordId,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
         chunk: &[(usize, Uid)],
         to: &str,
-        step: &mut u32,
     ) -> Result<(), Stop> {
+        let server = pass.server;
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
         let moved = if server.moves {
             session.uid_move(&uids, to).await
@@ -1189,7 +1179,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                 run.answer.moved = Some((from.clone(), dest(from.uid.get())));
                 run.sent_to = Some(from.clone());
             }
-            self.step_done(id, step, Vec::new()).await?;
+            self.step_done(pass.id, &mut pass.step, Vec::new()).await?;
             return Ok(());
         }
         // Without MOVE: only what `COPYUID` names as copied is removed
@@ -1208,9 +1198,9 @@ impl<'s, S: Storage> Sender<'s, S> {
                 }
             }
         }
-        self.step_done(id, step, kept).await?;
+        self.step_done(pass.id, &mut pass.step, kept).await?;
         if !copied.is_empty() {
-            self.end_move(session, runs, &copied, step, id).await?;
+            self.end_move(session, pass, runs, &copied).await?;
         }
         Ok(())
     }
@@ -1220,10 +1210,9 @@ impl<'s, S: Storage> Sender<'s, S> {
     async fn end_move(
         &self,
         session: &mut GestureSession,
+        pass: &mut Pass<'_>,
         runs: &mut [Run],
         chunk: &[(usize, Uid)],
-        step: &mut u32,
-        id: RecordId,
     ) -> Result<(), Stop> {
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
         if let Err(e) = session.uid_expunge(&uids).await {
@@ -1243,7 +1232,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             run.answer.moved = Some((from.clone(), run.copied.clone()));
             run.sent_to = Some(from.clone());
         }
-        self.step_done(id, step, Vec::new()).await?;
+        self.step_done(pass.id, &mut pass.step, Vec::new()).await?;
         Ok(())
     }
 }

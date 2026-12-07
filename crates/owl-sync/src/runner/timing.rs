@@ -44,6 +44,18 @@ pub(super) struct Due {
     pub(super) inbox: Instant,
 }
 
+/// What the catch-ups' timing reads of the account at a turn.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Pace<'a> {
+    pub(super) sched: &'a Schedule,
+    pub(super) gmail: bool,
+    pub(super) on_demand: bool,
+    /// "Too many connections": INBOX polled.
+    pub(super) crowded: bool,
+    /// When the account was woken: INBOX is caught up `sched.gather` after.
+    pub(super) woken_at: Option<Instant>,
+}
+
 /// Far enough to never come.
 const FAR: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
 
@@ -57,17 +69,14 @@ impl Due {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn pick(
-        &self,
-        now: Instant,
-        woken_at: Option<Instant>,
-        sched: &Schedule,
-        gmail: bool,
-        on_demand: bool,
-        crowded: bool,
-        full: bool,
-    ) -> Option<Which> {
+    pub(super) fn pick(&self, now: Instant, pace: &Pace<'_>, full: bool) -> Option<Which> {
+        let Pace {
+            sched,
+            gmail,
+            on_demand,
+            crowded,
+            woken_at,
+        } = *pace;
         if full || self.all <= now {
             return Some(Which::All);
         }
@@ -89,14 +98,14 @@ impl Due {
         None
     }
 
-    pub(super) fn next(
-        &self,
-        woken_at: Option<Instant>,
-        sched: &Schedule,
-        gmail: bool,
-        on_demand: bool,
-        crowded: bool,
-    ) -> Instant {
+    pub(super) fn next(&self, pace: &Pace<'_>) -> Instant {
+        let Pace {
+            sched,
+            gmail,
+            on_demand,
+            crowded,
+            woken_at,
+        } = *pace;
         let mut next = self.all;
         if on_demand {
             return next;

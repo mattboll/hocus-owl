@@ -13,7 +13,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
 use tokio::time::sleep_until;
 
-use super::timing::{interrupted, link_lost, sleep_until_utc, until_true};
+use super::timing::{Pace, interrupted, link_lost, sleep_until_utc, until_true};
 use super::{Conn, Control, CopyWait, End, Runner, Shared, State, Work};
 use crate::catch_up::{CatchUp, Which};
 use crate::clock::Clock;
@@ -206,15 +206,14 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         if self.lookups.is_waiting() {
             return self.serve_lookups(w, live).await;
         }
-        let which = w.due.pick(
-            now,
-            live.woken_at,
-            &sched,
-            live.gmail,
-            self.on_demand(),
+        let pace = Pace {
+            sched: &sched,
+            gmail: live.gmail,
+            on_demand: self.on_demand(),
             crowded,
-            w.full,
-        );
+            woken_at: live.woken_at,
+        };
+        let which = w.due.pick(now, &pace, w.full);
         if let Some(which) = which {
             return self.catch_up(w, live, which).await;
         }
@@ -423,9 +422,13 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let sched = *self.schedule();
         w.copy_wait = CopyWait::None;
         sh.set(State::Copying);
-        let next_due = w
-            .due
-            .next(live.woken_at, &sched, live.gmail, self.on_demand(), crowded);
+        let next_due = w.due.next(&Pace {
+            sched: &sched,
+            gmail: live.gmail,
+            on_demand: self.on_demand(),
+            crowded,
+            woken_at: live.woken_at,
+        });
         let (renew_at, resumed) = (live.renew_at, live.resumed);
         // A control waiting (a stop, a catch-up asked) is read by the next
         // turn, after this batch.
@@ -487,9 +490,13 @@ impl<S: Storage, C: Clock, I: SignIn + Send + Sync> Runner<S, C, I> {
         let sched = *self.schedule();
         let crowded = w.crowded_until.is_some_and(|t| t > now);
         sh.set(self.resting(w, state.paused));
-        let mut deadline = w
-            .due
-            .next(live.woken_at, &sched, live.gmail, false, crowded);
+        let mut deadline = w.due.next(&Pace {
+            sched: &sched,
+            gmail: live.gmail,
+            on_demand: false,
+            crowded,
+            woken_at: live.woken_at,
+        });
         deadline = deadline.min(live.last_used + sched.heartbeat);
         if let Some(r) = live.renew_at {
             deadline = deadline.min(r);

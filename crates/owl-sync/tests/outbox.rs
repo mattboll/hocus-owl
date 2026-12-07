@@ -227,20 +227,29 @@ impl Running {
     }
 }
 
-/// Runs the account `id` (address `address`) on `storage`, signing in with
-/// `sign_in`, its outbox to `smtp`, told by `post`; its verbs in `wire`.
-#[allow(clippy::too_many_arguments)]
+/// The account a test runs: its id, its address, how it signs in.
+pub(crate) struct Signer<'a, I> {
+    pub(crate) id: &'a AccountId,
+    pub(crate) address: &'a str,
+    pub(crate) sign_in: I,
+}
+
+/// Runs the account `signer` on `storage`, its outbox to `smtp`, told by
+/// `post`; its verbs in `wire`.
 pub(crate) fn run<I: SignIn + Send + Sync + 'static>(
     bench: &Bench<'_>,
     storage: Arc<StoreThread>,
-    id: &AccountId,
-    address: &str,
-    sign_in: I,
+    signer: Signer<'_, I>,
     smtp: owl_smtp::Server,
     post: &Post,
     wire: &Wire,
     schedule: Schedule,
 ) -> Running {
+    let Signer {
+        id,
+        address,
+        sign_in,
+    } = signer;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::DEBUG)
         .with_test_writer()
@@ -387,9 +396,11 @@ async fn sync_11_gmail_files_the_copy_and_nothing_is_appended() {
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -456,9 +467,11 @@ async fn sync_20_a_cut_after_the_dot_is_found_in_all_mail_and_never_sent_again()
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -495,9 +508,11 @@ async fn sync_20_a_message_not_found_goes_again_only_on_renvoyer_with_the_same_b
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -580,9 +595,11 @@ async fn sync_21_envoyer_twice_and_a_restart_during_the_hold_send_once() {
     let first = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -595,9 +612,11 @@ async fn sync_21_envoyer_twice_and_a_restart_during_the_hold_send_once() {
     let second = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -644,9 +663,11 @@ async fn sync_23_one_refused_one_deferred_one_at_once() {
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -743,9 +764,11 @@ async fn sync_24_each_account_submits_as_itself() {
     let a = run(
         &bench,
         work.clone(),
-        &account(),
-        ADA,
-        token_of(&account(), ADA),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: token_of(&account(), ADA),
+        },
         server_of(&smtp),
         &Post::default(),
         &work_wire,
@@ -754,9 +777,11 @@ async fn sync_24_each_account_submits_as_itself() {
     let b = run(
         &bench,
         home.clone(),
-        &perso,
-        PERSO,
-        token_of(&perso, PERSO),
+        Signer {
+            id: &perso,
+            address: PERSO,
+            sign_in: token_of(&perso, PERSO),
+        },
         server_of(&smtp),
         &Post::default(),
         &home_wire,
@@ -809,9 +834,11 @@ async fn a_line_the_guard_refuses_is_never_written_and_the_account_is_in_error()
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         server_of(&smtp),
         &post,
         &wire,
@@ -952,9 +979,11 @@ fn s30_a_kill_after_each_move_of_a_send_ends_with_one_submission() {
             let running = run(
                 &bench,
                 storage.clone(),
-                &account(),
-                ADA,
-                password(&account()),
+                Signer {
+                    id: &account(),
+                    address: ADA,
+                    sign_in: password(&account()),
+                },
                 server_of(&smtp),
                 &post,
                 &Wire::default(),
@@ -1060,9 +1089,11 @@ async fn plain_sent_once_then_its_copy_appended_to_sent_with_its_bcc() {
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1170,9 +1201,11 @@ async fn plain_sync_14_an_append_whose_answer_was_cut_is_found_not_made_twice() 
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1235,9 +1268,11 @@ async fn plain_sync_22_a_copy_refused_leaves_the_mail_sent_and_goes_once_room_is
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1296,9 +1331,11 @@ async fn plain_sync_11_a_server_filing_its_own_is_found_before_any_append() {
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1370,9 +1407,11 @@ async fn plain_sync_11_a_server_filing_late_shows_two_copies_once_then_none_is_a
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1436,9 +1475,11 @@ async fn plain_sync_20_a_cut_after_the_dot_asks_at_once_and_nothing_goes_by_itse
     let running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1514,9 +1555,11 @@ async fn plain_a_server_without_tls_or_plain_is_said_and_nothing_goes() {
     let mut running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1544,9 +1587,11 @@ async fn plain_a_server_without_tls_or_plain_is_said_and_nothing_goes() {
     let mut running = run(
         &bench,
         storage.clone(),
-        &account(),
-        ADA,
-        password(&account()),
+        Signer {
+            id: &account(),
+            address: ADA,
+            sign_in: password(&account()),
+        },
         plain_server_of(&smtp),
         &post,
         &wire,
@@ -1622,9 +1667,11 @@ fn plain_s30_a_kill_after_each_step_of_a_send_ends_with_one_submission_and_one_c
             let running = run(
                 &bench,
                 storage.clone(),
-                &account(),
-                ADA,
-                password(&account()),
+                Signer {
+                    id: &account(),
+                    address: ADA,
+                    sign_in: password(&account()),
+                },
                 plain_server_of(&smtp),
                 &post,
                 &Wire::default(),
