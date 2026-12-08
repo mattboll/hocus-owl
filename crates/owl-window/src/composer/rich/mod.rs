@@ -357,11 +357,17 @@ impl Ed<'_> {
 
     /// A paste that offered HTML (section 4.4): its text, and its
     /// formats mapped to the list by the reader's mapping, laid on it; one
-    /// step of the history.
-    pub fn paste_html(&mut self, html: &str) {
+    /// step of the history. False, and nothing done, when the HTML holds
+    /// no words (an image alone, an empty offer): the clipboard's text is
+    /// the paste then (#217).
+    pub fn paste_html(&mut self, html: &str) -> bool {
         let read = rich::read(html);
+        if read.text.trim().is_empty() {
+            return false;
+        }
         if self.rich.plain || read.formats.is_plain() {
-            return self.edit(Action::Edit(Edit::Paste(Arc::new(read.text))));
+            self.edit(Action::Edit(Edit::Paste(Arc::new(read.text))));
+            return true;
         }
         let before = self.rich.beside();
         let text = plain(self.content);
@@ -404,6 +410,7 @@ impl Ed<'_> {
         self.rich.pending = None;
         self.history
             .record(text, cursor, before, self.content, self.rich.beside());
+        true
     }
 
     /// The text set whole (a list's marks changed), the caret moved with

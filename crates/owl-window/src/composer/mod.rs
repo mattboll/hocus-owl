@@ -1183,17 +1183,23 @@ impl Composer {
                 iced::widget::operation::focus(text_id())
             }
             Msg::Paste => Task::perform(clipboard_html(), Msg::Pasted),
-            Msg::Pasted(Some(html)) if !draft.rich.plain => {
-                draft.ed().paste_html(&html);
-                draft.changed()
+            Msg::Pasted(html) => {
+                let pasted = html
+                    .filter(|_| !draft.rich.plain)
+                    .is_some_and(|html| draft.ed().paste_html(&html));
+                if pasted {
+                    draft.changed()
+                } else {
+                    // No HTML, HTML without words, or plain text: the
+                    // text, as iced pastes it.
+                    iced::clipboard::read().map(|text| match text {
+                        Some(text) => Msg::Edit(iced::widget::text_editor::Action::Edit(
+                            iced::widget::text_editor::Edit::Paste(Arc::new(text)),
+                        )),
+                        None => Msg::Done,
+                    })
+                }
             }
-            // No HTML (or plain text): the text, as iced pastes it.
-            Msg::Pasted(_) => iced::clipboard::read().map(|text| match text {
-                Some(text) => Msg::Edit(iced::widget::text_editor::Action::Edit(
-                    iced::widget::text_editor::Edit::Paste(Arc::new(text)),
-                )),
-                None => Msg::Done,
-            }),
             Msg::Unlink => {
                 if draft.ed().unlink() {
                     draft.changed()

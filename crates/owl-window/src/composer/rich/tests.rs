@@ -201,6 +201,45 @@ fn a_paste_of_html_keeps_what_the_list_holds_and_drops_the_rest() {
 }
 
 #[test]
+fn html_without_words_is_left_to_the_clipboards_text() {
+    // An image alone, or an empty offer: nothing done, the text is pasted
+    // instead (#217).
+    for html in [
+        "",
+        "<img src=\"cid:logo\">",
+        "<meta charset='utf-8'><p> </p>",
+    ] {
+        let mut f = Fixture::new("Avant ");
+        assert!(!f.ed().paste_html(html), "{html:?}");
+        assert_eq!(f.text(), "Avant ");
+        assert!(!f.ed().undo());
+    }
+    // What browsers, office suites and editors put there keeps its words.
+    for (html, words) in [
+        (
+            "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">\
+             <html><body>\n<!--StartFragment--><span>Bonjour</span><!--EndFragment-->\n</body></html>",
+            "Avant Bonjour",
+        ),
+        (
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title></title>\
+             <style type=\"text/css\">p { margin: 0 }</style></head>\
+             <body lang=\"fr-FR\"><p>un</p><p>deux</p></body></html>",
+            "Avant un\ndeux",
+        ),
+        (
+            "<meta charset='utf-8'><div style=\"color: #d4d4d4;white-space: pre;\">\
+             <div><span>let a = 1;</span></div></div>",
+            "Avant let a = 1;",
+        ),
+    ] {
+        let mut f = Fixture::new("Avant ");
+        assert!(f.ed().paste_html(html), "{html:?}");
+        assert_eq!(f.text(), words);
+    }
+}
+
+#[test]
 fn a_paste_in_plain_text_keeps_only_the_words() {
     let mut f = Fixture::new("");
     f.rich.plain = true;
