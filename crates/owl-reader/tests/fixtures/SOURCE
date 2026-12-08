@@ -43,4 +43,8 @@ People, companies and addresses are invented (RFC 2606 domains).
   writes it (XHTML 1.0 Transitional, the limited-quirks mode): three
   lines of 13 px text on 16 px lines in a `font-size:0` cell; its
   amounts invented.
+- cell-lines.html (#222): a shop's shipping notice (XHTML 1.0
+  Transitional): three lines broken by `<br />` written directly in a
+  table cell, then three in a `div`, all 16 px Arial on `normal` lines.
+  Its shop, order and addresses invented.
 - cerberus/: third-party, see its SOURCE.

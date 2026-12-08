@@ -53,7 +53,7 @@ fn root(doc: &BaseDocument) -> Option<NodeId> {
         .find_map(|s| doc.query_selector(s).ok().flatten())
 }
 
-fn qual(name: &str) -> QualName {
+pub(super) fn qual(name: &str) -> QualName {
     QualName::new(None, ns!(html), LocalName::from(name))
 }
 
@@ -63,7 +63,7 @@ pub(super) fn attr_name(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
 }
 
-fn attr(name: &str, value: &str) -> Attribute {
+pub(super) fn attr(name: &str, value: &str) -> Attribute {
     Attribute {
         name: attr_name(name),
         value: value.to_owned(),

@@ -20,6 +20,8 @@ use style::values::computed::LengthPercentage;
 use style::values::computed::font::LineHeight;
 use style::values::specified::box_::DisplayOutside;
 
+use super::breaks;
+
 /// The mode a doctype puts a browser in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -252,7 +254,7 @@ fn holds_inline_without_text(doc: &BaseDocument, node: &Node) -> bool {
                 }
             }
             NodeData::Element(e) => {
-                if &*e.name.local == "br" {
+                if matches!(&*e.name.local, "br" | breaks::HOLDER) {
                     return false;
                 }
                 inline |= child.primary_styles().is_some_and(|s| {
