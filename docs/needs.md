@@ -276,6 +276,11 @@ assistant to say.
    2026-11-22: after a search, "Tout cocher" then "Corbeille" on a whole
    sender's mail), confirmed with the count, undoable at once, recoverable
    from the Trash for 30 days. hocus-owl never empties the Trash.
+   Reporting mail as spam is treated as the Trash (decided 2026-12-08,
+   #223: Gmail deletes Spam after 30 days): the user's own gesture
+   only, never an agent's, a journal record, undoable at once and with
+   z, and "Pas un spam" brings it back for 30 days. hocus-owl never
+   empties Spam ([spam.md](spec/spam.md)).
 4. **Never send without an explicit gesture** of the user; agents
    prepare drafts, they never send.
 5. **A test account before a real one** for every layer; every pitfall
