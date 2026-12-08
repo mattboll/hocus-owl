@@ -39,4 +39,8 @@ People, companies and addresses are invented (RFC 2606 domains).
   services write it (all styles inline, the system font stack), its
   steps' table headed by a cell of `width: 24px` beside one of
   `width: 100%`. Its service, steps and links invented.
+- quirks-lines.html (#220): an operator's bill as its sender's program
+  writes it (XHTML 1.0 Transitional, the limited-quirks mode): three
+  lines of 13 px text on 16 px lines in a `font-size:0` cell; its
+  amounts invented.
 - cerberus/: third-party, see its SOURCE.

@@ -130,10 +130,10 @@ pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
     parts || widths
 }
 
-/// Appends each fix to its part's `style` and lays the document out again.
-/// A fix given once already is not given again: a part the cascade keeps
-/// a block whatever its style says, or a width already widened.
-fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
+/// Appends each fix to its element's `style` and lays the document out
+/// again. A fix given once already is not given again: a part the cascade
+/// keeps a block whatever its style says, or a width already widened.
+pub(super) fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
     let fixes: Vec<(NodeId, String)> = fixes
         .into_iter()
         .filter_map(|(id, fix)| {

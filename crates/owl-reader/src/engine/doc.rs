@@ -24,6 +24,7 @@ use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
 use super::inspect::{Inspection, Numbering, inspect};
+use super::quirks::{self, Mode};
 use super::select::{self, Place, Span, Unit};
 use super::{fold, tables};
 use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
@@ -153,10 +154,15 @@ fn viewport(css_width: f32, dpr: f32, theme: Theme) -> Viewport {
 /// `data:` URLs lay out again). What Blitz would lose of a table is put
 /// back after each pass (`tables`), at each width: `@media` rules change
 /// with it.
-fn settle(doc: &mut BaseDocument) {
+fn settle(doc: &mut BaseDocument, mode: Mode) {
+    let card = doc.query_selector(".hm").ok().flatten();
     for _ in 0..4 {
         doc.resolve(0.0);
         tables::keep_in_tables(doc);
+        if let Some(card) = card.filter(|_| mode != Mode::Standards) {
+            let fixes = quirks::line_heights(doc, card);
+            tables::give(doc, fixes);
+        }
         if !doc.has_changes() {
             break;
         }
@@ -199,6 +205,14 @@ pub struct Pane<'a> {
     pub scale: f32,
 }
 
+/// A page to lay out: its HTML, whose it is, and the mode its mail was
+/// written for (ours are in the standards mode).
+pub struct Page<'a> {
+    pub html: &'a str,
+    pub source: Source,
+    pub mode: Mode,
+}
+
 /// Whose page it is, and how wide.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -222,13 +236,17 @@ impl Doc {
     /// `background`.
     pub fn new(
         id: u64,
-        page: &str,
-        source: Source,
+        page: Page,
         pane: &Pane,
         theme: Theme,
         background: Color,
         history: Option<&protocol::History>,
     ) -> (Doc, Inspection) {
+        let Page {
+            html: page,
+            source,
+            mode,
+        } = page;
         let (scale, width) = (pane.scale, pane.width as f32);
         // A designed mail keeps its page whatever the body's width.
         let width = match source {
@@ -252,7 +270,7 @@ impl Doc {
         // The history folds before anything is laid out: the page's size
         // is the folded one's.
         let folded = history.and_then(|h| fold::fold(&mut html, h, theme));
-        settle(&mut html);
+        settle(&mut html, mode);
 
         let mut zoom = 1.0;
         let card = html.query_selector(".hm").ok().flatten();
@@ -272,7 +290,7 @@ impl Doc {
             if natural > css_width + 0.5 {
                 css_width = (natural + TEXT_MARGIN).min(width);
                 html.set_viewport(viewport(css_width, scale, theme));
-                settle(&mut html);
+                settle(&mut html, mode);
             }
         }
         if source != Source::Generated && css_width >= width {
@@ -281,12 +299,12 @@ impl Doc {
                 zoom = (width / natural).max(MIN_ZOOM);
                 css_width = width / zoom;
                 html.set_viewport(viewport(css_width, scale * zoom, theme));
-                settle(&mut html);
+                settle(&mut html, mode);
                 let wider = reach(&html).min(MAX_CSS_WIDTH);
                 if wider > css_width + 0.5 {
                     css_width = wider;
                     html.set_viewport(viewport(css_width, scale * zoom, theme));
-                    settle(&mut html);
+                    settle(&mut html, mode);
                 }
             }
         }

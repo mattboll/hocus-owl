@@ -21,6 +21,7 @@ use base64::Engine as _;
 
 use super::colour::{self, Rgba};
 use super::fold;
+use super::quirks::{self, Mode};
 use super::sort::{Facts, Kind, Paint, Palette};
 use crate::protocol::{MEASURE, Theme};
 use owl_sanitize::{self as sanitize, css};
@@ -53,6 +54,8 @@ pub struct Cleaned {
     pub own: Own,
     /// The remote images left out, as the mail wrote their URLs.
     pub remote: Vec<String>,
+    /// The mode its doctype puts a browser in.
+    pub mode: Mode,
 }
 
 /// A mail's `<body>`'s own `bgcolor`, `text`, `link` and `style`: put on
@@ -350,6 +353,7 @@ pub fn clean(
         kind,
         own,
         remote,
+        mode: quirks::mode(raw),
     }
 }
 
@@ -559,14 +563,14 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
             fg.css()
         ),
         (Kind::DarkStyles, Theme::Dark) => format!(
-            "background:transparent;color:{};border:1px solid {rim};border-radius:10px;padding:16px;",
+            "background:transparent;color:{};border:1px solid {rim};border-radius:10px;padding:8px;",
             DARK.text.css()
         ),
         (Kind::Designed, Theme::Dark) => format!(
-            "background:#f7f7f5;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:16px;"
+            "background:#f7f7f5;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:8px;"
         ),
         _ => format!(
-            "background:#ffffff;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:16px;"
+            "background:#ffffff;color:#1d2230;border:1px solid {rim};border-radius:10px;padding:8px;"
         ),
     };
     let fit = ".hm img{max-width:100%}.hm table{max-width:100%}";
@@ -603,6 +607,9 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
     if let Some(l) = own.link {
         rules.push_str(&format!(".hm a{{color:{}}}", paint.colour(l).css()));
     }
+    if cleaned.mode == Mode::Quirks {
+        rules.push_str(quirks::TABLES);
+    }
     let scheme = match (kind, theme) {
         (Kind::DarkStyles, _) => "light dark",
         (Kind::Text, Theme::Dark) => "dark",
@@ -622,7 +629,7 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
          <meta name=\"color-scheme\" content=\"{scheme}\"><style>\
          html,body{{margin:0;padding:0;background:{around}}}\
          .hm{{{card}box-sizing:border-box;overflow:hidden;position:relative;\
-         font-family:sans-serif;font-size:14px;line-height:1.4;overflow-wrap:anywhere}}\
+         font-family:sans-serif;font-size:16px;line-height:normal;overflow-wrap:anywhere}}\
          .hm img{{height:auto}}{fit}\
          .hm table[align=\"center\" i]{{margin-left:auto;margin-right:auto}}{rules}\
          </style><style>{}</style></head><body><div class=\"hm\"{inline}>{}</div></body></html>",

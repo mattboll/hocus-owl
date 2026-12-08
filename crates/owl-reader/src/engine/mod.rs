@@ -11,6 +11,7 @@ mod fold;
 mod fonts;
 mod inspect;
 mod plain;
+mod quirks;
 mod select;
 mod sort;
 mod tables;
@@ -26,7 +27,8 @@ use peniko::Color;
 use crate::protocol::{
     self, Body, ErrorCode, Event, Isolation, LaidOut, Link, Load, Request, Theme,
 };
-use doc::{Doc, Pane, Source};
+use doc::{Doc, Page, Pane, Source};
+use quirks::Mode;
 use sort::Kind;
 
 /// html2text's width for the `t` view: wide, so that sentences stay whole
@@ -224,8 +226,11 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             let page = plain::page(&body, theme);
             let (mut doc, inspection) = Doc::new(
                 id,
-                &page,
-                Source::Generated,
+                Page {
+                    html: &page,
+                    source: Source::Generated,
+                    mode: Mode::Standards,
+                },
                 &pane,
                 theme,
                 background(theme),
@@ -250,8 +255,11 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             let history = history.filter(|_| !plain);
             let (mut mail, mail_view) = Doc::new(
                 id,
-                &page,
-                source,
+                Page {
+                    html: &page,
+                    source,
+                    mode: cleaned.mode,
+                },
                 &pane,
                 paper,
                 background(theme),
@@ -294,8 +302,11 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
             drop(mail);
             let (mut doc, inspection) = Doc::new(
                 id,
-                &page,
-                Source::Generated,
+                Page {
+                    html: &page,
+                    source: Source::Generated,
+                    mode: Mode::Standards,
+                },
                 &pane,
                 theme,
                 background(theme),
