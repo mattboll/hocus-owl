@@ -677,3 +677,27 @@ fn text_with_no_size_is_a_browser_s_16_px() {
     assert!((none.1 - sixteen.1).abs() <= 0.5, "{none:?} {sixteen:?}");
     assert!(none.1 > fourteen.1 + 1.0, "{none:?} {fourteen:?}");
 }
+
+#[test]
+fn what_follows_a_float_as_wide_as_its_cell_goes_below_it() {
+    let mut session = Session::start();
+    // A notification's layout: spacer tables around a table floated by
+    // `align="left"` at the whole width of a centring cell.
+    const SPACER: &str = "<table><tr><td height=\"16\" style=\"padding:0\"></td></tr></table>";
+    let mail = format!(
+        "<table align=\"center\" width=\"100%\" style=\"max-width:544px;margin:0 auto\">\
+         <tr><td align=\"center\" style=\"padding:16px\"><center>\
+         <table align=\"center\" width=\"100%\" style=\"max-width:768px;margin:0 auto\">\
+         <tr><td align=\"center\" style=\"padding:0\">{SPACER}\
+         <table align=\"left\" width=\"100%\"><tr><td align=\"left\">Un nouveau commentaire.</td></tr></table>\
+         {SPACER}</td></tr></table></center></td></tr></table>"
+    );
+    let laid_out = session.load(html(1, &mail));
+    // Nothing beside the page: the mail is not made smaller to fit.
+    assert_eq!(laid_out.zoom, 1.0);
+    for (id, node) in &laid_out.tree.nodes {
+        if let Some(b) = node.bounds() {
+            assert!(b.x1 <= f64::from(laid_out.width) + 0.5, "{id:?} {b:?}");
+        }
+    }
+}
