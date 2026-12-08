@@ -745,8 +745,8 @@ fn an_opening_marks_read_and_undo_skips_it() {
              VALUES (500, 10, 20, 15);
          INSERT INTO conversation_marks (gm_thrid, back_at, back_elsewhere) VALUES (600, 30, 1);",
     );
-    let opening = store.record_opening(THREE).unwrap();
-    store.record_opening(ARCHIVED).unwrap();
+    let opening = store.record_opening(THREE, false).unwrap();
+    store.record_opening(ARCHIVED, false).unwrap();
     let marks: Vec<(i64, Option<i64>, Option<i64>, bool)> = bench
         .sql()
         .prepare("SELECT gm_thrid, on_top_since, back_at, back_elsewhere FROM conversation_marks")
@@ -1166,4 +1166,47 @@ fn a_plain_server_s_archive_folder_as_the_copy_listed_it() {
         reader.archive_folder().unwrap().as_deref(),
         Some("Éléments classés")
     );
+}
+
+/// An agent's tools never touch a spam (spam.md, section 6): each of the
+/// nine tidying tools on a conversation in Spam, found with `in:spam`,
+/// records no message (`move_to_inbox` cannot bring one back), and no
+/// agent can report or un-report one.
+#[test]
+fn an_agent_s_tools_do_nothing_to_a_spam() {
+    let bench = Bench::new();
+    let mut store = seed(&bench);
+    // The archived one filed in Spam: out of All Mail, in `\Junk` only.
+    phone(
+        &bench,
+        r"INSERT INTO mailboxes (id, name, special_use, uidvalidity)
+              VALUES (5, '[Gmail]/Spam', '\Junk', 11);
+          UPDATE locations SET mailbox = 5, uid = 51 WHERE message = 4;
+          INSERT INTO labels (message, label) VALUES (4, 'Projets');",
+    );
+    let tools = [
+        gesture(GestureKind::MarkRead, ARCHIVED),
+        gesture(GestureKind::MarkUnread, ARCHIVED),
+        gesture(GestureKind::Archive, ARCHIVED),
+        gesture(GestureKind::MoveToInbox, ARCHIVED),
+        gesture(GestureKind::Later, ARCHIVED)
+            .with_label(DAY)
+            .until(until()),
+        gesture(GestureKind::AddLabel, ARCHIVED).with_label("Suivi"),
+        gesture(GestureKind::RemoveLabel, ARCHIVED).with_label("Projets"),
+        gesture(GestureKind::MarkImportant, ARCHIVED).with_label("Marqué important"),
+        gesture(GestureKind::UnmarkImportant, ARCHIVED).with_label("Marqué important"),
+    ];
+    for tool in &tools {
+        let recorded = store
+            .record(&agent(), tool, &TIDY, &mut Pace::new(), Instant::now())
+            .unwrap_or_else(|e| panic!("{:?}: {e}", tool.kind));
+        assert_eq!(recorded.messages, 0, "{:?}", tool.kind);
+    }
+    for kind in [GestureKind::Spam, GestureKind::NotSpam] {
+        assert!(record_as(&mut store, &agent(), &gesture(kind, ARCHIVED)).is_err());
+    }
+    let reader = owl_store::Reader::open(&bench.dir, &bench.account).unwrap();
+    let view = reader.view(owl_types::LocalId(4)).unwrap().unwrap();
+    assert!(view.spam && !view.inbox && !view.seen, "{view:?}");
 }

@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use owl_query::{Part, Place, Query, Term};
+use owl_query::{Part, Place, Query, State, Term};
 use owl_types::{ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -47,6 +47,8 @@ pub enum List {
     /// Set aside until a time ("Plus tard", triage.md section 8): soonest
     /// first, each entry's date its due time.
     Later,
+    /// `\Junk` (spam.md, section 3): no folds.
+    Spam,
 }
 
 /// What agents may not read of an account where they read all but what
@@ -170,6 +172,8 @@ pub struct RowRead {
     pub back: Option<Back>,
     /// In the trash: its row offers "Remettre" (section 11).
     pub trashed: bool,
+    /// In Spam: its row offers "Pas un spam" (spam.md, section 3).
+    pub spam: bool,
 }
 
 /// A conversation back in the inbox, as its row says it (triage.md,
@@ -209,6 +213,7 @@ fn query_of(list: List) -> Query {
         parts: match list {
             List::Inbox => vec![place(Place::Inbox)],
             List::Sent => vec![place(Place::Sent)],
+            List::Spam => vec![place(Place::Spam)],
             List::AllMail | List::SetApart | List::Later => Vec::new(),
         },
     }
@@ -601,6 +606,11 @@ pub struct Places {
     pub moves: bool,
     /// A `\Trash` mailbox is known: Corbeille may be offered.
     pub trash: bool,
+    /// A `\Junk` mailbox is known and the server moves with UIDPLUS: the
+    /// Spam entry and its two gestures (spam.md, section 1).
+    pub junk: bool,
+    /// The unread conversations in Spam.
+    pub spam: u64,
 }
 
 /// The sidebar's counts: the lists' own queries, counted by conversation,
@@ -630,12 +640,33 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
         later: later_listing(db)?.entries.len() as u64,
         moves: server_moves(db)?,
         trash: crate::journal::has_trash(db)?,
+        junk: crate::journal::has_junk(db)?,
+        spam: spam_unread(db, snapshot)?,
     })
+}
+
+/// The unread conversations in Spam, as its list shows them.
+fn spam_unread(db: &Connection, snapshot: i64) -> Result<u64, StoreError> {
+    let mut query = query_of(List::Spam);
+    query.parts.push(Part {
+        span: 0..0,
+        negated: false,
+        operator: None,
+        value: String::new(),
+        term: Term::Is(State::Unread),
+    });
+    let Built { mut ctes, bind } = build(db, &query, None, snapshot)?;
+    ctes.push("groups AS (SELECT c FROM matched GROUP BY c)".to_owned());
+    let sql = format!("WITH {} SELECT count(*) FROM groups", ctes.join(", "));
+    let n: i64 = db
+        .query_row(&sql, params_from_iter(&bind), |r| r.get(0))
+        .map_err(StoreError::sqlite("counting Spam"))?;
+    Ok(n as u64)
 }
 
 /// Whether the server moves with UIDPLUS: unknown until it was seen
 /// (Gmail and most servers do), refused only once it said it does not.
-fn server_moves(db: &Connection) -> Result<bool, StoreError> {
+pub(crate) fn server_moves(db: &Connection) -> Result<bool, StoreError> {
     let uidplus: Option<bool> = db
         .query_row("SELECT server_uidplus FROM meta WHERE id = 1", [], |r| {
             r.get(0)
@@ -902,6 +933,9 @@ pub(crate) fn rows(
         let trashed = members
             .iter()
             .any(|id| views.get(id).is_some_and(|v| v.trashed));
+        let spam = members
+            .iter()
+            .any(|id| views.get(id).is_some_and(|v| v.spam));
         let pendings = members.iter().filter_map(|id| views.get(id)?.pending);
         let pending = pendings.max_by_key(|p| match p {
             Pending::Refused => 3,
@@ -948,6 +982,7 @@ pub(crate) fn rows(
             later: later.get(&conversation.key()).copied(),
             back: back.get(&conversation.key()).and_then(Back::of),
             trashed,
+            spam,
         });
     }
     Ok(out)

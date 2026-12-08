@@ -48,6 +48,12 @@ pub(super) fn gmail_labels(
     flags: &[String],
     utf8: bool,
 ) -> String {
+    // Spam takes a message out of every label, `\Inbox` included (spam.md,
+    // section 4); its keywords stay in Dovecot, so labels Gmail would keep
+    // come back with it out of Spam.
+    if mailbox == Some("Junk") {
+        return "()".to_owned();
+    }
     let has = |home: &str| flags.iter().any(|f| f == home);
     let place = match mailbox {
         Some("INBOX") if from_inbox => None,

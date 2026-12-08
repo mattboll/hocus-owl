@@ -42,6 +42,10 @@ pub enum Act {
     Untrash,
     /// "Pas important", on a mail an agent marked (section 9).
     Unimportant,
+    /// "Signaler comme spam", `!` (spam.md, section 5).
+    Spam,
+    /// "Pas un spam", `!` in Spam.
+    NotSpam,
 }
 
 impl Act {
@@ -55,6 +59,8 @@ impl Act {
             Act::Trash => GestureKind::Trash,
             Act::Untrash => GestureKind::Untrash,
             Act::Unimportant => GestureKind::UnmarkImportant,
+            Act::Spam => GestureKind::Spam,
+            Act::NotSpam => GestureKind::NotSpam,
         }
     }
 
@@ -74,7 +80,8 @@ impl Act {
             Act::Archive => place == Place::Inbox,
             Act::Later { .. } => place == Place::Inbox,
             Act::ToInbox => place == Place::Later,
-            Act::Trash => true,
+            Act::Trash | Act::Spam => true,
+            Act::NotSpam => place == Place::Spam,
             Act::Untrash | Act::Read | Act::Unread | Act::Unimportant => false,
         }
     }
@@ -82,12 +89,14 @@ impl Act {
 
 /// The gestures an account's server lets the window offer (section 12,
 /// choice 7): without UIDPLUS, no Ranger, Plus tard nor Corbeille;
-/// without a `\Trash` mailbox, no Corbeille.
+/// without a `\Trash` mailbox, no Corbeille; without `\Junk`, no Spam
+/// (spam.md, section 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offers {
     pub archive: bool,
     pub later: bool,
     pub trash: bool,
+    pub spam: bool,
 }
 
 impl Offers {
@@ -96,14 +105,17 @@ impl Offers {
         archive: true,
         later: true,
         trash: true,
+        spam: true,
     };
 
-    /// What `moves` (UIDPLUS) and `trash` (a `\Trash` mailbox) allow.
-    pub fn of(moves: bool, trash: bool) -> Offers {
+    /// What `moves` (UIDPLUS), `trash` (a `\Trash` mailbox) and `junk` (a
+    /// `\Junk` one) allow.
+    pub fn of(moves: bool, trash: bool, junk: bool) -> Offers {
         Offers {
             archive: moves,
             later: moves,
             trash: moves && trash,
+            spam: moves && junk,
         }
     }
 
@@ -112,6 +124,7 @@ impl Offers {
             Act::Archive => self.archive,
             Act::Later { .. } => self.later,
             Act::Trash => self.trash,
+            Act::Spam | Act::NotSpam => self.spam,
             Act::Read | Act::Unread | Act::ToInbox | Act::Untrash | Act::Unimportant => true,
         }
     }
@@ -122,6 +135,7 @@ impl Offers {
             archive: self.archive && other.archive,
             later: self.later && other.later,
             trash: self.trash && other.trash,
+            spam: self.spam && other.spam,
         }
     }
 }
@@ -141,6 +155,8 @@ pub enum Key {
     Later,
     /// `#`: the Trash's sheet, for what is checked.
     Trash,
+    /// `!`: report as spam; in Spam, not spam.
+    Spam,
     /// `*`, then `a` (all) or `n` (none).
     Star,
     All,
@@ -321,6 +337,10 @@ pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>, clock: &Clock) 
         (Act::ToInbox, ..) => words::to_inbox(lang, n_),
         (Act::Unimportant, 1, Some(subject)) => words::unimportant_one(lang, quoted(subject)),
         (Act::Unimportant, ..) => words::unimportant(lang, n_),
+        (Act::Spam, 1, Some(subject)) => words::spam_one(lang, quoted(subject)),
+        (Act::Spam, ..) => words::spam(lang, n_),
+        (Act::NotSpam, 1, Some(subject)) => words::not_spam_one(lang, quoted(subject)),
+        (Act::NotSpam, ..) => words::not_spam(lang, n_),
     }
 }
 
@@ -340,6 +360,8 @@ pub fn what(lang: Lang, kind: GestureKind, n: u64, by: Option<&Actor>) -> String
         GestureKind::UnmarkImportant => words::unimportant(lang, n_),
         GestureKind::Trash => words::trash(lang, n_),
         GestureKind::Untrash => words::untrash(lang, n_),
+        GestureKind::Spam => words::spam(lang, n_),
+        GestureKind::NotSpam => words::not_spam(lang, n_),
         // Drafts' toasts are their own (writing.md, section 10).
         GestureKind::CreateDraft
         | GestureKind::UpdateDraft
@@ -375,9 +397,12 @@ pub fn agent(lang: Lang, kind: GestureKind, agent: &str, n: u64) -> Option<Strin
         GestureKind::UnmarkImportant => {
             words::agent_unimportant(lang, words::AgentUnimportant { n, agent })
         }
-        // Agents cannot trash; drafts' toasts are their own.
+        // Agents cannot trash nor report spam; drafts' toasts are their
+        // own.
         GestureKind::Trash
         | GestureKind::Untrash
+        | GestureKind::Spam
+        | GestureKind::NotSpam
         | GestureKind::CreateDraft
         | GestureKind::UpdateDraft
         | GestureKind::SaveDraft

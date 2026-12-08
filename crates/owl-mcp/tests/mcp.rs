@@ -123,7 +123,7 @@ async fn the_tools_are_eighteen_none_that_sends_deletes_or_trashes() {
     assert_eq!(names, eighteen);
     for name in &names {
         for never in [
-            "send", "delete", "discard", "trash", "empty", "setting", "rights",
+            "send", "delete", "discard", "trash", "empty", "setting", "rights", "spam", "junk",
         ] {
             assert!(!name.contains(never), "{name}");
         }

@@ -601,6 +601,8 @@ inbox = "Inbox"
 sent = "Sent"
 all_mail = "All mail"
 set_apart = "Not for agents"
+# Spam (spam.md, section 2), on an account announcing `\Junk`.
+spam = "Spam"
 to = "To: {name}"
 not_copied = "text not copied yet"
 suspect = "suspicious"
@@ -808,6 +810,7 @@ mark_unread = "unread, kept at the top"
 later = "for later"
 later_at = "later, at a day and an hour: ← → ↑ ↓ the day, type the hour, ↵"
 trash = "trash, once confirmed"
+spam = "report as spam, or not spam in Spam"
 check_all = "check all"
 uncheck_all = "uncheck all"
 undo = "undo the last gesture, one per press"
@@ -856,6 +859,11 @@ sends_n = { one = "{n} message", other = "{n} messages" }
 gestures_n = { one = "{n} gesture", other = "{n} gestures" }
 trash = "Trash"
 untrash = "Put back"
+# Spam (spam.md, section 5): "Spam" in the bars, the whole words in the
+# tooltip and for screen readers.
+spam = "Spam"
+report_spam = "Report as spam"
+not_spam = "Not spam"
 trash_title = { one = "Move {n} conversation to the trash?", other = "Move {n} conversations to the trash?" }
 trash_gmail = { one = "It leaves your inbox and your searches, here and on Gmail. It stays 30 days in the trash, then Gmail deletes it: until then, “Put back” brings it back. Your copy keeps it as long as it is there.", other = "They leave your inbox and your searches, here and on Gmail. They stay 30 days in the trash, then Gmail deletes them: until then, “Put back” brings them back. Your copy keeps them as long as they are there." }
 trash_server = { one = "It leaves your inbox and your searches, here and on the server. It stays in the server’s trash: “Put back” brings it back. Your copy keeps it as long as it is there.", other = "They leave your inbox and your searches, here and on the server. They stay in the server’s trash: “Put back” brings them back. Your copy keeps them as long as they are there." }
@@ -883,6 +891,10 @@ unimportant = { one = "{n} conversation not important", other = "{n} conversatio
 unimportant_one = "“{subject}”: not important"
 trash = { one = "{n} conversation in the trash", other = "{n} conversations in the trash" }
 untrash = { one = "{n} conversation out of the trash", other = "{n} conversations out of the trash" }
+spam_one = "“{subject}” reported as spam"
+spam = { one = "{n} conversation reported as spam", other = "{n} conversations reported as spam" }
+not_spam_one = "“{subject}” is not spam: back in the inbox"
+not_spam = { one = "{n} conversation back in the inbox", other = "{n} conversations back in the inbox" }
 offline_gmail = "Here only for now: it will go to Gmail when the network is back"
 offline_server = "Here only for now: it will go to the server when the network is back"
 undone = "Undone: {what}"

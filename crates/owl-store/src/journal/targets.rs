@@ -27,6 +27,8 @@ pub enum Attribute {
     Inbox,
     /// In the Trash.
     Trash,
+    /// In `\Junk`: Spam (spam.md, section 4).
+    Junk,
     /// A Gmail label; elsewhere, the keyword (the mark's `$Important`) or
     /// the folder (a Plus tard day's) of that name.
     Label(String),
@@ -39,6 +41,7 @@ impl Attribute {
             Attribute::Seen => "seen".to_owned(),
             Attribute::Inbox => "inbox".to_owned(),
             Attribute::Trash => "trash".to_owned(),
+            Attribute::Junk => "junk".to_owned(),
             Attribute::Label(name) => format!("label:{name}"),
         }
     }
@@ -48,6 +51,7 @@ impl Attribute {
             "seen" => Some(Attribute::Seen),
             "inbox" => Some(Attribute::Inbox),
             "trash" => Some(Attribute::Trash),
+            "junk" => Some(Attribute::Junk),
             _ => key
                 .strip_prefix("label:")
                 .map(|name| Attribute::Label(name.to_owned())),
@@ -268,6 +272,7 @@ impl Member {
             Attribute::Seen => self.seen,
             Attribute::Inbox => self.inbox,
             Attribute::Trash => self.trash,
+            Attribute::Junk => self.spam,
             Attribute::Label(name) => self.labels.contains(name),
         }
     }
@@ -294,6 +299,11 @@ impl Member {
     /// Mail a gesture other than the Trash's acts on: out of the Trash.
     pub(super) fn live(&self) -> bool {
         self.usable() && !self.trash
+    }
+
+    /// Mail "Pas un spam" acts on: in Spam, on the server, not a draft.
+    pub(super) fn in_spam(&self) -> bool {
+        !self.gone && !self.draft && !self.trash && self.spam
     }
 
     fn target(&self, before: Before) -> Option<Target> {
@@ -451,6 +461,9 @@ impl Waiting {
         if let Some(v) = self.trash.get(&m.id) {
             m.trash = *v;
         }
+        if let Some(v) = self.spam.get(&m.id) {
+            m.spam = *v;
+        }
         for (name, on) in self.labels.get(&m.id).into_iter().flatten() {
             if *on {
                 m.labels.insert(name.clone());
@@ -466,6 +479,9 @@ impl Waiting {
 pub(super) struct Fields<'a> {
     /// The label of `add_label`, `remove_label`, `later` and the mark.
     pub label: Option<&'a str>,
+    /// `mark_read`, `mark_unread`: on the mail in Spam instead of the
+    /// mail out of it (spam.md, section 3).
+    pub spam: bool,
 }
 
 /// The messages `kind` changes among `members`, each with the attributes
@@ -479,10 +495,11 @@ pub(super) fn select(
     members: &[Member],
 ) -> Result<Vec<Target>, StoreError> {
     let label = || fields.label.map(|l| Attribute::Label(l.to_owned()));
+    let side = |m: &Member| if fields.spam { m.in_spam() } else { m.live() };
     let mut targets = Vec::new();
     match kind {
         GestureKind::MarkRead => {
-            for m in members.iter().filter(|m| m.live() && !m.seen) {
+            for m in members.iter().filter(|m| side(m) && !m.seen) {
                 targets.extend(m.target(BTreeMap::from([(Attribute::Seen, false)])));
             }
         }
@@ -491,7 +508,7 @@ pub(super) fn select(
             // the user sent (section 2): the phone shows the conversation
             // unread, and so does a plain server's INBOX.
             let mut newest: HashMap<i64, &Member> = HashMap::new();
-            for m in members.iter().filter(|m| m.live() && !m.sent) {
+            for m in members.iter().filter(|m| side(m) && !m.sent) {
                 let slot = newest.entry(m.conversation).or_insert(m);
                 if (m.date, m.id) > (slot.date, slot.id) {
                     *slot = m;
@@ -615,6 +632,33 @@ pub(super) fn select(
                     }
                 }
                 targets.extend(m.target(before));
+            }
+        }
+        GestureKind::Spam => {
+            // Signaler comme spam (spam.md, section 4): the conversation's
+            // mail but drafts and the user's own sent, wherever it is but
+            // in the Trash or in Spam already. The record keeps its place
+            // in the inbox and its labels: a move into Gmail's Spam takes
+            // them all (SYNC-03).
+            for m in members.iter().filter(|m| m.live() && !m.sent) {
+                let mut before = BTreeMap::from([(Attribute::Junk, false)]);
+                if m.inbox {
+                    before.insert(Attribute::Inbox, true);
+                }
+                for name in &m.labels {
+                    before.insert(Attribute::Label(name.clone()), true);
+                }
+                targets.extend(m.target(before));
+            }
+        }
+        GestureKind::NotSpam => {
+            // Pas un spam: out of Spam, into the inbox, its unread state
+            // kept.
+            for m in members.iter().filter(|m| m.in_spam()) {
+                targets.extend(m.target(BTreeMap::from([
+                    (Attribute::Junk, true),
+                    (Attribute::Inbox, false),
+                ])));
             }
         }
         // A draft's records name a draft, never messages.

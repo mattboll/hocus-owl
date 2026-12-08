@@ -101,6 +101,14 @@ pub(crate) enum Undoable {
     No,
 }
 
+/// How a record comes: a gesture, or the window opening a conversation
+/// (from Spam: `spam`), a read Annuler skips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Made {
+    Gesture,
+    Opening { spam: bool },
+}
+
 /// The gesture that puts back what `kind` changed.
 fn inverse(kind: GestureKind) -> GestureKind {
     match kind {
@@ -114,6 +122,8 @@ fn inverse(kind: GestureKind) -> GestureKind {
         GestureKind::UnmarkImportant => GestureKind::MarkImportant,
         GestureKind::Trash => GestureKind::Untrash,
         GestureKind::Untrash => GestureKind::Trash,
+        GestureKind::Spam => GestureKind::NotSpam,
+        GestureKind::NotSpam => GestureKind::Spam,
         // An agent's draft undone is removed (writing.md, section 7); a
         // discard undone uploads the draft again (section 4).
         GestureKind::CreateDraft => GestureKind::DiscardDraft,
@@ -142,6 +152,8 @@ fn words(kind: GestureKind) -> &'static str {
         GestureKind::DiscardDraft => "discarded",
         GestureKind::Trash => "put in the Trash",
         GestureKind::Untrash => "taken out of the Trash",
+        GestureKind::Spam => "reported as spam",
+        GestureKind::NotSpam => "put back in the inbox from Spam",
     }
 }
 
@@ -272,15 +284,18 @@ impl Store {
         pace: &mut Pace,
         now: Instant,
     ) -> Result<Recorded, GestureError> {
-        self.record_as(who, gesture, rights, pace, now, Undoable::Yes)
+        self.record_as(who, gesture, rights, pace, now, Made::Gesture)
     }
 
     /// Opening a conversation marks it read (section 2): the user's, from
     /// the window, a record Annuler skips ("Non lu" is its inverse). It
-    /// also ends the conversation's "kept at the top" and "revenu".
+    /// also ends the conversation's "kept at the top" and "revenu". Opened
+    /// from Spam (`spam`), its mail in Spam is marked read, and only that
+    /// (spam.md, section 3); elsewhere its mail out of Spam.
     pub fn record_opening(
         &mut self,
         conversation: owl_types::ConversationId,
+        spam: bool,
     ) -> Result<Recorded, GestureError> {
         // The user's own gesture: no agent's right is checked.
         const UNCHECKED: Audience = Audience::User;
@@ -297,7 +312,7 @@ impl Store {
             &rights,
             &mut Pace::new(),
             Instant::now(),
-            Undoable::No,
+            Made::Opening { spam },
         )
     }
 
@@ -308,8 +323,12 @@ impl Store {
         rights: &R,
         pace: &mut Pace,
         now: Instant,
-        undoable: Undoable,
+        made: Made,
     ) -> Result<Recorded, GestureError> {
+        let (undoable, spam) = match made {
+            Made::Gesture => (Undoable::Yes, false),
+            Made::Opening { spam } => (Undoable::No, spam),
+        };
         let kind = gesture.kind;
         if kind.names_a_draft() {
             return Err(Refusal::NotAGesture(kind).into());
@@ -325,6 +344,11 @@ impl Store {
             let args = fields(&tx, gesture)?;
             if kind == GestureKind::Trash && !has_trash(&tx)? {
                 return Err(GestureError::from(Refusal::NoTrash {
+                    account: rights.account.to_owned(),
+                }));
+            }
+            if matches!(kind, GestureKind::Spam | GestureKind::NotSpam) && !has_junk(&tx)? {
+                return Err(GestureError::from(Refusal::NoJunk {
                     account: rights.account.to_owned(),
                 }));
             }
@@ -356,7 +380,15 @@ impl Store {
         })?;
         args.conversations = Some(conversations.len());
         let label = args.label.as_deref();
-        let targets = targets::select(&tx, kind, targets::Fields { label }, &members)?;
+        // Lu and Non lu act on Spam's mail for the user only: opened from
+        // Spam, or on conversations wholly there (spam.md, section 3). An
+        // agent's never touch a spam.
+        let spam = matches!(who.actor, Actor::User)
+            && matches!(kind, GestureKind::MarkRead | GestureKind::MarkUnread)
+            && (spam
+                || (!members.iter().any(targets::Member::live)
+                    && members.iter().any(targets::Member::in_spam)));
+        let targets = targets::select(&tx, kind, targets::Fields { label, spam }, &members)?;
         if let (Some(label), false) = (label, targets.is_empty()) {
             claim(&tx, kind, label)?;
         }
@@ -376,7 +408,7 @@ impl Store {
         }
         if matches!(
             kind,
-            GestureKind::Archive | GestureKind::Later | GestureKind::Trash
+            GestureKind::Archive | GestureKind::Later | GestureKind::Trash | GestureKind::Spam
         ) {
             // Out of the inbox: "kept at the top" and "revenu" end there.
             later::drop_marks(&tx, &conversations)?;
@@ -739,6 +771,20 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
         _ => {}
     }
     Ok(args)
+}
+
+/// Whether the server has Spam for the user's two gestures (spam.md,
+/// section 1): a `\Junk` mailbox, as the copy listed it, and UIDPLUS (or
+/// not said otherwise yet). A folder merely named "Spam" is not one.
+pub(crate) fn has_junk(db: &Connection) -> Result<bool, StoreError> {
+    let junk: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Junk')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(StoreError::sqlite("finding Spam"))?;
+    Ok(junk && crate::lists::server_moves(db)?)
 }
 
 /// Whether the server has a `\Trash` mailbox, as the copy listed it:

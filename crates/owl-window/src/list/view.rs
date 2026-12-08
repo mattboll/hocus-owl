@@ -116,6 +116,7 @@ impl Place {
             Place::Later => owl_words::later::TITLE.get(lang),
             Place::Drafts => words::DRAFTS.get(lang),
             Place::Outbox => words::OUTBOX.get(lang),
+            Place::Spam => words::SPAM.get(lang),
         }
     }
 }
@@ -555,6 +556,8 @@ pub(crate) fn fold_line(fold: &owl_store::Fold) -> String {
 pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
     if rows.is_empty() {
         Act::Archive
+    } else if rows.iter().all(|r| r.spam) {
+        Act::NotSpam
     } else if rows.iter().all(|r| r.trashed) {
         Act::Untrash
     } else if rows.iter().all(|r| !r.inbox) {
@@ -578,7 +581,10 @@ pub(crate) fn with_actions<Message>(
 ) -> ui::row::Row<Message> {
     use crate::shortcut as key;
     let said = |words: owl_words::Text| ui::hint(words.get(lang));
-    let mut r = if row.trashed {
+    let mut r = if row.spam {
+        let hint = said(triage::NOT_SPAM).key(key::SPAM);
+        r.action(Icon::Inbox, hint, act(Act::NotSpam))
+    } else if row.trashed {
         r.action(Icon::Inbox, said(triage::UNTRASH), act(Act::Untrash))
     } else if !row.inbox {
         r.action(Icon::Inbox, said(triage::TO_INBOX), act(Act::ToInbox))
@@ -588,7 +594,7 @@ pub(crate) fn with_actions<Message>(
     } else {
         r
     };
-    if !row.trashed && offers.later {
+    if !row.trashed && !row.spam && offers.later {
         let hint = said(owl_words::later::TITLE).key(key::LATER);
         r = r.action(Icon::Clock, hint, later);
     }
@@ -669,7 +675,17 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
         uncheck,
         close,
     } = batch;
+    // In Spam: "Pas un spam", "Lu", "Décocher" (spam.md, section 5).
+    let spam = first == Act::NotSpam;
     let first = match first {
+        Act::NotSpam => Some(
+            ui::button(look, triage::NOT_SPAM.get(lang))
+                .small()
+                .primary()
+                .icon(Icon::Inbox)
+                .tip_key(crate::shortcut::SPAM)
+                .on_press(act(Act::NotSpam)),
+        ),
         Act::Untrash => Some(
             ui::button(look, triage::UNTRASH.get(lang))
                 .small()
@@ -712,16 +728,27 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
             .tip_key(crate::shortcut::read(lang))
             .on_press(act(Act::Read)),
     );
-    if offers.later {
+    if offers.later && !spam {
         bar = bar.action(later);
     }
-    if offers.trash {
+    if offers.trash && !spam {
         bar = bar.action(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
                 .kind(ui::button::Kind::GhostWarning)
                 .tip_key(crate::shortcut::TRASH)
                 .on_press(trash),
+        );
+    }
+    if offers.spam && !spam {
+        bar = bar.action(
+            ui::button(look, triage::SPAM.get(lang))
+                .small()
+                .kind(ui::button::Kind::GhostWarning)
+                .icon(Icon::Spam)
+                .tip(triage::REPORT_SPAM.get(lang))
+                .tip_key(crate::shortcut::SPAM)
+                .on_press(act(Act::Spam)),
         );
     }
     bar.action(

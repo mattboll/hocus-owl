@@ -340,13 +340,15 @@ impl Writer {
         .await
     }
 
-    /// The window opened `conversation`: read, Annuler skipping it.
+    /// The window opened `conversation` (from Spam: `spam`): read, Annuler
+    /// skipping it.
     pub async fn opened(
         &self,
         conversation: owl_types::ConversationId,
+        spam: bool,
     ) -> Result<Result<Recorded, GestureError>, Stopped> {
         let opened = self
-            .run(move |store| store.record_opening(conversation))
+            .run(move |store| store.record_opening(conversation, spam))
             .await
             .map_err(|Gone| Stopped);
         self.outbox.ring();

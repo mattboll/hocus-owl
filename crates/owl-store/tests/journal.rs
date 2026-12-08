@@ -115,6 +115,7 @@ const INBOX_READ: View = View {
     seen: true,
     inbox: true,
     trashed: false,
+    spam: false,
     pending: None,
 };
 const INBOX_UNREAD: View = View {

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 
-use owl_types::{GmMsgId, LocalId, Uid, UidValidity};
+use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::send::{Outcome, TargetResult};
@@ -283,19 +283,24 @@ impl Store {
         Ok(Some(super::last_seq(&self.db)?))
     }
 
-    /// Where the user's last `trash` done took `message` from (section 11):
-    /// the place it was sent from, where "Remettre" and Annuler put it
-    /// back on a plain server.
-    pub fn trash_source(&self, message: LocalId) -> Result<Option<Uid>, StoreError> {
+    /// Where the user's last `trash` (or `spam`, `into`) done took
+    /// `message` from (section 11; spam.md, section 4): the place it was
+    /// sent from, where "Remettre" and Annuler put it back on a plain
+    /// server.
+    pub fn trash_source(
+        &self,
+        message: LocalId,
+        into: GestureKind,
+    ) -> Result<Option<Uid>, StoreError> {
         let row: Option<(Option<String>, Option<i64>, Option<i64>)> = self
             .db
             .query_row(
                 "SELECT t.mailbox, t.uidvalidity, t.uid
                  FROM journal_targets t JOIN journal j ON j.id = t.record
-                 WHERE t.message = ?1 AND j.kind = 'trash' AND j.actor = 'user'
+                 WHERE t.message = ?1 AND j.kind = ?2 AND j.actor = 'user'
                    AND j.state IN ('done', 'undone') AND t.state = 'done'
                  ORDER BY j.id DESC LIMIT 1",
-                params![message.0],
+                params![message.0, into.name()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()

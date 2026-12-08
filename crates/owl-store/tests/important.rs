@@ -452,3 +452,88 @@ fn a_new_reply_in_a_marked_conversation_counts_red() {
         }
     );
 }
+
+/// A spam is never important (spam.md): a direct mail filed in Spam, even
+/// marked, nor one the user reports (its record still waiting) lights no
+/// dot, gives no reason, and is not in the tray's count; one direct mail
+/// left in the inbox still is.
+#[test]
+fn a_spam_is_never_important() {
+    use owl_store::Listed;
+
+    let bench = Bench::new();
+    let (reported, filed, kept) = {
+        let mut store = bench.open();
+        store.set_apart_version(1).unwrap();
+        store
+            .mailboxes_listed(&[Listed {
+                name: "[Gmail]/Spam",
+                special_use: Some("\\Junk"),
+                synced: true,
+            }])
+            .unwrap();
+        let direct = Kind {
+            direct: true,
+            ..PLAIN
+        };
+        let reported = put(&mut store, 1, direct);
+        let kept = put(&mut store, 3, direct);
+        // Filed by Gmail: located in Spam only, out of every label.
+        let mail = Mail::new(2);
+        let mut message = mail.message();
+        message.labels = vec![MARK.to_owned()];
+        message.apart = Apart {
+            reasons: 0,
+            version: 1,
+        };
+        message.facts = Some(Facts {
+            automated: false,
+            direct: true,
+            fold: None,
+            auth: None,
+            deceptive_links: Vec::new(),
+        });
+        message.locations = vec![Uid {
+            mailbox: "[Gmail]/Spam".to_owned(),
+            validity: UidValidity(NonZeroU32::new(9).unwrap()),
+            uid: NonZeroU32::new(2).unwrap(),
+        }];
+        let filed = store.put(&message).unwrap().id();
+        (reported, filed, kept)
+    };
+    let (reported_in, kept_in) = {
+        let reader = reader(&bench);
+        (conversation(&reader, reported), conversation(&reader, kept))
+    };
+    let mut store = bench.open();
+    store
+        .record(
+            &Who::user(),
+            &Gesture::on(GestureKind::Spam, vec![reported_in]),
+            &TIDY,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    let reader = reader(&bench);
+    let spam = reader.list(List::Spam, None).unwrap();
+    let asked: Vec<_> = spam
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            EntryKind::Conversation { id, newest, .. } => Some((id, newest)),
+            EntryKind::Fold(_) => None,
+        })
+        .collect();
+    assert_eq!(asked.len(), 2, "both in Spam: {asked:?}");
+    assert!(asked.iter().any(|(_, m)| *m == filed));
+    let rows = reader.rows(&asked, None).unwrap();
+    assert!(rows.iter().all(|r| !r.important), "no dot in Spam");
+    for (c, _) in &asked {
+        assert_eq!(reader.important(*c).unwrap(), None);
+    }
+    assert_eq!(dots(&reader, &[kept]), [true]);
+    assert!(reader.important(kept_in).unwrap().is_some());
+    let inbox = reader.inbox_unread().unwrap();
+    assert_eq!((inbox.unread, inbox.important), (1, 1));
+}

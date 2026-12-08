@@ -163,7 +163,8 @@ pub enum Request {
     /// A change, recorded in the journal: [`GestureAnswer`]. It names
     /// conversations (or messages); the background process records the
     /// messages each kind touches, and names the labels of `later` and of
-    /// the mark itself. `trash` and `untrash` are the user's alone.
+    /// the mark itself. `trash`, `untrash`, `spam` and `not_spam` are the
+    /// user's alone.
     Gesture {
         account: AccountId,
         gesture: Gesture,
@@ -174,6 +175,10 @@ pub enum Request {
     Opened {
         account: AccountId,
         conversation: ConversationId,
+        /// Opened from Spam: its mail in Spam is what is marked read, and
+        /// only that (spam.md, section 3).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spam: bool,
     },
     /// Annuler, the account's last gesture: [`UndoAnswer`], which says
     /// what was undone.
@@ -890,10 +895,12 @@ pub enum ShowPlace {
     Later,
     Drafts,
     Outbox,
+    /// Spam (spam.md), where the account announces `\Junk`.
+    Spam,
 }
 
 impl ShowPlace {
-    pub const ALL: [ShowPlace; 7] = [
+    pub const ALL: [ShowPlace; 8] = [
         ShowPlace::Inbox,
         ShowPlace::Sent,
         ShowPlace::All,
@@ -901,6 +908,7 @@ impl ShowPlace {
         ShowPlace::Later,
         ShowPlace::Drafts,
         ShowPlace::Outbox,
+        ShowPlace::Spam,
     ];
 
     /// The place `--place NAME` names.
@@ -920,6 +928,7 @@ impl ShowPlace {
             ShowPlace::Later => "later",
             ShowPlace::Drafts => "drafts",
             ShowPlace::Outbox => "outbox",
+            ShowPlace::Spam => "spam",
         }
     }
 }

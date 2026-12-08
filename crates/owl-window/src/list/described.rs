@@ -300,7 +300,14 @@ pub(crate) fn row_tools<M: Clone>(
     .checked(checked)
     .shortcut(lang, shortcut::CHECK);
     out.push(acts.click(node, check));
-    let first = if row.trashed {
+    let first = if row.spam {
+        (
+            Act::NotSpam,
+            triage::NOT_SPAM,
+            "not-spam",
+            Some(shortcut::SPAM),
+        )
+    } else if row.trashed {
         (Act::Untrash, triage::UNTRASH, "untrash", None)
     } else if row.inbox {
         (
@@ -335,7 +342,7 @@ pub(crate) fn row_tools<M: Clone>(
         }
         out.push(acts.click(node, act(a)));
     }
-    if !row.trashed && offers.later {
+    if !row.trashed && !row.spam && offers.later {
         let node = Node::new(
             format!("{key}:later"),
             Role::Button,
@@ -371,7 +378,14 @@ pub(crate) fn batch_bar<M: Clone>(
         close: _,
     } = batch;
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
+    let spam = first == Act::NotSpam;
     let first = match first {
+        Act::NotSpam => (
+            Act::NotSpam,
+            triage::NOT_SPAM,
+            "not-spam",
+            Some(shortcut::SPAM),
+        ),
         Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash", None),
         Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox", None),
         _ => (
@@ -397,15 +411,22 @@ pub(crate) fn batch_bar<M: Clone>(
             "later",
             owl_words::later::TITLE.get(lang),
             later,
-            offers.later,
+            offers.later && !spam,
             Some(shortcut::LATER),
         ),
         (
             "trash",
             triage::TRASH.get(lang),
             trash,
-            offers.trash,
+            offers.trash && !spam,
             Some(shortcut::TRASH),
+        ),
+        (
+            "spam",
+            triage::REPORT_SPAM.get(lang),
+            act(Act::Spam),
+            offers.spam && !spam,
+            Some(shortcut::SPAM),
         ),
         ("uncheck", triage::UNCHECK.get(lang), uncheck, true, None),
     ] {

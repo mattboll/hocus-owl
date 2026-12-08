@@ -66,7 +66,10 @@ no warning colour, no "vider".
   copy holds their headers only) and **no "texte pas encore copié"
   note**: in Spam that is the rule, not news.
 - **Opening one** fetches its text, as Sprint 5 built for Junk, and
-  marks it read as any opening does (triage.md section 2). Remote
+  marks it read as any opening does (triage.md section 2), as Gmail
+  does: Spam's count drops (decided 2026-12-08). On the server that is
+  `UID STORE +FLAGS (\Seen)` in `\Junk`, the one `STORE` sent there;
+  "Non lu" takes it back the same way. Remote
   content stays off, as everywhere (needs §6.6); "suspect" (Sprint 5's
   chip) still shows where it applies.
 - **The reader**, opened from Spam, shows the conversation's messages
@@ -83,7 +86,7 @@ no warning colour, no "vider".
 | Acts on | a conversation's messages but drafts and his own sent ones (those in `\Sent`), in the inbox or not (SYNC-34); never those already in `\Junk` or `\Trash` | the conversation's messages in `\Junk` |
 | Locally, at once | out of every list but Spam | out of Spam, in the inbox, its unread state kept |
 | Gmail | `SELECT` `\All`, `UID MOVE` to `\Junk`; `COPYUID` gives their Spam UIDs | `SELECT` `\Junk`, `UID MOVE` to `INBOX`; `COPYUID` gives their INBOX UIDs |
-| Plain IMAP | `UID MOVE` from where each is to `\Junk` (or the copy, `\Deleted`, `UID EXPUNGE` of exactly those UIDs on a server without MOVE, SYNC-04) | `UID MOVE` `\Junk` → `INBOX` |
+| Plain IMAP | `UID MOVE` from where each is to `\Junk`; never a copy (no `\Deleted`, no `EXPUNGE`): without MOVE, UIDPLUS and `\Junk` there is no Spam entry and no button | `UID MOVE` `\Junk` → `INBOX` |
 | Its undo | `UID MOVE` out of `\Junk`: to `INBOX` for messages that were in the inbox, else to `\All` on Gmail (to the folder each came from on a plain server); then their labels back (`+X-GM-LABELS`) | `UID MOVE` back to `\Junk` (on Gmail from `\All`) |
 | Key | `!` (Gmail's) | `!` on a conversation in Spam |
 | Toast | "« <objet> » signalée comme spam" · "<n> conversations signalées comme spam", with Annuler; no second line (confirmed) | "« <objet> » n'est pas un spam : remise dans la boîte" · "<n> conversations remises dans la boîte" |
@@ -161,8 +164,10 @@ no warning colour, no "vider".
 - **The gesture guard** (owl-imap) gains: `UID MOVE` to `\Junk` from
   `\All`, INBOX or a synced folder; from `\Junk` (selected) to INBOX,
   to `\All` on Gmail, and on a plain server to the folder a `spam`
-  record took the message from. Still never `\Deleted` on Gmail, never
-  `EXPUNGE`, `CLOSE`, `STORE` in `\Junk`.
+  record took the message from; in `\Junk`, `STORE` of `\Seen` only
+  (opening a spam marks it read, section 3). Still never `\Deleted`,
+  `COPY`, `EXPUNGE` or `CLOSE` in `\Junk`; spam's gestures need MOVE,
+  UIDPLUS and `\Junk`.
 - **The link**: `gesture` gains the kinds `spam` and `not_spam`;
   `places` (the sidebar) gains Spam and its unread count.
 - **The store**: Spam's list and count read messages located in
@@ -184,7 +189,7 @@ no warning colour, no "vider".
 | Where | Test |
 |---|---|
 | The bench's Gmail layer | a `UID MOVE` `\All` → `\Junk` takes the message out of every label, INBOX included, and out of `\All`; a move `\Junk` → INBOX puts it back in `\All` with `\Inbox`; the same `X-GM-MSGID` both ways |
-| owl-imap, the guard | the moves above let through; `\Deleted`, `UID EXPUNGE`, `STORE` in `\Junk`, a move from `\Junk` elsewhere, a move to a folder named "Spam" without `\Junk`: never written |
+| owl-imap, the guard | the moves above let through; `\Deleted`, `UID EXPUNGE`, a `STORE` in `\Junk` but `\Seen`, a move from `\Junk` elsewhere, a move to a folder named "Spam" without `\Junk`: never written |
 | owl-sync, SYNC-03 | report a conversation of three (one the user's own, in Sent): two `UID MOVE` to `\Junk`, the sent one untouched, no `EXPUNGE` nor `CLOSE` in the proxy's record; the store shows them in Spam only, no tombstone (SYNC-03's own test) |
 | owl-sync, undo | report, then `z`: back in INBOX with their labels, unread ones unread; "Pas un spam" then `z`: back in Spam |
 | owl-sync, SYNC-06, SYNC-14 | a kill between the move and its commit, the connection cut after the server answered: `checking`, found in the destination, no second move |

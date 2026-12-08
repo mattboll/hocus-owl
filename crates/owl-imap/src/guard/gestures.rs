@@ -43,6 +43,13 @@ pub struct Rules {
     pub created: BTreeSet<String>,
     /// The `\Trash` mailboxes.
     pub trash: BTreeSet<String>,
+    /// The `\Junk` mailboxes (spam.md, section 7): mail goes there from
+    /// anywhere but the Trash, and out of one only to INBOX, `\All`, or on
+    /// a plain server where a gesture took it from (`returns`); never a
+    /// `STORE` in one, never a copy to or from one.
+    pub junk: BTreeSet<String>,
+    /// Gmail's `\All`.
+    pub all: BTreeSet<String>,
     /// A plain server's mailboxes mail may go back to out of the Trash,
     /// besides the destinations: the user's folders, `\Sent`, `\Archive`
     /// (what a Trash gesture took it from). Only from a `\Trash` selected.
@@ -75,6 +82,15 @@ impl Rules {
 
     /// Whether a move or a copy from `selected` may go to `name`.
     fn is_destination(&self, selected: Option<&str>, name: &str) -> bool {
+        let from = |set: &BTreeSet<String>| selected.is_some_and(|s| set.contains(s));
+        if from(&self.junk) {
+            return name.eq_ignore_ascii_case("INBOX")
+                || self.all.contains(name)
+                || (!self.gmail && self.returns.contains(name));
+        }
+        if self.junk.contains(name) {
+            return selected.is_some() && !from(&self.trash);
+        }
         name.eq_ignore_ascii_case("INBOX")
             || self.destinations.contains(name)
             || self.later_day(name).is_some()
@@ -253,12 +269,20 @@ impl State {
                 if rules.gmail || rules.moves || !rules.uidplus {
                     return Err(refuse("a COPY where it is not a move without MOVE"));
                 }
+                if rules.junk.contains(&to) || selected.is_some_and(|s| rules.junk.contains(s)) {
+                    return Err(refuse("a COPY to or from Junk"));
+                }
                 if !rules.is_destination(selected, &to) {
                     return Err(refuse("a COPY elsewhere"));
                 }
             }
             "UID STORE" => {
                 let store = Store::read(&mut args).ok_or(refuse("an unreadable STORE"))?;
+                // Opening a spam marks it read, as everywhere (spam.md,
+                // section 3): `\Seen` both ways and nothing else in Junk.
+                if selected.is_some_and(|s| rules.junk.contains(s)) && !store.only_seen() {
+                    return Err(refuse("a STORE in Junk but \\Seen"));
+                }
                 if let Some(uids) = store.check(rules, selected).map_err(refuse)? {
                     self.deleted = Some(uids);
                 }
@@ -464,6 +488,12 @@ impl Store {
             item,
             list,
         })
+    }
+
+    /// Whether it only adds or takes away `\Seen`.
+    fn only_seen(&self) -> bool {
+        matches!(self.item, Item::AddFlags | Item::RemoveFlags)
+            && self.list.iter().all(|v| v.is_flag("\\Seen"))
     }
 
     /// Whether the rules let it go: `Some(uids)` when it marks them

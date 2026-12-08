@@ -13,6 +13,11 @@
 //! without MOVE, a copy checked by `COPYUID`, then `\Deleted` and
 //! `UID EXPUNGE` of exactly its source (SYNC-04).
 //!
+//! Spam's two gestures (spam.md, section 4) take the same path, with
+//! `\Junk` in the Trash's place: `spam` moves into it from `\All` (from
+//! where each is on a plain server), `not_spam` out of it to INBOX, and
+//! their undos back; a server without MOVE and UIDPLUS has no Spam here.
+//!
 //! Each move's destination is kept by its step: a record cut before its
 //! answer finds its messages where they went, and never moves them twice
 //! (SYNC-14); one the store cannot place is looked for by its identity,
@@ -42,23 +47,29 @@ enum Leave {
     End(Uid),
 }
 
-/// What a Trash record needs of the server besides its targets.
+/// What a Trash or Spam record needs of the server besides its targets.
 struct Sides<'a> {
-    /// Into the Trash, or out of it.
+    /// Into the box, or out of it.
     into: bool,
     gmail: bool,
     moves: bool,
-    trash: &'a str,
+    /// `\Trash` or `\Junk`, on the wire.
+    bin: &'a str,
+    /// Being in it: [`Attribute::Trash`] or [`Attribute::Junk`].
+    attribute: Attribute,
+    /// Out of it on a plain server: back where the user's own gesture of
+    /// that kind took it from; else to INBOX.
+    source: Option<GestureKind>,
     /// Gmail's All Mail.
     all: Option<&'a str>,
 }
 
 impl Sides<'_> {
     /// A place a target leaves from: All Mail on Gmail, the folder it is in
-    /// elsewhere, when it goes into the Trash; the Trash when it leaves it.
+    /// elsewhere, when it goes into the box; the box when it leaves it.
     fn leaves(&self, place: &Place) -> bool {
         if !self.into {
-            return place.uid.mailbox == self.trash;
+            return place.uid.mailbox == self.bin;
         }
         if self.gmail {
             place.special_use.as_deref() == Some(ALL)
@@ -95,14 +106,28 @@ impl<S: Storage> Sender<'_, S> {
                 run.result = Some(TargetResult::Refused(words.clone()));
             }
         };
-        let Some(trash) = server.trash.as_deref() else {
+        let spam = matches!(record.kind, GestureKind::Spam | GestureKind::NotSpam);
+        let bin = if spam {
+            server.junk.as_deref()
+        } else {
+            server.trash.as_deref()
+        };
+        let Some(bin) = bin else {
             refuse(
                 runs,
-                format!(
-                    "{} has no Trash: Hocus Owl puts nothing in a Trash there, and deletes \
-                     nothing",
-                    server.service
-                ),
+                if spam {
+                    format!(
+                        "{} has no Spam Hocus Owl can move mail to and from: nothing is reported \
+                         as spam there",
+                        server.service
+                    )
+                } else {
+                    format!(
+                        "{} has no Trash: Hocus Owl puts nothing in a Trash there, and deletes \
+                         nothing",
+                        server.service
+                    )
+                },
             );
             return Ok(());
         };
@@ -119,10 +144,22 @@ impl<S: Storage> Sender<'_, S> {
             return Ok(());
         }
         let sides = Sides {
-            into: record.kind == GestureKind::Trash,
+            into: matches!(record.kind, GestureKind::Trash | GestureKind::Spam),
             gmail: server.gmail,
             moves: server.moves,
-            trash,
+            bin,
+            attribute: if spam {
+                Attribute::Junk
+            } else {
+                Attribute::Trash
+            },
+            // "Pas un spam" goes to the inbox; its undo's undo, back where
+            // the report took it from, as "Remettre" does.
+            source: match record.kind {
+                GestureKind::Untrash => Some(GestureKind::Trash),
+                GestureKind::NotSpam if record.undoes.is_some() => Some(GestureKind::Spam),
+                _ => None,
+            },
             all: server.all.as_deref(),
         };
         let mut pass = Pass {
@@ -198,7 +235,7 @@ impl<S: Storage> Sender<'_, S> {
         for (i, _, was) in &members {
             match found.get(i) {
                 Some((at, fetched)) => {
-                    self.settled_in_all_mail(&mut runs[*i], at, fetched, *was)
+                    self.settled_in_all_mail(&mut runs[*i], &sides, at, fetched, *was)
                         .await?;
                 }
                 None => {
@@ -213,9 +250,9 @@ impl<S: Storage> Sender<'_, S> {
         self.gmail(session, &mut pass, runs).await
     }
 
-    /// Where each target goes: the Trash; out of it, on Gmail INBOX when it
-    /// was in the inbox, else All Mail; on a plain server where the Trash
-    /// took it from, else INBOX.
+    /// Where each target goes: the box; out of it, on Gmail INBOX when it
+    /// was in the inbox, else All Mail; on a plain server where the user's
+    /// gesture took it from, else INBOX.
     async fn destinations(
         &self,
         session: &GestureSession,
@@ -224,7 +261,7 @@ impl<S: Storage> Sender<'_, S> {
     ) -> Result<Vec<String>, Stop> {
         let inbox = |run: &Run| run.before.get(&Attribute::Inbox) == Some(&false);
         if sides.into {
-            return Ok(vec![sides.trash.to_owned(); runs.len()]);
+            return Ok(vec![sides.bin.to_owned(); runs.len()]);
         }
         if sides.gmail {
             let all = sides.all.unwrap_or_default();
@@ -233,19 +270,22 @@ impl<S: Storage> Sender<'_, S> {
                 .map(|run| if inbox(run) { "INBOX" } else { all }.to_owned())
                 .collect());
         }
+        let Some(kind) = sides.source else {
+            return Ok(vec!["INBOX".to_owned(); runs.len()]);
+        };
         let messages: Vec<LocalId> = runs.iter().map(|r| r.message).collect();
         let sources = self
             .store(move |s| {
                 messages
                     .iter()
-                    .map(|m| s.trash_source(*m))
+                    .map(|m| s.trash_source(*m, kind))
                     .collect::<Result<Vec<_>, _>>()
             })
             .await?;
         Ok(sources
             .into_iter()
             .map(|from| match from {
-                Some(from) if from.mailbox != sides.trash && session.returns_to(&from.mailbox) => {
+                Some(from) if from.mailbox != sides.bin && session.returns_to(&from.mailbox) => {
                     from.mailbox
                 }
                 _ => "INBOX".to_owned(),
@@ -288,7 +328,7 @@ impl<S: Storage> Sender<'_, S> {
         let leave_side = if sides.into {
             sides.all
         } else {
-            Some(sides.trash)
+            Some(sides.bin)
         };
         for run in runs.iter().filter(|r| r.result.is_none()) {
             if here.contains_key(&run.message) || run.places.iter().any(|p| sides.leaves(p)) {
@@ -369,7 +409,7 @@ impl<S: Storage> Sender<'_, S> {
             let leaving = |now: &Now| {
                 now.at
                     .iter()
-                    .find(|u| (u.mailbox == sides.trash) != sides.into && u.mailbox != to[i])
+                    .find(|u| (u.mailbox == sides.bin) != sides.into && u.mailbox != to[i])
                     .cloned()
             };
             let (mut now, went) = match (at_here, at_there) {
@@ -393,12 +433,16 @@ impl<S: Storage> Sender<'_, S> {
                     continue;
                 }
             };
-            // Where it is now says whether it is in the Trash.
-            now.trash = if went.is_some() {
+            // Where it is now says whether it is in the box.
+            let inside = if went.is_some() {
                 sides.into
             } else {
                 !sides.into
             };
+            match sides.attribute {
+                Attribute::Junk => now.junk = inside,
+                _ => now.trash = inside,
+            }
             run.want = run
                 .before
                 .iter()
@@ -427,12 +471,12 @@ impl<S: Storage> Sender<'_, S> {
                 }
             }
             run.answer.flags.clone_from(&now.flags);
-            run.want.remove(&Attribute::Trash);
+            run.want.remove(&sides.attribute);
             if !matches!(leave[i], Leave::Nothing) {
                 // The move does what it sets: the Trash, and on Gmail a
                 // place in the inbox taken away and the labels, which the
                 // store stops showing though Gmail keeps them (spike 6).
-                run.want.insert(Attribute::Trash, sides.into);
+                run.want.insert(sides.attribute.clone(), sides.into);
             } else if run.want.is_empty() || !gmail || sides.into {
                 // Nothing to move: only labels out of Gmail's Trash are
                 // left to send (below); else it is done.
@@ -536,6 +580,7 @@ impl<S: Storage> Sender<'_, S> {
     async fn settled_in_all_mail(
         &self,
         run: &mut Run,
+        sides: &Sides<'_>,
         at: &Uid,
         fetched: &Fetched,
         was: Option<GmMsgId>,
@@ -566,7 +611,7 @@ impl<S: Storage> Sender<'_, S> {
             .before
             .iter()
             .filter(|(attribute, was)| {
-                **attribute != Attribute::Trash && now.get(attribute) == **was
+                **attribute != sides.attribute && now.get(attribute) == **was
             })
             .map(|(attribute, was)| (attribute.clone(), !*was))
             .collect();

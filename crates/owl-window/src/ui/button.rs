@@ -48,6 +48,9 @@ pub struct Button<'a, Message> {
     icon: Option<Icon>,
     /// A key it does the same as, not drawn: said in a tip.
     tip_key: Option<&'a str>,
+    /// Its whole words, when its face says less ("Spam" for "Signaler
+    /// comme spam"): said in its tip with its key.
+    tip: Option<String>,
     on_press: Option<Message>,
 }
 
@@ -61,6 +64,7 @@ pub fn button<'a, Message>(look: Look, label: impl Into<String>) -> Button<'a, M
         width: None,
         icon: None,
         tip_key: None,
+        tip: None,
         on_press: None,
     }
 }
@@ -127,6 +131,12 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// Its whole words in its tip, when its face says less.
+    pub fn tip(mut self, words: impl Into<String>) -> Self {
+        self.tip = Some(words.into());
+        self
+    }
+
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
         self
@@ -174,6 +184,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         let x = if b.width.is_some() { 0.0 } else { x };
         let kind = b.kind;
         let tip_key = b.tip_key;
+        let tip = b.tip;
         let disabled = b.on_press.is_none();
         let content: Element<'a, Message> = match b.width {
             Some(_) => container(content)
@@ -212,9 +223,17 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
                     ..stock::Style::default()
                 }
             });
-        match tip_key {
-            Some(key) => hinted(look, button, Hint::key_only(key)),
-            None => button.into(),
+        match (tip, tip_key) {
+            (Some(words), key) => hinted(
+                look,
+                button,
+                Hint {
+                    words,
+                    key: key.map(str::to_owned),
+                },
+            ),
+            (None, Some(key)) => hinted(look, button, Hint::key_only(key)),
+            (None, None) => button.into(),
         }
     }
 }

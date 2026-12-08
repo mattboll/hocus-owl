@@ -222,6 +222,8 @@ fn gmail() -> Rules {
         creatable: names(&["Marqu&AOk- important"]),
         created: names(&["Plus tard/2026-11-20"]),
         trash: names(&["[Gmail]/Corbeille"]),
+        junk: names(&["[Gmail]/Spam"]),
+        all: names(&["[Gmail]/Tous les messages"]),
         returns: BTreeSet::new(),
         // Gmail files its own copy: never an APPEND, whatever is named.
         sent: Some("[Gmail]/Messages envoy&AOk-s".to_owned()),
@@ -243,6 +245,8 @@ fn plain() -> Rules {
         creatable: names(&["Archives"]),
         created: names(&["Plus tard/2026-11-20"]),
         trash: names(&["Trash"]),
+        junk: names(&["Junk"]),
+        all: BTreeSet::new(),
         returns: names(&["Projets", "Sent", "Archives"]),
         sent: None,
         drafts: Some("Drafts".to_owned()),
@@ -828,4 +832,89 @@ fn a_gesture_guard_counts_its_changing_verbs() {
         ]
     );
     assert_eq!(counts.refused.keys().collect::<Vec<_>>(), ["EXPUNGE"]);
+}
+
+/// Spam's two gestures (spam.md, section 7): into `\Junk` from All Mail,
+/// INBOX or a folder; out of it only to INBOX, All Mail on Gmail, or where
+/// a gesture took it from on a plain server. In Junk a `STORE` of `\Seen`
+/// only (opening a spam marks it read), never a copy or an expunge, never
+/// out of it elsewhere, never to a folder merely named "Spam".
+#[test]
+fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
+    passes(
+        &gmail(),
+        &[
+            "a1 SELECT \"[Gmail]/Tous les messages\"\r\na2 UID MOVE 3,9 \"[Gmail]/Spam\"\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID MOVE 4 \"INBOX\"\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID MOVE 4 \"[Gmail]/Tous les messages\"\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID STORE 4 +FLAGS (\\Seen)\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID STORE 4 -FLAGS (\\Seen)\r\n",
+        ],
+    );
+    passes(
+        &plain(),
+        &[
+            "a1 SELECT \"INBOX\"\r\na2 UID MOVE 3 \"Junk\"\r\n",
+            "a1 SELECT \"Projets\"\r\na2 UID MOVE 3 \"Junk\"\r\n",
+            "a1 SELECT \"Junk\"\r\na2 UID MOVE 3 \"INBOX\"\r\n",
+            "a1 SELECT \"Junk\"\r\na2 UID MOVE 3 \"Projets\"\r\n",
+            "a1 SELECT \"Junk\"\r\na2 UID STORE 3 +FLAGS (\\Seen)\r\n",
+        ],
+    );
+    let spam = "a1 SELECT \"[Gmail]/Spam\"\r\n";
+    refuses(
+        &gmail(),
+        &[
+            (
+                &format!("{spam}a2 UID STORE 4 +X-GM-LABELS (\\Inbox)\r\n"),
+                "UID STORE",
+            ),
+            (
+                &format!("{spam}a2 UID STORE 4 +FLAGS (\\Seen \\Flagged)\r\n"),
+                "UID STORE",
+            ),
+            (
+                &format!("{spam}a2 UID STORE 4 +FLAGS (\\Deleted)\r\n"),
+                "UID STORE",
+            ),
+            (&format!("{spam}a2 UID EXPUNGE 4\r\n"), "UID EXPUNGE"),
+            (&format!("{spam}a2 CLOSE\r\n"), "CLOSE"),
+            (
+                &format!("{spam}a2 UID MOVE 4 \"[Gmail]/Corbeille\"\r\n"),
+                "UID MOVE",
+            ),
+            (
+                &format!("{spam}a2 UID MOVE 4 \"Plus tard/2026-11-20\"\r\n"),
+                "UID MOVE",
+            ),
+            (
+                "a1 SELECT \"[Gmail]/Corbeille\"\r\na2 UID MOVE 4 \"[Gmail]/Spam\"\r\n",
+                "UID MOVE",
+            ),
+        ],
+    );
+    refuses(
+        &plain(),
+        &[
+            ("a1 UID MOVE 3 \"Spam\"\r\n", "UID MOVE"),
+            (
+                "a1 SELECT \"Junk\"\r\na2 UID MOVE 3 \"Trash\"\r\n",
+                "UID MOVE",
+            ),
+            (
+                "a1 SELECT \"Junk\"\r\na2 UID STORE 3 +FLAGS ($Important)\r\n",
+                "UID STORE",
+            ),
+        ],
+    );
+    refuses(
+        &plain_without_move(),
+        &[
+            ("a1 UID COPY 3 \"Junk\"\r\n", "UID COPY"),
+            (
+                "a1 SELECT \"Junk\"\r\na2 UID COPY 3 \"INBOX\"\r\n",
+                "UID COPY",
+            ),
+        ],
+    );
 }

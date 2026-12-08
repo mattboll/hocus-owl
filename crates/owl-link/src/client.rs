@@ -217,10 +217,12 @@ impl Client {
         &self,
         account: AccountId,
         conversation: ConversationId,
+        spam: bool,
     ) -> Result<GestureAnswer, CallError> {
         self.typed(Request::Opened {
             account,
             conversation,
+            spam,
         })
         .await
     }

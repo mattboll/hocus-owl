@@ -25,7 +25,7 @@ use owl_words::{Lang, state, window};
 
 use crate::common::{Bench, accounts, id, run, up_to_date};
 
-fn shots() -> PathBuf {
+pub(crate) fn shots() -> PathBuf {
     let dir = std::env::var_os("OWL_SHOTS")
         .map(PathBuf::from)
         .expect("OWL_SHOTS=<the folder for the screenshots>");
@@ -35,7 +35,13 @@ fn shots() -> PathBuf {
 
 /// `view` drawn at `width`×`height` in `look`'s theme, written as
 /// `<name>-tiny-skia.png` in `dir`.
-fn shoot(dir: &Path, name: &str, size: (f32, f32), look: Look, view: Element<'_, Message>) {
+pub(crate) fn shoot(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+) {
     shoot_at(dir, name, size, look, view, None);
 }
 
@@ -72,7 +78,7 @@ fn shoot_at(
     );
 }
 
-fn scheme_name(scheme: Scheme) -> &'static str {
+pub(crate) fn scheme_name(scheme: Scheme) -> &'static str {
     match scheme {
         Scheme::Light => "light",
         Scheme::Dark => "dark",
