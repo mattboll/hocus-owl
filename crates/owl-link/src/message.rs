@@ -175,6 +175,10 @@ pub enum Request {
     Opened {
         account: AccountId,
         conversation: ConversationId,
+        /// Opened from Spam: its mail in Spam is what is marked read, and
+        /// only that (spam.md, section 3).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spam: bool,
     },
     /// Annuler, the account's last gesture: [`UndoAnswer`], which says
     /// what was undone.

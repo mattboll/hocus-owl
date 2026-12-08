@@ -111,13 +111,14 @@ pub(crate) async fn opened(
     peer: &Peer,
     id: &AccountId,
     conversation: ConversationId,
+    spam: bool,
 ) -> Result<Value, Problem> {
     only_the_user(
         peer,
         "Agents do not open conversations: reading one through MCP leaves it unread.",
     )?;
     let (writer, allowed) = daemon.writer(id)?;
-    match writer.opened(conversation).await {
+    match writer.opened(conversation, spam).await {
         Err(Stopped) => Err(stopping(&allowed.name)),
         Ok(Ok(recorded)) => answer(recorded_answer(&recorded)),
         Ok(Err(e)) => Err(gesture_problem(&allowed.name, e)),

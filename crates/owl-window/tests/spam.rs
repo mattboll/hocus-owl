@@ -228,6 +228,156 @@ async fn the_toasts_in_english() {
     );
 }
 
+fn rights() -> owl_store::Rights<'static> {
+    static USER: owl_store::Audience = owl_store::Audience::User;
+    owl_store::Rights {
+        account: "Travail",
+        agents_on: false,
+        agents_do: owl_types::AgentsDo::Read,
+        agents_read: &USER,
+    }
+}
+
+/// The background process recorded the user's `kind` on `on`: the store
+/// says so, and the window reads it again.
+async fn recorded(bench: &Bench, window: &mut Window, kind: GestureKind, on: ConversationId) {
+    bench
+        .writer("travail")
+        .record(
+            &owl_store::Who::user(),
+            &owl_types::Gesture::on(kind, vec![on]),
+            &rights(),
+            &mut owl_store::Pace::new(),
+            std::time::Instant::now(),
+        )
+        .unwrap();
+    update(
+        window,
+        Message::Link(owl_window::link::LinkEvent::Event(Box::new(
+            owl_link::Event::Changed {
+                account: id("travail"),
+                seq: 1,
+                kinds: owl_link::Kinds::all(),
+            },
+        ))),
+    )
+    .await;
+}
+
+/// After "Signaler comme spam" on the conversation open, the mail leaves
+/// the inbox's list and the reader opens the next one down, as after
+/// Ranger or Corbeille (spam.md, section 4).
+#[tokio::test]
+async fn a_report_leaves_the_inbox_and_the_next_one_opens() {
+    let bench = Bench::new();
+    world(&bench, true).await;
+    let (mut window, _fake, _link) = window_in(&bench, Lang::French, Scheme::Light).await;
+    let rows = conversations(&window);
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(rows[0]))),
+    )
+    .await;
+    update(&mut window, Message::Triage(Msg::Key(Key::Spam))).await;
+    recorded(&bench, &mut window, GestureKind::Spam, rows[0]).await;
+    assert!(!conversations(&window).contains(&rows[0]));
+    assert_eq!(
+        window.list().opened().map(|o| o.conversation),
+        Some(rows[1])
+    );
+}
+
+/// The reader opened from Spam shows the conversation's mail in Spam only,
+/// its other mail opened from the inbox (spam.md, section 3); a spam shows
+/// no importance, though its sender wrote to the user directly; opening it
+/// from Spam asks for its mail in Spam to be marked read.
+#[tokio::test]
+async fn the_reader_from_spam_shows_its_mail_in_spam_and_no_importance() {
+    let bench = Bench::new();
+    let rows = world(&bench, true).await;
+    // The newest mail of the inbox's first conversation filed in Spam too.
+    {
+        let db = bench.sql("travail");
+        let newest: i64 = db
+            .query_row(
+                "SELECT id FROM messages WHERE coalesce(thread, -id) = ?1
+                 ORDER BY internal_date DESC, id DESC LIMIT 1",
+                [rows[0].key()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute("DELETE FROM labels WHERE message = ?1", [newest])
+            .unwrap();
+        db.execute(
+            "UPDATE locations
+             SET mailbox = (SELECT id FROM mailboxes WHERE name = '[Gmail]/Spam')
+             WHERE message = ?1",
+            [newest],
+        )
+        .unwrap();
+    }
+    let (mut window, fake, _link) = window_in(&bench, Lang::French, Scheme::Light).await;
+    let shown = |window: &Window| {
+        let read = window.reader().shown().unwrap().read.as_ref().unwrap();
+        (
+            read.spam,
+            read.messages
+                .iter()
+                .map(|m| m.view.spam)
+                .collect::<Vec<_>>(),
+        )
+    };
+    update(&mut window, Message::Show(Place::Spam)).await;
+    assert!(conversations(&window).contains(&rows[0]));
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(rows[0]))),
+    )
+    .await;
+    assert_eq!(shown(&window), (true, vec![true]));
+    update(&mut window, Message::Show(Place::Inbox)).await;
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(rows[0]))),
+    )
+    .await;
+    let (spam, messages) = shown(&window);
+    assert!(
+        !spam && messages.len() > 1 && messages.iter().all(|s| !s),
+        "{messages:?}"
+    );
+
+    // Hélène wrote directly: in Spam, no dot, no reason line.
+    update(&mut window, Message::Show(Place::Spam)).await;
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(rows[2]))),
+    )
+    .await;
+    let read = window.reader().shown().unwrap().read.as_ref().unwrap();
+    assert!(read.important.is_none(), "{:?}", read.important);
+    assert!(read.row.as_ref().is_some_and(|r| !r.important));
+
+    // An unread one opened from Spam: its mail in Spam marked read.
+    let unread = *rows[2..4]
+        .iter()
+        .find(|c| window.list().row_of(**c).is_some_and(|r| r.unread))
+        .expect("an unread spam");
+    update(
+        &mut window,
+        Message::List(list::Message::Press(Spot::Conversation(unread))),
+    )
+    .await;
+    assert!(
+        fake.gestures().iter().any(|r| matches!(
+            r,
+            Request::Opened { conversation, spam: true, .. } if *conversation == unread
+        )),
+        "{:?}",
+        fake.gestures()
+    );
+}
+
 /// The screenshots: the sidebar with Spam and its list, a row open; the
 /// inbox after a report, its toast; Spam after "Pas un spam", its toast.
 #[tokio::test]
@@ -282,6 +432,8 @@ async fn spam_shots() {
             window.view(),
         );
         update(&mut window, Message::Triage(Msg::Key(Key::Spam))).await;
+        // The background process recorded it: the list reads it again.
+        recorded(&bench, &mut window, GestureKind::Spam, first).await;
         shoot(
             &dir,
             &format!("inbox-report-toast-{name}"),

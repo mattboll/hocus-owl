@@ -234,7 +234,7 @@ async fn each_gesture_request_through_the_link() {
         };
         assert_eq!(problem.code, "never_for_agents");
     }
-    let Err(CallError::Answer(problem)) = agent.opened(id("travail"), c[3]).await else {
+    let Err(CallError::Answer(problem)) = agent.opened(id("travail"), c[3], false).await else {
         panic!("an agent opened");
     };
     assert_eq!(problem.code, "not_allowed");
@@ -244,7 +244,7 @@ async fn each_gesture_request_through_the_link() {
     assert_eq!(problem.code, "not_allowed");
 
     // The window opens a conversation: read, and Annuler skips it.
-    let opened = window.opened(id("travail"), c[3]).await.unwrap();
+    let opened = window.opened(id("travail"), c[3], false).await.unwrap();
     assert_eq!(opened.state, Some(RecordState::Waiting));
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(

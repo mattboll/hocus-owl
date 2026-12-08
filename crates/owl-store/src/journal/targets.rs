@@ -479,6 +479,9 @@ impl Waiting {
 pub(super) struct Fields<'a> {
     /// The label of `add_label`, `remove_label`, `later` and the mark.
     pub label: Option<&'a str>,
+    /// `mark_read`, `mark_unread`: on the mail in Spam instead of the
+    /// mail out of it (spam.md, section 3).
+    pub spam: bool,
 }
 
 /// The messages `kind` changes among `members`, each with the attributes
@@ -492,10 +495,11 @@ pub(super) fn select(
     members: &[Member],
 ) -> Result<Vec<Target>, StoreError> {
     let label = || fields.label.map(|l| Attribute::Label(l.to_owned()));
+    let side = |m: &Member| if fields.spam { m.in_spam() } else { m.live() };
     let mut targets = Vec::new();
     match kind {
         GestureKind::MarkRead => {
-            for m in members.iter().filter(|m| m.live() && !m.seen) {
+            for m in members.iter().filter(|m| side(m) && !m.seen) {
                 targets.extend(m.target(BTreeMap::from([(Attribute::Seen, false)])));
             }
         }
@@ -504,7 +508,7 @@ pub(super) fn select(
             // the user sent (section 2): the phone shows the conversation
             // unread, and so does a plain server's INBOX.
             let mut newest: HashMap<i64, &Member> = HashMap::new();
-            for m in members.iter().filter(|m| m.live() && !m.sent) {
+            for m in members.iter().filter(|m| side(m) && !m.sent) {
                 let slot = newest.entry(m.conversation).or_insert(m);
                 if (m.date, m.id) > (slot.date, slot.id) {
                     *slot = m;

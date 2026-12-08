@@ -277,10 +277,12 @@ impl State {
                 }
             }
             "UID STORE" => {
-                if selected.is_some_and(|s| rules.junk.contains(s)) {
-                    return Err(refuse("a STORE in Junk"));
-                }
                 let store = Store::read(&mut args).ok_or(refuse("an unreadable STORE"))?;
+                // Opening a spam marks it read, as everywhere (spam.md,
+                // section 3): `\Seen` both ways and nothing else in Junk.
+                if selected.is_some_and(|s| rules.junk.contains(s)) && !store.only_seen() {
+                    return Err(refuse("a STORE in Junk but \\Seen"));
+                }
                 if let Some(uids) = store.check(rules, selected).map_err(refuse)? {
                     self.deleted = Some(uids);
                 }
@@ -486,6 +488,12 @@ impl Store {
             item,
             list,
         })
+    }
+
+    /// Whether it only adds or takes away `\Seen`.
+    fn only_seen(&self) -> bool {
+        matches!(self.item, Item::AddFlags | Item::RemoveFlags)
+            && self.list.iter().all(|v| v.is_flag("\\Seen"))
     }
 
     /// Whether the rules let it go: `Some(uids)` when it marks them

@@ -271,6 +271,7 @@ const NO_UIDPLUS: &str = "this server cannot move mail safely (it has no UIDPLUS
 const NO_COPYUID: &str = "the server did not say where it copied this message";
 /// All Mail's special use.
 const ALL: &str = "\\All";
+const JUNK: &str = "\\Junk";
 
 impl<S> std::fmt::Debug for Sender<'_, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1316,11 +1317,7 @@ fn is_inbox(place: &Place) -> bool {
 /// else its first place that is not a special mailbox.
 fn place_for(run: &Run, server: &Server) -> Option<Uid> {
     if server.gmail {
-        return run
-            .places
-            .iter()
-            .find(|p| p.special_use.as_deref() == Some(ALL))
-            .map(|p| p.uid.clone());
+        return gmail_place(run).map(|p| p.uid.clone());
     }
     run.places
         .iter()
@@ -1328,6 +1325,17 @@ fn place_for(run: &Run, server: &Server) -> Option<Uid> {
         .or_else(|| run.places.iter().find(|p| folder(p)))
         .or_else(|| run.places.first())
         .map(|p| p.uid.clone())
+}
+
+/// Where a Gmail message is read and flagged: All Mail; a spam, which is
+/// not there, in Spam (only Lu and Non lu reach one: spam.md, section 3).
+fn gmail_place(run: &Run) -> Option<&Place> {
+    let at = |special_use: &str| {
+        run.places
+            .iter()
+            .find(|p| p.special_use.as_deref() == Some(special_use))
+    };
+    at(ALL).or_else(|| at(JUNK))
 }
 
 /// What a Gmail attribute set to `value` sends.
@@ -1432,11 +1440,7 @@ async fn read_gmail(
 ) -> Result<HashMap<LocalId, Now>, Failure> {
     let mut by_mailbox: BTreeMap<String, Vec<(LocalId, Uid)>> = BTreeMap::new();
     for run in runs.iter().filter(|r| r.result.is_none()) {
-        if let Some(p) = run
-            .places
-            .iter()
-            .find(|p| p.special_use.as_deref() == Some(ALL))
-        {
+        if let Some(p) = gmail_place(run) {
             by_mailbox
                 .entry(p.uid.mailbox.clone())
                 .or_default()
@@ -1465,7 +1469,8 @@ async fn read_plain(
             .iter()
             .map(|p| (p.uid.clone(), p.special_use.clone()));
         for (uid, special_use) in places.chain(copied) {
-            if !matches!(special_use.as_deref(), None | Some("\\Archive")) {
+            // Spam's mail is read there: only Lu and Non lu reach one.
+            if !matches!(special_use.as_deref(), None | Some("\\Archive" | JUNK)) {
                 continue;
             }
             by_mailbox

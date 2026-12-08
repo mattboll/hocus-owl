@@ -836,9 +836,9 @@ fn a_gesture_guard_counts_its_changing_verbs() {
 
 /// Spam's two gestures (spam.md, section 7): into `\Junk` from All Mail,
 /// INBOX or a folder; out of it only to INBOX, All Mail on Gmail, or where
-/// a gesture took it from on a plain server. Never a `STORE`, a copy or
-/// an expunge in Junk, never out of it elsewhere, never to a folder merely
-/// named "Spam".
+/// a gesture took it from on a plain server. In Junk a `STORE` of `\Seen`
+/// only (opening a spam marks it read), never a copy or an expunge, never
+/// out of it elsewhere, never to a folder merely named "Spam".
 #[test]
 fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
     passes(
@@ -847,6 +847,8 @@ fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
             "a1 SELECT \"[Gmail]/Tous les messages\"\r\na2 UID MOVE 3,9 \"[Gmail]/Spam\"\r\n",
             "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID MOVE 4 \"INBOX\"\r\n",
             "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID MOVE 4 \"[Gmail]/Tous les messages\"\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID STORE 4 +FLAGS (\\Seen)\r\n",
+            "a1 SELECT \"[Gmail]/Spam\"\r\na2 UID STORE 4 -FLAGS (\\Seen)\r\n",
         ],
     );
     passes(
@@ -856,6 +858,7 @@ fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
             "a1 SELECT \"Projets\"\r\na2 UID MOVE 3 \"Junk\"\r\n",
             "a1 SELECT \"Junk\"\r\na2 UID MOVE 3 \"INBOX\"\r\n",
             "a1 SELECT \"Junk\"\r\na2 UID MOVE 3 \"Projets\"\r\n",
+            "a1 SELECT \"Junk\"\r\na2 UID STORE 3 +FLAGS (\\Seen)\r\n",
         ],
     );
     let spam = "a1 SELECT \"[Gmail]/Spam\"\r\n";
@@ -863,7 +866,11 @@ fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
         &gmail(),
         &[
             (
-                &format!("{spam}a2 UID STORE 4 +FLAGS (\\Seen)\r\n"),
+                &format!("{spam}a2 UID STORE 4 +X-GM-LABELS (\\Inbox)\r\n"),
+                "UID STORE",
+            ),
+            (
+                &format!("{spam}a2 UID STORE 4 +FLAGS (\\Seen \\Flagged)\r\n"),
                 "UID STORE",
             ),
             (
@@ -895,7 +902,7 @@ fn a_gesture_guard_moves_mail_to_and_from_junk_only() {
                 "UID MOVE",
             ),
             (
-                "a1 SELECT \"Junk\"\r\na2 UID STORE 3 +FLAGS (\\Seen)\r\n",
+                "a1 SELECT \"Junk\"\r\na2 UID STORE 3 +FLAGS ($Important)\r\n",
                 "UID STORE",
             ),
         ],

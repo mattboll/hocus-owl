@@ -855,12 +855,12 @@ fn non_lu_keeps_a_conversation_on_top_until_it_is_opened() {
     assert_eq!(inbox(&bench), [THREE, NEWER]);
 
     // Opened: back in its place, the mark gone.
-    store.record_opening(THREE).unwrap();
+    store.record_opening(THREE, false).unwrap();
     assert_eq!(store.marks(THREE).unwrap(), None);
     assert_eq!(inbox(&bench), [NEWER, THREE]);
 
     // Annuler on a "Non lu" ends its top too.
-    store.record_opening(NEWER).unwrap();
+    store.record_opening(NEWER, false).unwrap();
     let unread = record(
         &mut store,
         &Gesture::on(GestureKind::MarkUnread, vec![THREE]),

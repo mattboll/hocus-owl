@@ -252,3 +252,63 @@ async fn what_the_user_reported_and_gmail_purged_is_erased() {
     assert_eq!(found(&lot.bench.store, "word2 \"message 2 of 84\""), 1);
     nothing_deleted(&lot.bench.proxy.commands());
 }
+
+/// Opening a spam marks it read (spam.md, section 3, decided 2026-12-08):
+/// on Gmail and on a plain server, one `UID STORE +FLAGS (\Seen)` in
+/// Spam, the one `STORE` sent there; "Non lu" takes it back the same way.
+/// Nothing else is sent, nothing leaves Spam.
+#[tokio::test]
+async fn opening_a_spam_marks_it_read_in_junk() {
+    for (kind, junk, n) in [
+        (Kind::Gmail, "\"[Gmail]/Spam\"", 86),
+        (Kind::Plain, "\"Junk\"", 87),
+    ] {
+        let sandbox = Sandbox::new();
+        let lot = Lot::new(&sandbox, kind);
+        let uids = lot.seed(n, 1);
+        lot.bench.dovecot.phone().move_to("INBOX", uids[0], "Junk");
+        lot.copy().await;
+        let m = lot.local(n, 1);
+        let conversation = lot.conversation(n, 1);
+        assert!(view(&lot, m).await.spam);
+
+        let from = lot.bench.proxy.commands().len();
+        let opened = lot
+            .storage
+            .run(move |s| s.record_opening(conversation, true))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.messages, 1);
+        assert!(view(&lot, m).await.seen);
+        lot.sent().await;
+        let commands = lot.commands_since(from);
+        assert!(
+            commands
+                .iter()
+                .any(|c| c.line.contains(&format!("SELECT {junk}"))),
+            "{commands:?}"
+        );
+        let sent = changing(&commands);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(
+            sent[0].starts_with("UID STORE ") && sent[0].ends_with("+FLAGS (\\Seen)"),
+            "{sent:?}"
+        );
+        let uid = lot.bench.dovecot.uids("Junk")[0];
+        let flags = lot.bench.dovecot.flags("Junk", uid).unwrap();
+        assert!(flags.iter().any(|f| f == "\\Seen"), "{flags:?}");
+
+        let from = lot.bench.proxy.commands().len();
+        lot.record(Gesture::on(GestureKind::MarkUnread, vec![conversation]))
+            .await;
+        lot.sent().await;
+        let sent = changing(&lot.commands_since(from));
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].ends_with("-FLAGS (\\Seen)"), "{sent:?}");
+        let flags = lot.bench.dovecot.flags("Junk", uid).unwrap();
+        assert!(!flags.iter().any(|f| f == "\\Seen"), "{flags:?}");
+        assert_eq!(lot.bench.dovecot.uids("Junk").len(), 1);
+        nothing_deleted(&lot.bench.proxy.commands());
+    }
+}

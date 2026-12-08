@@ -732,6 +732,7 @@ impl Window {
             .as_ref()
             .and_then(|r| r.row.as_ref())
             .is_some_and(|row| row.unread);
+        let spam = shown.read.as_ref().is_some_and(|r| r.spam);
         let this = (shown.account.clone(), shown.conversation);
         if !unread || self.triage.opening.as_ref() == Some(&this) {
             return Task::none();
@@ -744,7 +745,7 @@ impl Window {
         Task::perform(
             async move {
                 client
-                    .opened(account, conversation)
+                    .opened(account, conversation, spam)
                     .await
                     .map(drop)
                     .map_err(crate::words::problem)

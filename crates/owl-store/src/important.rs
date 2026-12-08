@@ -6,7 +6,9 @@
 //! keyword `$Important` (RFC 8457). Never Gmail's own `\Important`.
 //!
 //! A suspect mail (both checks failed, Sprint 5) is never important, even
-//! marked: an agent fooled by a phishing mail must not make it red.
+//! marked: an agent fooled by a phishing mail must not make it red. Nor is
+//! a spam (spam.md): what Gmail or the user filed there is not someone
+//! waiting for an answer, whoever it names.
 //!
 //! One rule for every reader (the inbox's rows and folds, the tray's dot,
 //! the reason line), by conversation, as the user sees it: the server's
@@ -46,6 +48,8 @@ pub(crate) fn mark_labels(db: &Connection) -> Result<Vec<String>, StoreError> {
 pub(crate) struct Mark {
     labels: Vec<String>,
     waiting: HashMap<LocalId, bool>,
+    /// In Spam or out of it by a gesture not done yet, by message.
+    spam: HashMap<LocalId, bool>,
 }
 
 impl Mark {
@@ -54,7 +58,7 @@ impl Mark {
         let waiting = Waiting::read(db)?;
         let is_mark = |name: &str| name == IMPORTANT_KEYWORD || labels.iter().any(|l| l == name);
         // A gesture names one of the mark's names: on when it sets one.
-        let waiting = waiting
+        let marks = waiting
             .labels
             .iter()
             .filter_map(|(id, changes)| {
@@ -63,7 +67,12 @@ impl Mark {
                 Some((*id, ours.any(|(_, on)| *on)))
             })
             .collect();
-        Ok(Mark { labels, waiting })
+        let spam = waiting.spam.clone();
+        Ok(Mark {
+            labels,
+            waiting: marks,
+            spam,
+        })
     }
 
     /// SQL: the message `x` (a `messages` row's alias) carries the mark.
@@ -77,35 +86,27 @@ impl Mark {
             names.join(", "),
             literal(&format!(" {IMPORTANT_KEYWORD} "))
         );
-        if self.waiting.is_empty() {
-            return server;
-        }
-        let mut expression = "CASE".to_owned();
-        for value in [true, false] {
-            let ids: Vec<String> = self
-                .waiting
-                .iter()
-                .filter(|(_, on)| **on == value)
-                .map(|(id, _)| id.0.to_string())
-                .collect();
-            if !ids.is_empty() {
-                expression.push_str(&format!(
-                    " WHEN {x}.id IN ({}) THEN {}",
-                    ids.join(","),
-                    u8::from(value)
-                ));
-            }
-        }
-        format!("{expression} ELSE ({server}) END")
+        override_by(&self.waiting, x, server)
+    }
+
+    /// SQL: the message `x` is in Spam as the user sees it: located in
+    /// `\Junk`, with the gestures not done yet applied over it.
+    pub(crate) fn spam(&self, x: &str) -> String {
+        let server = format!(
+            "EXISTS (SELECT 1 FROM locations sl JOIN mailboxes sb ON sb.id = sl.mailbox
+                     WHERE sl.message = {x}.id AND sb.special_use = '\\Junk')"
+        );
+        override_by(&self.spam, x, server)
     }
 
     /// SQL: the message `x` is important: written to the user directly
     /// (a fact never true of a suspect mail), or marked and not suspect.
     pub(crate) fn important(&self, x: &str) -> String {
         format!(
-            "({x}.direct = 1 OR (({}) AND NOT ({})))",
+            "(({x}.direct = 1 OR (({}) AND NOT ({}))) AND NOT ({}))",
             self.on(x),
-            suspect(x)
+            suspect(x),
+            self.spam(x)
         )
     }
 
@@ -119,6 +120,30 @@ impl Mark {
                   ELSE EXISTS (SELECT 1 FROM messages i WHERE i.id = -({c}) AND {i}) END"
         )
     }
+}
+
+/// SQL: `server`, the server's state of the message `x`, with `waiting`'s
+/// values (the gestures not done yet) over it.
+fn override_by(waiting: &HashMap<LocalId, bool>, x: &str, server: String) -> String {
+    if waiting.is_empty() {
+        return server;
+    }
+    let mut expression = "CASE".to_owned();
+    for value in [true, false] {
+        let ids: Vec<String> = waiting
+            .iter()
+            .filter(|(_, on)| **on == value)
+            .map(|(id, _)| id.0.to_string())
+            .collect();
+        if !ids.is_empty() {
+            expression.push_str(&format!(
+                " WHEN {x}.id IN ({}) THEN {}",
+                ids.join(","),
+                u8::from(value)
+            ));
+        }
+    }
+    format!("{expression} ELSE ({server}) END")
 }
 
 /// SQL: the message `x` is suspect, as [`owl_facts::Auth::fails`] and
@@ -166,6 +191,13 @@ pub(crate) fn why(
     conversation: ConversationId,
 ) -> Result<Option<Important>, StoreError> {
     let ids = members(db, conversation)?;
+    // A spam is never important (spam.md): its members in Spam as the
+    // user sees them give no reason.
+    let views = crate::journal::views(db, &ids)?;
+    let ids: Vec<LocalId> = ids
+        .into_iter()
+        .filter(|id| !views.get(id).is_some_and(|v| v.spam))
+        .collect();
     if ids.is_empty() {
         return Ok(None);
     }
