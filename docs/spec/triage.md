@@ -715,7 +715,8 @@ shows Sprint 5 plus this spec, and changes:
 | Labels for the user in the window (he does not use them); labels on plain servers (keywords) | when asked |
 | "Ce qui attend" (the inbox stays by date) | when asked |
 | A date read from booking data for Plus tard ("La veille du concert") | when asked |
-| Spam, "Supprimer définitivement", emptying anything | never (needs §6.3) |
+| Spam: a sidebar entry, "Signaler comme spam" and "Pas un spam" | [spam.md](spam.md) (#223, 2026-12-08: the user's own gestures, as the Trash) |
+| "Supprimer définitivement", emptying anything, Spam included | never (needs §6.3) |
 
 ## Choices, confirmed
 

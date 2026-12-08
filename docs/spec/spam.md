@@ -1,0 +1,204 @@
+# Spam: a sidebar entry, "Pas un spam", "Signaler comme spam"
+
+Status: **proposed**, for the maintainer's approval (issue #223), with
+the mockup's scenario S50 ("Au Sprint 11" view). His choices of
+2026-12-08 are in the issue; the open ones are at the end. It extends
+[triage](triage.md) (sections 2, 3, 5, 6, 11, 12) and reverses its
+section 17's "Spam … never" for these two gestures only: hocus-owl
+still never deletes from Spam and never empties it. Pitfalls SYNC-01,
+SYNC-03, SYNC-04, SYNC-06, SYNC-14, SYNC-34, SYNC-41, SYNC-61, SYNC-80.
+
+## In one page
+
+The copy already holds spam (decision 0002: Gmail is synced from All
+Mail plus Spam; copy.md section 2: Junk by its headers, its text
+fetched when opened), and search finds it with `in:spam`. What the
+maintainer lacks is a place to look, and the two gestures:
+
+- **"Spam"**, last in the sidebar's places, with its unread count;
+- **"Pas un spam"** on a mail of that list: back to the inbox;
+- **"Signaler comme spam"** on a mail anywhere else.
+
+**Safety framing** (needs §6.3): Gmail deletes Spam after 30 days, as
+it does the Trash, so "Signaler comme spam" is treated as the Trash is:
+**the user's own gesture only, never an agent's** (no MCP tool, and an
+agent's record cannot hold it), a journal record written before
+anything is sent, undoable at once and with `z`; for 30 days "Pas un
+spam" brings it back. "Pas un spam" is a plain move back, the user's
+own too. hocus-owl never sends `\Deleted` nor `EXPUNGE` in Spam, and
+never empties it.
+
+## 1. Where the account has a Spam
+
+A role comes only from SPECIAL-USE (SYNC-80): the mailbox announcing
+`\Junk`. Gmail always announces it (`[Gmail]/Spam`, localised: "Spam"
+in French too). **On a plain server**: the entry and both gestures
+exist when a `\Junk` mailbox is announced and the server has UIDPLUS
+(triage.md section 12: moving gestures need it); else **no entry and no
+gesture** (absent, not greyed). A folder merely named "Junk" or "Spam"
+is not taken for one.
+
+## 2. The sidebar entry and its count
+
+- **"Spam"** (EN "Spam"), the last of the account's places: after
+  "Tout le courrier" and "Pas pour les agents" when it shows. Its icon
+  is an octagon with an exclamation mark, in the kit's line style (the
+  shield is "Pas pour les agents"'s).
+- **Its count**: the unread conversations in Spam, in the kit's plain
+  count (as "Tout le courrier"'s), never red, never blue; nothing at 0.
+  Spam never colours the tray, never notifies, never counts in the
+  room's number.
+- **How fresh**: Gmail's Spam is caught up every 10 minutes with the
+  Trash and Drafts (copy.md section 7, SYNC-61); a gesture of ours shows
+  at once (the store re-points the message from `COPYUID`). Spam Gmail
+  files by itself may show up to 10 minutes late: no extra connection
+  for it.
+
+## 3. The list in Spam
+
+The same list as "Tout le courrier": conversations with a message in
+`\Junk`, newest first, under day headers; **no folds**; checkboxes and
+"Tout cocher". The head: "Spam", the account's name, and one line of
+fact like every list's: **"Gmail les supprime 30 jours après leur
+arrivée."** (EN "Gmail deletes them 30 days after they arrive."; on a
+plain server, no line). **No banner**, no warning colour, no "vider".
+
+- **Rows** show the sender, the subject and the date; no snippet (the
+  copy holds their headers only) and **no "texte pas encore copié"
+  note**: in Spam that is the rule, not news.
+- **Opening one** fetches its text, as Sprint 5 built for Junk, and
+  marks it read as any opening does (triage.md section 2). Remote
+  content stays off, as everywhere (needs §6.6); "suspect" (Sprint 5's
+  chip) still shows where it applies.
+- **The reader**, opened from Spam, shows the conversation's messages
+  in `\Junk`; opened elsewhere, its other messages, as for the Trash.
+- **Search**: unchanged. Spam stays out unless the query says
+  `in:spam` or `in:anywhere` (search-mcp.md section 2); a result in
+  Spam offers "Pas un spam" where others offer "Lire et ranger".
+
+## 4. The gestures
+
+| | Signaler comme spam (`spam`) | Pas un spam (`not_spam`) |
+|---|---|---|
+| Who | the user only | the user only |
+| Acts on | a conversation's messages but drafts and his own sent ones (those in `\Sent`), in the inbox or not (SYNC-34); never those already in `\Junk` or `\Trash` | the conversation's messages in `\Junk` |
+| Locally, at once | out of every list but Spam | out of Spam, in the inbox, its unread state kept |
+| Gmail | `SELECT` `\All`, `UID MOVE` to `\Junk`; `COPYUID` gives their Spam UIDs | `SELECT` `\Junk`, `UID MOVE` to `INBOX`; `COPYUID` gives their INBOX UIDs |
+| Plain IMAP | `UID MOVE` from where each is to `\Junk` (or the copy, `\Deleted`, `UID EXPUNGE` of exactly those UIDs on a server without MOVE, SYNC-04) | `UID MOVE` `\Junk` → `INBOX` |
+| Its undo | `UID MOVE` out of `\Junk`: to `INBOX` for messages that were in the inbox, else to `\All` on Gmail (to the folder each came from on a plain server); then their labels back (`+X-GM-LABELS`) | `UID MOVE` back to `\Junk` (on Gmail from `\All`) |
+| Key | `!` (Gmail's) | `!` on a conversation in Spam |
+| Toast | "« <objet> » signalée comme spam" · "<n> conversations signalées comme spam", and under it "Dans Spam 30 jours, puis Gmail la supprime." (Gmail only; plural "les") | "« <objet> » n'est pas un spam : remise dans la boîte" · "<n> conversations remises dans la boîte" |
+| Toast, EN | "“<subject>” reported as spam" · "<n> conversations reported as spam"; "In Spam for 30 days, then Gmail deletes it." | "“<subject>” is not spam: back in the inbox" · "<n> conversations back in the inbox" |
+
+- **Gmail's mechanics** (SYNC-03): a move into `[Gmail]/Spam` takes the
+  message out of every folder at once, `\Inbox` and labels; it leaves
+  All Mail. Spam is not an `X-GM-LABELS` value, so the gesture is a
+  move, never a label. The record keeps, **before sending**, each
+  message's `X-GM-MSGID` (SYNC-41), whether it was in the inbox, its
+  labels and its flags: that is its undo, whatever Gmail keeps
+  [?: whether Gmail keeps a user label on a message moved to Spam, as
+  it does for the Trash (spike 6); checked on the test account first].
+  Flags are not touched: reporting does not mark read.
+- **The way back** reads the messages' `X-GM-MSGID` again from
+  `COPYUID`'s UIDs (the catalogue's open question 3, as for the Trash)
+  and resolves the UIDs to move at sending time, never earlier
+  (SYNC-41). A move from `\Junk` to INBOX puts the message back in All
+  Mail with `\Inbox` [?: checked on the test account first, with the
+  Trash's same question on a move into `\All`]. Its text is then
+  copied as any mail of All Mail is (it had headers only).
+- **Gmail's filter**: an IMAP move into Spam is the client's way of
+  reporting; whether Gmail's filter learns from it as from its own
+  button is Gmail's [?: not observable; nothing depends on it]. No
+  `$Junk` or `$NotJunk` keyword is set on a plain server: a server that
+  learns does it from the move (Dovecot with IMAPSieve does).
+- **Order and crashes**: one command per step, each step's completion
+  committed before the next (SYNC-06); a connection cut after sending is
+  `checking`, settled by finding the messages by `X-GM-MSGID` (or
+  `COPYUID`'s UIDs) in the destination before anything is sent again
+  (SYNC-14), as the Trash's move is (triage.md section 3).
+- **Offline or signed out**: shown at once, waiting, said in place;
+  sent in order when the account is back (triage.md section 3).
+- **After the gesture on the open conversation**, the reader opens the
+  next one down the list, as every gesture does.
+
+## 5. Where the buttons are
+
+- **"Signaler comme spam"**, everywhere but Spam: in the **batch bar**
+  after "Corbeille" (a ghost button in Corbeille's colour), and in the
+  **reader's top bar**, after "Non lu", before the separator (one mail
+  at a time is the usual case). Both read **"Spam"** with the octagon
+  (the full words would wrap the reader's bar), the tooltip and the
+  screen reader saying "Signaler comme spam (!)". Not on a row's hover
+  (three buttons stay three).
+- **"Pas un spam"**, in Spam (and on a Spam result of a search): the
+  **row's hover**' first button (in place of "Lire et ranger"; Plus
+  tard leaves it), the **reader's top bar**'s first (in place of Plus
+  tard and Ranger), the **batch bar**'s first, filled button. In Spam the batch bar is "Pas un spam", "Lu",
+  "Décocher": no Plus tard, no Corbeille (gestures skip spam, below).
+- **Keys**: `!` (free today, in the window and the mockup) reports
+  spam; on a conversation in Spam it is "Pas un spam". It joins the `?` sheet under "Trier": "Signaler comme
+  spam, ou pas un spam dans Spam".
+- **No confirming sheet**: unlike the Trash's (a whole sender's mail
+  at once), a report is one gesture undone by `z`, kept 30 days.
+
+## 6. Agents (MCP)
+
+- **They read spam as today**: `search` with `in:spam` (search-mcp.md
+  section 2), under the account's "read" right and "set apart" rules.
+- **No spam tool, no unspam tool**. `spam` and `not_spam` are kinds an
+  agent's record cannot hold (`owl-types`, as `trash`); the link refuses
+  them on an `mcp` connection. The tidying tools already leave spam
+  untouched (a gesture's targets skip messages in `\Junk`), so
+  `move_to_inbox` on a conversation found with `in:spam` cannot bring
+  it back: its spam messages are `moot`. The tool count does not change.
+- **"Tout couper"** has nothing more to cancel.
+
+## 7. The background process's side
+
+- **The journal**: two new kinds, `spam` and `not_spam`, recorded with
+  each target's place, labels and flags (section 4). `z` and Annuler
+  undo them as any record, one per press, at any time (triage.md
+  section 5).
+- **The gesture guard** (owl-imap) gains: `UID MOVE` to `\Junk` from
+  `\All`, INBOX or a synced folder; from `\Junk` (selected) to INBOX,
+  to `\All` on Gmail, and on a plain server to the folder a `spam`
+  record took the message from. Still never `\Deleted` on Gmail, never
+  `EXPUNGE`, `CLOSE`, `STORE` in `\Junk`.
+- **The link**: `gesture` gains the kinds `spam` and `not_spam`;
+  `places` (the sidebar) gains Spam and its unread count.
+- **The store**: Spam's list and count read messages located in
+  `\Junk` (as search's `in:spam` does today).
+- **A mail the user reported and Gmail purged**: see choice 3.
+
+## 8. Tests
+
+| Where | Test |
+|---|---|
+| The bench's Gmail layer | a `UID MOVE` `\All` → `\Junk` takes the message out of every label, INBOX included, and out of `\All`; a move `\Junk` → INBOX puts it back in `\All` with `\Inbox`; the same `X-GM-MSGID` both ways |
+| owl-imap, the guard | the moves above let through; `\Deleted`, `UID EXPUNGE`, `STORE` in `\Junk`, a move from `\Junk` elsewhere, a move to a folder named "Spam" without `\Junk`: never written |
+| owl-sync, SYNC-03 | report a conversation of three (one the user's own, in Sent): two `UID MOVE` to `\Junk`, the sent one untouched, no `EXPUNGE` nor `CLOSE` in the proxy's record; the store shows them in Spam only, no tombstone (SYNC-03's own test) |
+| owl-sync, undo | report, then `z`: back in INBOX with their labels, unread ones unread; "Pas un spam" then `z`: back in Spam |
+| owl-sync, SYNC-06, SYNC-14 | a kill between the move and its commit, the connection cut after the server answered: `checking`, found in the destination, no second move |
+| owl-sync, plain IMAP (Dovecot) | with `\Junk`: both gestures and their undo; without `\Junk`, or without UIDPLUS: no entry, a `spam` record refused |
+| owl-store | Spam's list and unread count on a seeded store; a conversation half in Spam |
+| Rights, MCP | an agent's `spam` or `not_spam` cannot be recorded; `move_to_inbox` on an `in:spam` conversation leaves it in Spam (`moot`); `search in:spam` unchanged; still sixteen tidying tools |
+| Window (simulator) | the entry last, its count, absent on a server without `\Junk`; the Spam list's head line, its hover, batch bar and reader buttons; `!` in the inbox and in Spam; both toasts in French and English; `z` |
+| Gmail test account, on purpose (`gmail::`) | report, read back from a second connection and in Gmail's web page; labels after the move; "Pas un spam"; both undos; `X-GM-MSGID` kept or re-read |
+
+## 9. Choices to confirm
+
+1. **No confirming sheet** for "Signaler comme spam" (the toast with
+   Annuler and `z` suffice; the Trash keeps its sheet). Recommended: no
+   sheet.
+2. **`!` does both**: report in every list, "Pas un spam" in Spam
+   (Gmail has no key for the second). Recommended: yes.
+3. **A mail the user reported, purged by Gmail after 30 days**: its
+   local copy erased, as for the Trash (triage.md section 12, case 2:
+   his own gesture last, a complete enumeration finding it nowhere), so
+   it does not come back as "plus sur Gmail · gardé ici". Spam Gmail
+   filed by itself stays as today (kept, daily-use.md section 11).
+   Recommended: erase, the Trash's rule, nothing wider.
+4. **"Signaler comme spam" in the reader's top bar** as well as the
+   batch bar and `!`. Recommended: yes.
+5. **The list's one line** "Gmail les supprime 30 jours après leur
+   arrivée", no banner. Recommended: keep the line.
