@@ -1271,7 +1271,7 @@ impl Window {
         use crate::triage::Offers;
         let gmail = self.is_gmail(account);
         match self.sidebar.counts(account) {
-            Some(counts) => Offers::of(counts.moves, gmail || counts.trash),
+            Some(counts) => Offers::of(counts.moves, gmail || counts.trash, counts.junk),
             None => Offers::ALL,
         }
     }

@@ -53,6 +53,8 @@ pub(super) fn owned() -> Owned {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OnGmail {
     pub(super) trash: bool,
+    /// In Spam (`\Junk`).
+    pub(super) spam: bool,
     flags: Vec<String>,
     labels: Vec<String>,
 }
@@ -232,6 +234,16 @@ impl Account {
             .id
     }
 
+    /// The window opened `conversation` (from Spam: `spam`).
+    pub(super) async fn opened(&self, conversation: ConversationId, spam: bool) -> RecordId {
+        self.storage
+            .run(move |s| s.record_opening(conversation, spam))
+            .await
+            .unwrap()
+            .unwrap_or_else(|e| panic!("recorded: {e}"))
+            .id
+    }
+
     pub(super) async fn undo(&self) -> UndoneHow {
         self.storage
             .run(|s| s.undo(&Who::user(), &user_rights()))
@@ -330,11 +342,11 @@ impl Account {
     }
 
     /// `msgids` as a second connection reads them: in All Mail, else in
-    /// the Trash; each must be in one of them.
+    /// the Trash, else in Spam; each must be in one of them.
     pub(super) async fn read_back(&self, msgids: &[u64]) -> Vec<OnGmail> {
         let mut session = self.reading().await;
         let mut found: BTreeMap<u64, OnGmail> = BTreeMap::new();
-        for role in [Role::All, Role::Trash] {
+        for role in [Role::All, Role::Trash, Role::Junk] {
             let wire = wire_of(&mut session, role).await;
             session.examine(&wire).await.expect("EXAMINE");
             let missing: Vec<u64> = msgids
@@ -361,6 +373,7 @@ impl Account {
                     msgid,
                     OnGmail {
                         trash: role == Role::Trash,
+                        spam: role == Role::Junk,
                         flags,
                         labels,
                     },
@@ -372,9 +385,9 @@ impl Account {
         msgids
             .iter()
             .map(|m| {
-                found
-                    .remove(m)
-                    .unwrap_or_else(|| panic!("message {m} is neither in All Mail nor the Trash"))
+                found.remove(m).unwrap_or_else(|| {
+                    panic!("message {m} is in neither All Mail, the Trash nor Spam")
+                })
             })
             .collect()
     }
@@ -649,6 +662,82 @@ async fn the_trash_and_back() {
     // Gmail keeps a message's id through the Trash; the store has it.
     assert_eq!(account.msgids(&ids), msgids);
 
+    account
+        .gesture(Gesture::on(GestureKind::Archive, vec![conversation]))
+        .await;
+    account.assert_wire_clean();
+}
+
+/// Spam (spam.md, section 9): "Signaler comme spam" moves the conversation
+/// out of All Mail and the inbox into Spam (the labels Gmail keeps there
+/// said); opened from Spam, it is marked read there; undone, back in the
+/// inbox with the phone's label; "Pas un spam" and its undo; Gmail's ids
+/// the same all along, read back from a second connection.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "on the Gmail test account: OWL_TEST_GMAIL=<its address>, on purpose only"]
+async fn spam_and_back() {
+    let account = Account::copied().await;
+    let (mails, ids, _) = conversation_mails("spam", 2);
+    account.append(&mails).await;
+    let mut phone = phone(&account.address, &account.all_mail).await;
+    phone.label(&ids[0]).await;
+    phone.logout().await;
+    account.catch_up().await;
+    let conversation = account.conversation(&ids[0]);
+    let msgids = account.msgids(&ids);
+    let before = account.read_back(&msgids).await;
+    assert!(before[0].labelled(TEST_LABEL) && before.iter().all(OnGmail::inbox));
+    assert!(before.iter().all(|m| !m.seen()), "{before:?}");
+
+    account
+        .gesture(Gesture::on(GestureKind::Spam, vec![conversation]))
+        .await;
+    let back = account.read_back(&msgids).await;
+    assert!(back.iter().all(|m| m.spam && !m.inbox()), "{back:?}");
+    println!(
+        "labels in Spam: {:?}",
+        back.iter().map(|m| &m.labels).collect::<Vec<_>>()
+    );
+    assert_eq!(sent(&account.wire, "UID MOVE"), 1);
+    assert_eq!(account.msgids(&ids), msgids, "X-GM-MSGID in Spam");
+
+    // Opened from Spam: read there, still in Spam.
+    let opened = account.opened(conversation, true).await;
+    account.send(None).await;
+    assert_eq!(account.state_of(opened).await, RecordState::Done);
+    let back = account.read_back(&msgids).await;
+    assert!(back.iter().all(|m| m.spam && m.seen()), "{back:?}");
+
+    let UndoneHow::Reversed(undo) = account.undo().await else {
+        panic!("the report was sent: its undo is a record");
+    };
+    account.send(None).await;
+    assert_eq!(account.state_of(undo).await, RecordState::Done);
+    let back = account.read_back(&msgids).await;
+    assert!(back.iter().all(|m| !m.spam && m.inbox()), "{back:?}");
+    assert!(back[0].labelled(TEST_LABEL), "the label back: {back:?}");
+    assert_eq!(account.msgids(&ids), msgids, "X-GM-MSGID back from Spam");
+
+    // Pas un spam, on mail in Spam: to the inbox; undone, back in Spam.
+    account
+        .gesture(Gesture::on(GestureKind::Spam, vec![conversation]))
+        .await;
+    account
+        .gesture(Gesture::on(GestureKind::NotSpam, vec![conversation]))
+        .await;
+    let back = account.read_back(&msgids).await;
+    assert!(back.iter().all(|m| !m.spam && m.inbox()), "{back:?}");
+    let UndoneHow::Reversed(undo) = account.undo().await else {
+        panic!("not spam was sent: its undo is a record");
+    };
+    account.send(None).await;
+    assert_eq!(account.state_of(undo).await, RecordState::Done);
+    let back = account.read_back(&msgids).await;
+    assert!(back.iter().all(|m| m.spam), "{back:?}");
+    account
+        .gesture(Gesture::on(GestureKind::NotSpam, vec![conversation]))
+        .await;
+    assert_eq!(account.msgids(&ids), msgids);
     account
         .gesture(Gesture::on(GestureKind::Archive, vec![conversation]))
         .await;

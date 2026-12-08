@@ -14,5 +14,6 @@ mod outbox;
 mod runner;
 mod sending;
 mod sign_in;
+mod spam;
 mod threads;
 mod trash;

@@ -118,6 +118,9 @@ pub struct Read {
     pub important: Option<Important>,
     /// Each message's text's start, for its folded head.
     pub snippets: Vec<Option<String>>,
+    /// Opened on a mail in Spam: `messages` are the conversation's in
+    /// Spam; else its others (spam.md, section 3).
+    pub spam: bool,
 }
 
 /// A mail's text as the reader is given it, and its attachments' kinds.
@@ -691,16 +694,28 @@ impl Reader {
         };
         let store = shown.store.clone();
         let id = shown.conversation;
+        let chosen = shown.chosen;
         let generation = shown.generation;
         let apart = cx.account.and_then(crate::app::agents_apart);
         Task::perform(
             async move {
                 store
                     .try_read(move |r| -> Result<Read, String> {
-                        let conversation = r
+                        let mut conversation = r
                             .conversation_for(id, &Audience::User)
                             .map_err(|e| e.to_string())?
                             .ok_or_else(|| "the conversation is gone".to_owned())?;
+                        // Opened from Spam, its mail in Spam; elsewhere,
+                        // its other mail (spam.md, section 3).
+                        let spam = conversation
+                            .messages
+                            .iter()
+                            .find(|m| m.id == chosen)
+                            .map_or_else(
+                                || conversation.messages.iter().all(|m| m.view.spam),
+                                |m| m.view.spam,
+                            );
+                        conversation.messages.retain(|m| m.view.spam == spam);
                         let newest = conversation
                             .messages
                             .last()
@@ -739,6 +754,7 @@ impl Reader {
                             gm_thrid,
                             important,
                             snippets,
+                            spam,
                         })
                     })
                     .await

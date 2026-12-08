@@ -333,7 +333,7 @@ fn write_server(tx: &Transaction<'_>, target: &Target) -> Result<(), StoreError>
                 }
             }
             Attribute::Label(name) if gmail => set_label(tx, target.message, name, value)?,
-            Attribute::Inbox | Attribute::Trash | Attribute::Label(_) => {}
+            Attribute::Inbox | Attribute::Trash | Attribute::Junk | Attribute::Label(_) => {}
         }
     }
     Ok(())

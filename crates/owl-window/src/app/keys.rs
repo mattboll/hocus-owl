@@ -66,6 +66,7 @@ pub(super) fn key(event: iced::keyboard::Event) -> Option<Message> {
         Key::Character("z") => return triage(triage::Key::Undo),
         Key::Character("b") => return triage(triage::Key::Later),
         Key::Character("#") => return triage(triage::Key::Trash),
+        Key::Character("!") => return triage(triage::Key::Spam),
         Key::Character("*") => return triage(triage::Key::Star),
         Key::Character("a") => return triage(triage::Key::All),
         Key::Character("n") => return triage(triage::Key::None),

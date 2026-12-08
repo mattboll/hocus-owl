@@ -215,7 +215,7 @@ async fn each_gesture_request_through_the_link() {
             RecordState::Waiting
         )
     );
-    // Never the Trash, nor an opening, nor a retry, for an agent.
+    // Never the Trash nor Spam, nor an opening, nor a retry, for an agent.
     let trash = Gesture::on(GestureKind::Trash, vec![c[3]]);
     let Err(CallError::Answer(problem)) = agent.gesture(id("travail"), trash).await else {
         panic!("an agent trashed");
@@ -226,7 +226,15 @@ async fn each_gesture_request_through_the_link() {
         panic!("an agent took mail out of the Trash");
     };
     assert_eq!(problem.code, "never_for_agents");
-    let Err(CallError::Answer(problem)) = agent.opened(id("travail"), c[3]).await else {
+    // Nor Spam's two gestures (spam.md, section 6).
+    for kind in [GestureKind::Spam, GestureKind::NotSpam] {
+        let gesture = Gesture::on(kind, vec![c[3]]);
+        let Err(CallError::Answer(problem)) = agent.gesture(id("travail"), gesture).await else {
+            panic!("an agent's {kind:?} recorded");
+        };
+        assert_eq!(problem.code, "never_for_agents");
+    }
+    let Err(CallError::Answer(problem)) = agent.opened(id("travail"), c[3], false).await else {
         panic!("an agent opened");
     };
     assert_eq!(problem.code, "not_allowed");
@@ -236,7 +244,7 @@ async fn each_gesture_request_through_the_link() {
     assert_eq!(problem.code, "not_allowed");
 
     // The window opens a conversation: read, and Annuler skips it.
-    let opened = window.opened(id("travail"), c[3]).await.unwrap();
+    let opened = window.opened(id("travail"), c[3], false).await.unwrap();
     assert_eq!(opened.state, Some(RecordState::Waiting));
     let undone = window.undo(id("travail")).await.unwrap();
     assert_eq!(

@@ -484,6 +484,7 @@ impl Known {
         // asked for or left out.
         let waiting = if needs(|t| matches!(t, Term::Is(_) | Term::In(Place::Inbox)))
             || asks_for(query, Place::Trash)
+            || asks_for(query, Place::Spam)
             || !asks_for_bins(query)
         {
             Waiting::read(db)?
@@ -581,7 +582,7 @@ fn condition(
                 located(&mailboxes.drafts)
             ),
             Place::Trash => view(&known.waiting.trash, located(&mailboxes.trash)),
-            Place::Spam => located(&mailboxes.spam),
+            Place::Spam => view(&known.waiting.spam, located(&mailboxes.spam)),
             Place::Anywhere => "1".to_owned(),
         },
         Term::Label(value) => {
@@ -649,14 +650,18 @@ fn asks_for(query: &Query, place: Place) -> bool {
 /// waiting gestures leave it.
 fn bins_out(query: &Query, known: &Known) -> Option<String> {
     let mailboxes = &known.mailboxes;
-    let trashing = &known.waiting.trash;
+    let (trashing, spamming) = (&known.waiting.trash, &known.waiting.spam);
     if asks_for_bins(query)
-        || (mailboxes.trash.is_empty() && mailboxes.spam.is_empty() && trashing.is_empty())
+        || (mailboxes.trash.is_empty()
+            && mailboxes.spam.is_empty()
+            && trashing.is_empty()
+            && spamming.is_empty())
     {
         return None;
     }
     let trash = view(trashing, located(&mailboxes.trash));
-    Some(format!("NOT (({trash}) OR {})", located(&mailboxes.spam)))
+    let spam = view(spamming, located(&mailboxes.spam));
+    Some(format!("NOT (({trash}) OR ({spam}))"))
 }
 
 pub(crate) fn run(

@@ -330,3 +330,110 @@ fn a_search_s_list_and_where_its_words_were_found() {
     let not = owl_query::parse("rapport -performance", clock).unwrap();
     assert!(reader.found_in(&not, &[in_pdf]).unwrap().is_empty());
 }
+
+/// Travail's world, and Spam: mail 11 (unread) and 12 (read) alone, 13
+/// (unread) in the conversation of mails 1 and 2, half in Spam.
+fn spam_seeded(bench: &Bench) {
+    use std::num::NonZeroU32;
+
+    use owl_store::Listed;
+    use owl_types::{Uid, UidValidity};
+
+    seeded(bench);
+    let mut store = bench.open();
+    store
+        .mailboxes_listed(&[Listed {
+            name: "[Gmail]/Spam",
+            special_use: Some("\\Junk"),
+            synced: true,
+        }])
+        .unwrap();
+    for (n, thread) in [(11, 110), (12, 120), (13, 10)] {
+        let mail = Mail::new(n);
+        let mut message = mail.message();
+        message.gm_thrid = Some(thread);
+        message.labels = Vec::new();
+        message.flags = if n == 12 {
+            vec!["\\Seen".to_owned()]
+        } else {
+            Vec::new()
+        };
+        message.locations = vec![Uid {
+            mailbox: "[Gmail]/Spam".to_owned(),
+            validity: UidValidity(NonZeroU32::new(7).unwrap()),
+            uid: NonZeroU32::new(n as u32).unwrap(),
+        }];
+        store.put(&message).unwrap();
+    }
+}
+
+/// Spam's list (spam.md, sections 2 and 3): the conversations with a
+/// message in `\Junk`, one half in Spam among them; its count the unread
+/// ones, as the list shows them; out of All Mail and the inbox.
+#[test]
+fn spam_lists_what_is_in_junk_and_counts_the_unread() {
+    let bench = Bench::new();
+    spam_seeded(&bench);
+    let reader = reader(&bench);
+    let spam = reader.list(List::Spam, None).unwrap();
+    assert_eq!(spam.entries.len(), 3);
+    let places = reader.places(None).unwrap();
+    assert!(places.junk);
+    assert_eq!(places.spam, 2);
+    assert_eq!(
+        places.all_mail,
+        reader.list(List::AllMail, None).unwrap().entries.len() as u64
+    );
+    let all = reader.list(List::AllMail, None).unwrap();
+    assert_eq!(all.entries.len(), 6, "spam stays out of All Mail");
+}
+
+/// Opening a spam marks it read, as every opening does (spam.md, section
+/// 3, decided 2026-12-08): from Spam, the conversation's mail in Spam and
+/// only that, and Spam's count drops; opened from the inbox, the half in
+/// Spam stays unread. "Non lu" on a conversation wholly in Spam takes it
+/// back.
+#[test]
+fn opening_a_spam_marks_it_read_and_spam_s_count_drops() {
+    use std::time::Instant;
+
+    use owl_store::{Pace, Who};
+    use owl_types::{Gesture, GestureKind};
+
+    let bench = Bench::new();
+    spam_seeded(&bench);
+    let in_spam = |thread: u64| {
+        let reader = reader(&bench);
+        let spam = reader.list(List::Spam, None).unwrap();
+        spam.entries
+            .iter()
+            .find_map(|e| match e.kind {
+                EntryKind::Conversation { id: c, newest, .. }
+                    if reader.gm_thrid(newest).unwrap() == Some(thread) =>
+                {
+                    Some(c)
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let (alone, half) = (in_spam(110), in_spam(10));
+    let mut store = bench.open();
+    store.record_opening(half, false).unwrap();
+    assert_eq!(reader(&bench).places(None).unwrap().spam, 2);
+    store.record_opening(alone, true).unwrap();
+    assert_eq!(reader(&bench).places(None).unwrap().spam, 1);
+    store.record_opening(half, true).unwrap();
+    assert_eq!(reader(&bench).places(None).unwrap().spam, 0);
+    let unread = store
+        .record(
+            &Who::user(),
+            &Gesture::on(GestureKind::MarkUnread, vec![alone]),
+            &crate::journal::TIDY,
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap();
+    assert_eq!(unread.messages, 1);
+    assert_eq!(reader(&bench).places(None).unwrap().spam, 1);
+}

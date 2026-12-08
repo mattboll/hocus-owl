@@ -19,7 +19,8 @@
 //! 2): mail the user himself put in the Trash here, which a complete
 //! enumeration of the Trash then finds gone (Gmail purges it after 30
 //! days), is looked for in every mailbox the copy takes and, found nowhere,
-//! erased from the copy. Any other absence stays `deleted_on_server`.
+//! erased from the copy; so is mail he reported as spam here, gone from
+//! Spam (spam.md, section 7). Any other absence stays `deleted_on_server`.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -81,8 +82,8 @@ pub struct Caught {
     /// A mailbox the copy has not walked yet (new, or re-mapped with UIDs
     /// left unmatched): the copy takes it.
     pub unwalked: bool,
-    /// The Trash was enumerated whole, ended by a tagged OK, and what left
-    /// it is trusted gone.
+    /// The Trash (or Spam) was enumerated whole, ended by a tagged OK, and
+    /// what left it is trusted gone.
     pub trash_read: bool,
     /// Messages the user trashed here that the server purged, erased
     /// (section 12, "Safety", case 2).
@@ -461,12 +462,12 @@ impl<'a, S: Storage, C: Clock> CatchUp<'a, S, C> {
             gone.extend(more);
             enumerated = listed;
         }
-        // What leaves the Trash may be erased (section 12, "Safety", case
-        // 2): only on a complete enumeration, so `VANISHED` there is checked
-        // by one, and a full catch-up enumerates it even when the store has
-        // nothing there (what an earlier one left to erase is looked at
-        // again).
-        let trash = m.place.role == Some(Role::Trash);
+        // What leaves the Trash, or Spam, may be erased (section 12,
+        // "Safety", case 2; spam.md, section 7): only on a complete
+        // enumeration, so `VANISHED` there is checked by one, and a full
+        // catch-up enumerates it even when the store has nothing there (what
+        // an earlier one left to erase is looked at again).
+        let trash = matches!(m.place.role, Some(Role::Trash | Role::Junk));
         if trash && !enumerated && (m.full || !gone.is_empty()) {
             // The store's places before the server's: one the sender adds
             // meanwhile is not taken as gone.

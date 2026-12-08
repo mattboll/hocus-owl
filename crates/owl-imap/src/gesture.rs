@@ -169,6 +169,8 @@ pub struct GestureSession {
     /// The `\Trash` and `\All` mailboxes, on the wire.
     trash: Option<String>,
     all: Option<String>,
+    /// `\Junk` on the wire, where the server moves with UIDPLUS.
+    junk: Option<String>,
     /// A plain server's Sent folder, when it has one.
     sent: Option<SentFolder>,
     /// `\Drafts` on the wire, where drafts go on the server.
@@ -205,7 +207,7 @@ impl GestureSession {
             append_limit: read.append_limit().unwrap_or(APPEND_LIMIT),
             ..Rules::default()
         };
-        let (mut trash, mut all, mut drafts) = (None, None, None);
+        let (mut trash, mut all, mut drafts, mut junk) = (None, None, None, None);
         for mailbox in &mailboxes {
             match mailbox.role {
                 None | Some(Role::Inbox) => {}
@@ -222,7 +224,17 @@ impl GestureSession {
                     trash.get_or_insert_with(|| mailbox.wire.clone());
                 }
                 Some(Role::All) if mailbox.selectable => {
+                    rules.all.insert(mailbox.wire.clone());
                     all.get_or_insert_with(|| mailbox.wire.clone());
+                }
+                // Known to the guard whatever the server: never a copy, a
+                // `STORE` or an expunge there. Spam's two gestures need MOVE
+                // and UIDPLUS (spam.md, section 7).
+                Some(Role::Junk) if mailbox.selectable => {
+                    rules.junk.insert(mailbox.wire.clone());
+                    if rules.moves && rules.uidplus {
+                        junk.get_or_insert_with(|| mailbox.wire.clone());
+                    }
                 }
                 Some(Role::Drafts) if mailbox.selectable => {
                     drafts.get_or_insert_with(|| mailbox.wire.clone());
@@ -284,6 +296,7 @@ impl GestureSession {
             archive,
             trash,
             all,
+            junk,
             sent,
             drafts,
         })
@@ -434,6 +447,12 @@ impl GestureSession {
         self.trash.as_deref()
     }
 
+    /// Spam on the wire: a `\Junk` mailbox, where the server has MOVE and
+    /// UIDPLUS; without one, no Spam gesture (spam.md, section 1).
+    pub fn junk(&self) -> Option<&str> {
+        self.junk.as_deref()
+    }
+
     /// Gmail's `\All` on the wire.
     pub fn all_mail(&self) -> Option<&str> {
         self.all.as_deref()
@@ -567,9 +586,10 @@ impl GestureSession {
         Ok(stored)
     }
 
-    /// `UID MOVE` of `uids` to INBOX, `\All`, `\Trash`, the archive folder
-    /// or a Plus tard folder (`to`, on the wire); out of the Trash, on a
-    /// plain server, also to the folder a Trash gesture took them from.
+    /// `UID MOVE` of `uids` to INBOX, `\All`, `\Trash`, `\Junk`, the
+    /// archive folder or a Plus tard folder (`to`, on the wire); out of the
+    /// Trash or Junk, on a plain server, also to the folder a gesture took
+    /// them from.
     pub async fn uid_move(&mut self, uids: &[u32], to: &str) -> Result<Moved> {
         const DURING: &str = "UID MOVE";
         self.need_writable(DURING)?;

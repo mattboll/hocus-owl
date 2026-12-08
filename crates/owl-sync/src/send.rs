@@ -32,7 +32,8 @@
 //! nothing waits, on Gmail, the past days' labels hocus-owl created are
 //! removed where `STATUS` says they are empty ([`Sender::tidying`]).
 //!
-//! The Trash has its own path ([`trash`]): moves to and from `\Trash`. So
+//! The Trash has its own path ([`trash`]): moves to and from `\Trash`, and
+//! Spam's two gestures the same way, to and from `\Junk`. So
 //! has a plain server's copy in Envoyés of what the outbox sent
 //! ([`copies`]), appended before the records when the runner asks for it.
 
@@ -131,6 +132,8 @@ struct Server {
     /// `\Trash` and Gmail's `\All`, on the wire.
     trash: Option<String>,
     all: Option<String>,
+    /// `\Junk`, where the server has MOVE and UIDPLUS (spam.md).
+    junk: Option<String>,
     /// Gmail, or "the server": hocus-owl's own words say who.
     service: &'static str,
 }
@@ -179,6 +182,7 @@ struct Now {
     seen: bool,
     inbox: bool,
     trash: bool,
+    junk: bool,
     /// Gmail's labels (system ones but `\Inbox` left as they are), or a
     /// plain server's keywords and the folders it is in.
     names: BTreeSet<String>,
@@ -197,6 +201,7 @@ impl Now {
             Attribute::Seen => self.seen,
             Attribute::Inbox => self.inbox,
             Attribute::Trash => self.trash,
+            Attribute::Junk => self.junk,
             Attribute::Label(name) => self.names.contains(name),
         }
     }
@@ -266,6 +271,7 @@ const NO_UIDPLUS: &str = "this server cannot move mail safely (it has no UIDPLUS
 const NO_COPYUID: &str = "the server did not say where it copied this message";
 /// All Mail's special use.
 const ALL: &str = "\\All";
+const JUNK: &str = "\\Junk";
 
 impl<S> std::fmt::Debug for Sender<'_, S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -364,6 +370,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             archive: session.archive().cloned(),
             trash: session.trash().map(str::to_owned),
             all: session.all_mail().map(str::to_owned),
+            junk: session.junk().map(str::to_owned),
             service: if session.read().is_gmail() {
                 "Gmail"
             } else {
@@ -536,7 +543,10 @@ impl<'s, S: Storage> Sender<'s, S> {
         let returning = record.who.origin == Origin::Later;
         let undo = record.undoes.is_some() || returning;
         let deciding = undo && record.state == RecordState::Sending;
-        if matches!(record.kind, GestureKind::Trash | GestureKind::Untrash) {
+        if matches!(
+            record.kind,
+            GestureKind::Trash | GestureKind::Untrash | GestureKind::Spam | GestureKind::NotSpam
+        ) {
             self.trash(session, server, record, &mut runs, deciding)
                 .await?;
         } else {
@@ -929,7 +939,8 @@ impl<'s, S: Storage> Sender<'s, S> {
                             .push(i);
                     }
                     // The inbox and Plus tard's days are places: below.
-                    Attribute::Inbox | Attribute::Label(_) | Attribute::Trash => {}
+                    Attribute::Inbox | Attribute::Label(_) | Attribute::Trash | Attribute::Junk => {
+                    }
                 }
             }
             if let Some(dest) = destination(&run.want) {
@@ -1306,11 +1317,7 @@ fn is_inbox(place: &Place) -> bool {
 /// else its first place that is not a special mailbox.
 fn place_for(run: &Run, server: &Server) -> Option<Uid> {
     if server.gmail {
-        return run
-            .places
-            .iter()
-            .find(|p| p.special_use.as_deref() == Some(ALL))
-            .map(|p| p.uid.clone());
+        return gmail_place(run).map(|p| p.uid.clone());
     }
     run.places
         .iter()
@@ -1318,6 +1325,17 @@ fn place_for(run: &Run, server: &Server) -> Option<Uid> {
         .or_else(|| run.places.iter().find(|p| folder(p)))
         .or_else(|| run.places.first())
         .map(|p| p.uid.clone())
+}
+
+/// Where a Gmail message is read and flagged: All Mail; a spam, which is
+/// not there, in Spam (only Lu and Non lu reach one: spam.md, section 3).
+fn gmail_place(run: &Run) -> Option<&Place> {
+    let at = |special_use: &str| {
+        run.places
+            .iter()
+            .find(|p| p.special_use.as_deref() == Some(special_use))
+    };
+    at(ALL).or_else(|| at(JUNK))
 }
 
 /// What a Gmail attribute set to `value` sends.
@@ -1329,8 +1347,8 @@ fn gmail_delta(attribute: &Attribute, value: bool) -> Delta {
         (Attribute::Inbox, false) => Delta::RemoveLabels(vec![Label::Inbox]),
         (Attribute::Label(name), true) => Delta::AddLabels(vec![Label::Named(name.clone())]),
         (Attribute::Label(name), false) => Delta::RemoveLabels(vec![Label::Named(name.clone())]),
-        // Never reached: the Trash is a move ([`trash`]).
-        (Attribute::Trash, _) => Delta::AddLabels(Vec::new()),
+        // Never reached: the Trash and Spam are moves ([`trash`]).
+        (Attribute::Trash | Attribute::Junk, _) => Delta::AddLabels(Vec::new()),
     }
 }
 
@@ -1422,11 +1440,7 @@ async fn read_gmail(
 ) -> Result<HashMap<LocalId, Now>, Failure> {
     let mut by_mailbox: BTreeMap<String, Vec<(LocalId, Uid)>> = BTreeMap::new();
     for run in runs.iter().filter(|r| r.result.is_none()) {
-        if let Some(p) = run
-            .places
-            .iter()
-            .find(|p| p.special_use.as_deref() == Some(ALL))
-        {
+        if let Some(p) = gmail_place(run) {
             by_mailbox
                 .entry(p.uid.mailbox.clone())
                 .or_default()
@@ -1455,7 +1469,8 @@ async fn read_plain(
             .iter()
             .map(|p| (p.uid.clone(), p.special_use.clone()));
         for (uid, special_use) in places.chain(copied) {
-            if !matches!(special_use.as_deref(), None | Some("\\Archive")) {
+            // Spam's mail is read there: only Lu and Non lu reach one.
+            if !matches!(special_use.as_deref(), None | Some("\\Archive" | JUNK)) {
                 continue;
             }
             by_mailbox

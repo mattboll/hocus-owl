@@ -146,6 +146,12 @@ fn requests() -> Vec<Request> {
         Request::Opened {
             account: account("travail"),
             conversation: ConversationId::Thread(ThreadId(1832)),
+            spam: false,
+        },
+        Request::Opened {
+            account: account("travail"),
+            conversation: ConversationId::Thread(ThreadId(1833)),
+            spam: true,
         },
         Request::Retry {
             account: account("travail"),
@@ -766,6 +772,7 @@ fn the_gesture_lines_read() {
             Request::Opened {
                 account: travail.clone(),
                 conversation: ConversationId::Thread(ThreadId(1832)),
+                spam: false,
             }
         ))
     );

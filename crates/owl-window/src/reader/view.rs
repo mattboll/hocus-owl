@@ -364,7 +364,16 @@ impl Reader {
         };
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
-            if !row.trashed && cx.offers.later {
+            // In Spam: "Pas un spam", "Non lu" (spam.md, section 5).
+            let spam = row.spam;
+            if spam {
+                tools = tools.push(
+                    ui::tool_button(cx.look, Icon::Inbox, triage::NOT_SPAM.get(lang))
+                        .key(crate::shortcut::SPAM)
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::NotSpam))),
+                );
+            }
+            if !row.trashed && !spam && cx.offers.later {
                 let later =
                     ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
                         .key(crate::shortcut::LATER)
@@ -381,7 +390,9 @@ impl Reader {
                     Msg::Later(crate::later::Msg::Close),
                 ));
             }
-            let first = if row.trashed {
+            let first = if spam {
+                None
+            } else if row.trashed {
                 Some(
                     ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
                         .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
@@ -408,6 +419,14 @@ impl Reader {
                     .key(crate::shortcut::unread(lang))
                     .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
             );
+            if !spam && !row.trashed && cx.offers.spam {
+                tools = tools.push(
+                    ui::tool_button(cx.look, Icon::Spam, triage::SPAM.get(lang))
+                        .tip(triage::REPORT_SPAM.get(lang))
+                        .key(crate::shortcut::SPAM)
+                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Spam))),
+                );
+            }
             tools = tools.push(vsep());
         }
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);

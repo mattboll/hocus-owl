@@ -1074,7 +1074,8 @@ impl Handler for Link {
             Request::Opened {
                 account,
                 conversation,
-            } => gestures::opened(daemon, peer, &account, conversation).await,
+                spam,
+            } => gestures::opened(daemon, peer, &account, conversation, spam).await,
             Request::Undo { account } => gestures::undo(daemon, peer, &account).await,
             Request::Retry { account, record } => {
                 gestures::retry(daemon, peer, &account, record).await

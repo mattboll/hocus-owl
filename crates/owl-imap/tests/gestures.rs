@@ -553,7 +553,6 @@ const REFUSED_EVERYWHERE: &[(&str, &str)] = &[
     ("delete \"Plus tard/2026-11-20\"", "DELETE"),
     ("CREATE \"Projets\"", "CREATE"),
     ("create {9}\r\nPlus tard", "CREATE"),
-    ("UID MOVE 1 \"Junk\"", "UID MOVE"),
     ("uid move 1 {4}\r\nJunk", "UID MOVE"),
     ("MOVE 1 \"INBOX\"", "MOVE"),
     ("RENAME \"Trash\" \"x\"", "RENAME"),
@@ -562,6 +561,9 @@ const REFUSED_EVERYWHERE: &[(&str, &str)] = &[
 ];
 
 const REFUSED_ON_GMAIL: &[(&str, &str)] = &[
+    // Gmail's Spam is "[Gmail]/Spam"; a plain server's `\Junk` takes
+    // "Signaler comme spam" (spam.md).
+    ("UID MOVE 1 \"Junk\"", "UID MOVE"),
     ("UID STORE 1 +FLAGS (\\Deleted)", "UID STORE"),
     ("uid store 1 +flags (\\deleted)", "UID STORE"),
     ("UID STORE 1 +X-GM-LABELS (\\Trash)", "UID STORE"),

@@ -121,3 +121,4 @@ pub const NOTHING_TO_UNDO: &str = "nothing_to_undo";
 pub const NO_SUCH_RECORD: &str = "no_such_record";
 pub const NOT_REFUSED: &str = "not_refused";
 pub const NO_TRASH: &str = "no_trash";
+pub const NO_JUNK: &str = "no_junk";
