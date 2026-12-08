@@ -35,4 +35,8 @@ People, companies and addresses are invented (RFC 2606 domains).
   600 px centred `div`, a hidden preview row, spacer cells made blocks,
   its text in cells of `height="1"` in rows of `line-height:1px`). Their
   companies, people and links invented.
+- held-widths.html (#216): a build service's notification, as such
+  services write it (all styles inline, the system font stack), its
+  steps' table headed by a cell of `width: 24px` beside one of
+  `width: 100%`. Its service, steps and links invented.
 - cerberus/: third-party, see its SOURCE.

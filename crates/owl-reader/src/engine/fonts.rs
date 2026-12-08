@@ -11,7 +11,12 @@ use std::sync::Arc;
 
 use crate::fonts::{LITERATA_ITALIC, LITERATA_REGULAR, MANROPE_BOLD, MANROPE_REGULAR};
 
-/// The families mails name that Liberation Sans stands in for.
+/// The families mails name that Liberation Sans stands in for. fontique
+/// finds a family by its own name only, without fontconfig's aliases: a
+/// system stack (`-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica,
+/// Arial, sans-serif`) passes its first three, which Blitz maps on Apple
+/// systems only, and lands here on Helvetica (#216). fontconfig gives it
+/// Nimbus Sans, of the same metrics, which Vello draws softer.
 const ALIASED: [&str; 3] = ["Arial", "Helvetica", "Helvetica Neue"];
 
 fn blob(bytes: &'static [u8]) -> Blob<u8> {

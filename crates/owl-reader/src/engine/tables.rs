@@ -9,6 +9,11 @@
 //! - a cell's height (`height="1"` on a spacer row's cell that holds text
 //!   after all) is its least height in a browser; Blitz holds the cell to
 //!   it, and what follows is drawn over its text. It becomes its least.
+//! - a cell's width is its least too: a browser widens its column to the
+//!   widest word in it. Blitz holds the column to the width of its first
+//!   row's cell, and the page's `overflow-wrap: anywhere` (CONT-60) breaks
+//!   each word at the letter: that cell is widened to its column's widest
+//!   word (`widths`).
 //!
 //! Each is put in the part's own `style`, after the mail's declarations
 //! and `!important`: the strongest a mail can set.
@@ -19,6 +24,8 @@ use style::values::generics::length::{GenericMaxSize, GenericSize};
 use style::values::specified::box_::DisplayInside;
 
 use super::fold;
+
+mod widths;
 
 /// The display a table part has, under the parent it must have.
 fn natural(tag: &str, parent: &str) -> Option<(DisplayInside, &'static str)> {
@@ -83,12 +90,10 @@ fn repair(node: &Node, tag: &str, parent: &str) -> String {
     fix
 }
 
-/// Puts back what Blitz would lose of a mail's tables, after a `resolve`,
-/// and lays the document out again: whole, as Blitz's incremental layout
-/// keeps a table's parts as it first found them. True when a part
-/// changed.
-pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
-    let mut repairs: Vec<(NodeId, String)> = Vec::new();
+/// The declarations each table part needs, after a layout: its table
+/// display and least height (`repair`).
+fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
+    let mut repairs = Vec::new();
     let mut stack: Vec<NodeId> = doc.try_root_element().map(|r| r.id).into_iter().collect();
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
@@ -105,19 +110,42 @@ pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
             .map(|p| &*p.name.local)
             .unwrap_or("");
         let fix = repair(node, &element.name.local, parent);
-        let style = element.attr(local_name!("style")).unwrap_or("");
-        // Given once already: what still differs (a part the cascade
-        // keeps a block whatever its style says) is not given it again.
-        if fix.is_empty() || style.ends_with(&fix) {
-            continue;
+        if !fix.is_empty() {
+            repairs.push((id, fix));
         }
-        repairs.push((id, format!("{style}{fix}")));
     }
-    if repairs.is_empty() {
+    repairs
+}
+
+/// Puts back what Blitz would lose of a mail's tables, after a `resolve`,
+/// and lays the document out again: whole, as Blitz's incremental layout
+/// keeps a table's parts as it first found them. The parts first, then
+/// the widths, which are measured on the parts laid out as tables. True
+/// when a part changed.
+pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
+    let repairs = parts(doc);
+    let parts = give(doc, repairs);
+    let repairs = widths::widen(doc);
+    let widths = give(doc, repairs);
+    parts || widths
+}
+
+/// Appends each fix to its part's `style` and lays the document out again.
+/// A fix given once already is not given again: a part the cascade keeps
+/// a block whatever its style says, or a width already widened.
+fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
+    let fixes: Vec<(NodeId, String)> = fixes
+        .into_iter()
+        .filter_map(|(id, fix)| {
+            let style = doc.get_node(id)?.attr(local_name!("style")).unwrap_or("");
+            (!style.contains(&fix)).then(|| (id, format!("{style}{fix}")))
+        })
+        .collect();
+    if fixes.is_empty() {
         return false;
     }
     let mut m = doc.mutate();
-    for (id, style) in repairs {
+    for (id, style) in fixes {
         // An HTML attribute's name has no namespace.
         m.set_attribute(id, fold::attr_name("style"), &style);
     }
@@ -199,6 +227,26 @@ mod tests {
         let found =
             places("<table><tr><td height=\"90\"><p>Words</p></td></tr></table><p>Next</p>");
         assert!(found[1].0 >= 90.0, "{found:?}");
+    }
+
+    #[test]
+    fn a_cells_width_is_its_least() {
+        // The page's `overflow-wrap: anywhere` would break the word at
+        // each letter in a cell held to its width.
+        let words = "<table style=\"overflow-wrap:anywhere\"><tr>\
+                     <td width=\"10\"><p>Words</p></td><td>x</td></tr></table>";
+        shown(&[
+            words,
+            "<table style=\"overflow-wrap:anywhere\"><thead><tr>\
+             <th style=\"width:4px;padding:0 0 0 8px;box-sizing:border-box\">a</th>\
+             <th>b</th></tr></thead>\
+             <tr><td><p>Words</p></td><td>x</td></tr></table>",
+        ]);
+        // A table laid out by its columns' widths holds them, as a
+        // browser does.
+        let fixed = words.replace("anywhere", "anywhere;table-layout:fixed;width:300px");
+        let found = places(&format!("{words}{fixed}"));
+        assert!(found[1].1 > 2.0 * found[0].1, "{found:?}");
     }
 
     #[test]

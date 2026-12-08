@@ -8,7 +8,7 @@
 use accesskit::Role;
 use owl_reader::{Body, Event, PointerKind, Request};
 
-use crate::common::{DOWN, Session, fixture, html, nodes, secretary_body, seen_text};
+use crate::common::{DOWN, Session, box_of, fixture, html, nodes, secretary_body, seen_text};
 
 /// Text's measure, as the window lays a plain mail out.
 const MEASURE: f32 = owl_reader::protocol::MEASURE as f32;
@@ -609,4 +609,18 @@ fn a_tables_cells_show_as_a_browser_shows_them() {
     let boxes = stacked(&laid_out);
     let bottom = boxes.iter().map(|b| b.y1).fold(0.0, f64::max);
     assert!(f64::from(laid_out.height) >= bottom, "{bottom}");
+}
+
+#[test]
+fn a_cells_width_is_its_least() {
+    let mut session = Session::start();
+    // A header cell of `width: 24px` (#216): its column widens to its
+    // word, which stays on one line. Its row (a text run's box is its
+    // cell's) is lower than a row of two lines, as the same paddings.
+    let laid_out = session.load(html(1, &fixture("held-widths.html")));
+    let word = box_of(&laid_out.tree, Role::TextRun, "Outcome");
+    let rows = box_of(&laid_out.tree, Role::TextRun, "Failed after");
+    assert!(word.height() < rows.height(), "{word:?} {rows:?}");
+    assert!(word.x1 <= rows.x0, "{word:?} {rows:?}");
+    stacked(&laid_out);
 }
