@@ -1,8 +1,8 @@
 # Spam: a sidebar entry, "Pas un spam", "Signaler comme spam"
 
-Status: **proposed**, for the maintainer's approval (issue #223), with
-the mockup's scenario S50 ("Au Sprint 11" view). His choices of
-2026-12-08 are in the issue; the open ones are at the end. It extends
+Status: **approved** (the maintainer's answers of 2026-12-08, in
+"Choices, confirmed" at the end), with the mockup's scenario S50 ("Au
+Sprint 11" view). His first choices of 2026-12-08 are in issue #223. It extends
 [triage](triage.md) (sections 2, 3, 5, 6, 11, 12) and reverses its
 section 17's "Spam … never" for these two gestures only: hocus-owl
 still never deletes from Spam and never empties it. Pitfalls SYNC-01,
@@ -58,10 +58,9 @@ is not taken for one.
 
 The same list as "Tout le courrier": conversations with a message in
 `\Junk`, newest first, under day headers; **no folds**; checkboxes and
-"Tout cocher". The head: "Spam", the account's name, and one line of
-fact like every list's: **"Gmail les supprime 30 jours après leur
-arrivée."** (EN "Gmail deletes them 30 days after they arrive."; on a
-plain server, no line). **No banner**, no warning colour, no "vider".
+"Tout cocher". The head: "Spam" and the account's name, **nothing
+under it** (confirmed: no line about Gmail's 30 days). **No banner**,
+no warning colour, no "vider".
 
 - **Rows** show the sender, the subject and the date; no snippet (the
   copy holds their headers only) and **no "texte pas encore copié"
@@ -87,8 +86,8 @@ plain server, no line). **No banner**, no warning colour, no "vider".
 | Plain IMAP | `UID MOVE` from where each is to `\Junk` (or the copy, `\Deleted`, `UID EXPUNGE` of exactly those UIDs on a server without MOVE, SYNC-04) | `UID MOVE` `\Junk` → `INBOX` |
 | Its undo | `UID MOVE` out of `\Junk`: to `INBOX` for messages that were in the inbox, else to `\All` on Gmail (to the folder each came from on a plain server); then their labels back (`+X-GM-LABELS`) | `UID MOVE` back to `\Junk` (on Gmail from `\All`) |
 | Key | `!` (Gmail's) | `!` on a conversation in Spam |
-| Toast | "« <objet> » signalée comme spam" · "<n> conversations signalées comme spam", and under it "Dans Spam 30 jours, puis Gmail la supprime." (Gmail only; plural "les") | "« <objet> » n'est pas un spam : remise dans la boîte" · "<n> conversations remises dans la boîte" |
-| Toast, EN | "“<subject>” reported as spam" · "<n> conversations reported as spam"; "In Spam for 30 days, then Gmail deletes it." | "“<subject>” is not spam: back in the inbox" · "<n> conversations back in the inbox" |
+| Toast | "« <objet> » signalée comme spam" · "<n> conversations signalées comme spam", with Annuler; no second line (confirmed) | "« <objet> » n'est pas un spam : remise dans la boîte" · "<n> conversations remises dans la boîte" |
+| Toast, EN | "“<subject>” reported as spam" · "<n> conversations reported as spam" | "“<subject>” is not spam: back in the inbox" · "<n> conversations back in the inbox" |
 
 - **Gmail's mechanics** (SYNC-03): a move into `[Gmail]/Spam` takes the
   message out of every folder at once, `\Inbox` and labels; it leaves
@@ -168,7 +167,17 @@ plain server, no line). **No banner**, no warning colour, no "vider".
   `places` (the sidebar) gains Spam and its unread count.
 - **The store**: Spam's list and count read messages located in
   `\Junk` (as search's `in:spam` does today).
-- **A mail the user reported and Gmail purged**: see choice 3.
+- **A mail the user reported and Gmail purged** (confirmed choice 3):
+  its local copy is erased (its rows, its index entry, its blob once no
+  other row names it), by the Trash's rule (triage.md section 12,
+  "Safety", case 2) with `spam` in place of `trash`: its last journaled
+  gesture is the user's own `spam` (not undone, not followed by any
+  gesture), and a complete enumeration of `\Junk` and of `\All` (of
+  every synced mailbox elsewhere) ended by a tagged OK finds it nowhere.
+  Spam Gmail filed by itself, and any other absence, stays kept and
+  marked `deleted_on_server`, as today (SYNC-01; daily-use.md section
+  11). The journal's pruning keeps such a `spam` record as it keeps the
+  `trash` one.
 
 ## 8. Tests
 
@@ -181,24 +190,24 @@ plain server, no line). **No banner**, no warning colour, no "vider".
 | owl-sync, SYNC-06, SYNC-14 | a kill between the move and its commit, the connection cut after the server answered: `checking`, found in the destination, no second move |
 | owl-sync, plain IMAP (Dovecot) | with `\Junk`: both gestures and their undo; without `\Junk`, or without UIDPLUS: no entry, a `spam` record refused |
 | owl-store | Spam's list and unread count on a seeded store; a conversation half in Spam |
+| Safety, the erase | the user reports a conversation and the Gmail layer then purges it from `\Junk`: its rows, index entry and blob gone; spam Gmail filed and purged, a report undone then purged, an enumeration cut: each kept, `deleted_on_server` |
 | Rights, MCP | an agent's `spam` or `not_spam` cannot be recorded; `move_to_inbox` on an `in:spam` conversation leaves it in Spam (`moot`); `search in:spam` unchanged; still sixteen tidying tools |
-| Window (simulator) | the entry last, its count, absent on a server without `\Junk`; the Spam list's head line, its hover, batch bar and reader buttons; `!` in the inbox and in Spam; both toasts in French and English; `z` |
+| Window (simulator) | the entry last, its count, absent on a server without `\Junk`; the Spam list's head with no line under it, its hover, batch bar and reader buttons; `!` in the inbox and in Spam; both toasts in French and English; `z` |
 | Gmail test account, on purpose (`gmail::`) | report, read back from a second connection and in Gmail's web page; labels after the move; "Pas un spam"; both undos; `X-GM-MSGID` kept or re-read |
 
-## 9. Choices to confirm
+## 9. Choices, confirmed
 
-1. **No confirming sheet** for "Signaler comme spam" (the toast with
-   Annuler and `z` suffice; the Trash keeps its sheet). Recommended: no
-   sheet.
-2. **`!` does both**: report in every list, "Pas un spam" in Spam
-   (Gmail has no key for the second). Recommended: yes.
-3. **A mail the user reported, purged by Gmail after 30 days**: its
-   local copy erased, as for the Trash (triage.md section 12, case 2:
-   his own gesture last, a complete enumeration finding it nowhere), so
-   it does not come back as "plus sur Gmail · gardé ici". Spam Gmail
-   filed by itself stays as today (kept, daily-use.md section 11).
-   Recommended: erase, the Trash's rule, nothing wider.
-4. **"Signaler comme spam" in the reader's top bar** as well as the
-   batch bar and `!`. Recommended: yes.
-5. **The list's one line** "Gmail les supprime 30 jours après leur
-   arrivée", no banner. Recommended: keep the line.
+The maintainer's answers of 2026-12-08.
+
+1. **No confirming sheet** for "Signaler comme spam": the toast's
+   Annuler and `z` suffice; the Trash keeps its sheet.
+2. **The local copy is erased** when Gmail purges a mail the user
+   reported, as for the Trash (section 7); spam Gmail filed by itself
+   stays kept.
+3. **No "30 days" words**: neither a line under the Spam list's head
+   nor a second line in the report's toast, which says only "« <objet> »
+   signalée comme spam" with Annuler.
+4. **The rest as written**: `!` both ways (report everywhere, "Pas un
+   spam" in Spam); "Spam" in the reader's top bar as well as the batch
+   bar; no agent gesture; on a plain server only with `\Junk` and
+   UIDPLUS.

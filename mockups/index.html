@@ -1678,7 +1678,7 @@ const srv = a => isG(a) ? 'Gmail' : 'le serveur';
 const acct = id => (S && S.ax && S.ax[id]) ? Object.assign({}, ACC[id], S.ax[id]) : ACC[id];
 const cv = id => S.convs.find(c => c.id === id);
 const inAcct = (a = S.acct) => S.convs.filter(c => c.acct === a && !c.hidden && !c.spam);
-// #223 (proposed): Spam, its entry and its two gestures, on an account announcing \Junk (Gmail always does).
+// #223 (decided 2026-12-08): Spam, its entry and its two gestures, on an account announcing \Junk (Gmail always does).
 const SPAM = () => S.view === 's11' || S.view === 'full';
 const hasJunk = id => isG(acct(id)) || !!acct(id).junk;
 const spamOf = (a = S.acct) => S.convs.filter(c => c.acct === a && !c.hidden && c.spam).sort((x, y) => y.at - x.at);
@@ -2247,7 +2247,7 @@ function folderHTML(f) {
   }
   if (f === 'spam') {
     const ls = spamOf();
-    return head('Spam', isG(a) ? 'Gmail les supprime 30 jours après leur arrivée.' : '', chkAll(ls.map(c => c.id))) + batchHTML() + `<div class="scrollable lscroll" data-scroll="spam">${ls.map(c => rowHTML(c)).join('') || '<div class="empty"><div><b>Aucun spam</b></div></div>'}</div>`;
+    return head('Spam', '', chkAll(ls.map(c => c.id))) + batchHTML() + `<div class="scrollable lscroll" data-scroll="spam">${ls.map(c => rowHTML(c)).join('') || '<div class="empty"><div><b>Aucun spam</b></div></div>'}</div>`;
   }
   // all mail
   const old = inAcct().filter(c => !c.inbox && !c.later && !c.fold);
@@ -3154,7 +3154,7 @@ function archive(ids, o = {}) {
   }, o.secs || 10);
   return j;
 }
-// #223 (proposed): both the user's own gestures; a journal record, Annuler and z; never an agent's.
+// #223 (decided 2026-12-08): both the user's own gestures; a journal record, Annuler and z; never an agent's.
 function reportSpam(ids) {
   ids = ids.filter(id => cv(id) && !cv(id).spam && !cv(id).sent);
   if (!ids.length) return;
@@ -3163,7 +3163,7 @@ function reportSpam(ids) {
   leaveThen(ids, () => ids.forEach(id => { const c = cv(id); c.spam = true; c.inbox = false; c.later = null; c.top = false; c.back = null; }));
   const j = jadd('Signaler comme spam', n > 1 ? `${n} conversations` : title(c0));
   settle(j, g ? 'Gmail a confirmé : dans Spam' : 'Le serveur a confirmé : dans les indésirables');
-  toast(n > 1 ? `${n} conversations signalées comme spam` : `${title(c0)} signalée comme spam`, g ? (n > 1 ? 'Dans Spam 30 jours, puis Gmail les supprime.' : 'Dans Spam 30 jours, puis Gmail la supprime.') : '', () => {
+  toast(n > 1 ? `${n} conversations signalées comme spam` : `${title(c0)} signalée comme spam`, '', () => {
     was.forEach(([c, inbox, lt, unread]) => { c.spam = false; c.inbox = inbox; c.later = lt; c.unread = unread; }); slideBack(ids); j.st = 'undone';
     jadd('Défaire', n > 1 ? `${n} conversations sorties de Spam` : title(c0), 'done', 'Remises où elles étaient, avec leurs libellés'); renderAll();
   });
@@ -3340,7 +3340,7 @@ const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quo
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé', 50: '#223, proposé' };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé', 50: '#223, décidé' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : s[0] === 11 ? 's11' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (!SPAM() && S.folder === 'spam') S.folder = 'inbox'; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
@@ -4375,7 +4375,7 @@ sc(48, 'L\'historique replié', '#203. Dans le lecteur, chaque réponse reçue m
 sc(49, 'La chouette, en petit', '#82, décidé : la chouette choisie par le mainteneur, vectorisée. Chaque taille (16, 22, 24, 32 px) dessinée sur sa propre grille, sur une barre sombre, une claire et une colorée, sans point puis avec le point bleu (du nouveau), rouge (important) ou ambre (à reconnecter), en bas à droite ; 16 et 22 px grossis quatre fois ; la grande, à 96 et 256 ; puis dans la tête de la fenêtre, une bulle et le lanceur. La vue « Au Sprint 11 » la porte partout.',
   () => { S.acct = 'work'; OWLP = true; requestAnimationFrame(renderOwlPage); },
   [['Les comparer', () => { OWLP = true; renderOwlPage(); }], ['Fermer, voir la barre', () => { OWLP = false; renderOwlPage(); }]]);
-sc(50, 'Le spam', '#223, proposé. « Spam » est la dernière place du compte, sous « Tout le courrier », avec le nombre de spams non lus, en gris : jamais rouge, jamais la chouette. La même liste que les autres, une ligne de fait, aucun bandeau. Sur un spam : « Pas un spam » (le survol, la barre du lecteur, la barre des cochés, ou !) le remet dans la boîte. Partout ailleurs, « Signaler comme spam » (la barre du lecteur, la barre des cochés, ou !) le met dans Spam ; Annuler et z le défont. Ton geste seulement : les agents lisent le spam avec in:spam, sans jamais le déplacer.',
+sc(50, 'Le spam', '#223, décidé. « Spam » est la dernière place du compte, sous « Tout le courrier », avec le nombre de spams non lus, en gris : jamais rouge, jamais la chouette. La même liste que les autres, sans ligne sous son titre ni bandeau. Sur un spam : « Pas un spam » (le survol, la barre du lecteur, la barre des cochés, ou !) le remet dans la boîte. Partout ailleurs, « Signaler comme spam » (la barre du lecteur, la barre des cochés, ou !) le met dans Spam ; Annuler et z le défont. Ton geste seulement : les agents lisent le spam avec in:spam, sans jamais le déplacer.',
   () => { S.acct = 'work'; S.folder = 'spam'; openConv('j3', { keep: true }); },
   [['Le Spam', () => { S.folder = 'spam'; S.checked.clear(); openConv('j3', { keep: true }); renderAll(); }],
    ['Pas un spam', () => { S.folder = 'spam'; renderAll(); notSpam(['j3']); }],
