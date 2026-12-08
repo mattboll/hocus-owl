@@ -47,4 +47,8 @@ People, companies and addresses are invented (RFC 2606 domains).
   Transitional): three lines broken by `<br />` written directly in a
   table cell, then three in a `div`, all 16 px Arial on `normal` lines.
   Its shop, order and addresses invented.
+- normal-lines.html (#225): a garden club's letter (`<!DOCTYPE html>`):
+  three lines broken by `<br>` in each of three `div`s, in Literata at
+  16.5 px, Manrope at 14.5 px and Arial at 16 px, all on `normal` lines.
+  Its club, events and addresses invented.
 - cerberus/: third-party, see its SOURCE.

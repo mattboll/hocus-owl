@@ -82,6 +82,8 @@ peniko = "0.6.0"
 style = { package = "stylo", version = "0.24.0", default-features = false }
 # Registrable domains, for deceptive links (CONT-13).
 psl = "2.1"
+# A face's vertical metrics, for `line-height: normal` (the version parley reads).
+read-fonts = { version = "0.46.0", default-features = false, features = ["std"] }
 url = "2.5.9"
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 chardetng = "1.0.0"

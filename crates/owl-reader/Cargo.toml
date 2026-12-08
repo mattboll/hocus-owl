@@ -33,6 +33,7 @@ engine = [
     "dep:owl-sanitize",
     "dep:parley",
     "dep:peniko",
+    "dep:read-fonts",
     "dep:style",
     "dep:unicode-segmentation",
 ]
@@ -59,6 +60,7 @@ owl-types = { workspace = true, optional = true }
 owl-sanitize = { workspace = true, optional = true }
 parley = { workspace = true, optional = true }
 peniko = { workspace = true, optional = true }
+read-fonts = { workspace = true, optional = true }
 style = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 

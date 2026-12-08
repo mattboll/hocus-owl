@@ -671,6 +671,29 @@ fn lines_broken_in_a_cell_are_as_tall_as_in_a_div() {
 }
 
 #[test]
+fn a_normal_line_is_as_tall_as_in_a_browser() {
+    let mut session = Session::start();
+    // Firefox's lines, in device pixels at scales 1 and 1.25: parley's
+    // were a pixel shorter for both faces (#225).
+    for (doc, scale, literata, manrope) in [(1, 1.0, 25.0, 20.0), (2, 1.25, 31.0, 25.0)] {
+        let mut load = html(doc, &fixture("normal-lines.html"));
+        load.scale = scale;
+        let laid_out = session.load(load);
+        let line = |text: &str| {
+            let b = box_of(&laid_out.tree, Role::TextRun, text);
+            (b.y1 - b.y0) / 3.0
+        };
+        let (l, m) = (line("Les tomates"), line("Inscriptions"));
+        let device = |css: f64| css * f64::from(scale);
+        assert!(
+            (device(l) - literata).abs() < 0.1,
+            "Literata {l} at {scale}"
+        );
+        assert!((device(m) - manrope).abs() < 0.1, "Manrope {m} at {scale}");
+    }
+}
+
+#[test]
 fn text_with_no_size_is_a_browser_s_16_px() {
     let mut session = Session::start();
     let laid_out = session.load(html(

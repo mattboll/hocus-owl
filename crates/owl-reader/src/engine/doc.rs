@@ -27,7 +27,7 @@ use super::breaks;
 use super::inspect::{Inspection, Numbering, inspect};
 use super::quirks::{self, Mode};
 use super::select::{self, Place, Span, Unit};
-use super::{fold, tables};
+use super::{fold, normal, tables};
 use crate::protocol::{self, DESIGN, MEASURE, TILE_HEIGHT, Theme};
 
 /// Where relative URLs resolve: nowhere our provider answers.
@@ -154,7 +154,8 @@ fn viewport(css_width: f32, dpr: f32, theme: Theme) -> Viewport {
 /// Styles, then lays out, until nothing changes (images decoded from
 /// `data:` URLs lay out again). What Blitz would lose of a table is put
 /// back after each pass (`tables`), at each width: `@media` rules change
-/// with it.
+/// with it. A `normal` line gets a browser's height at each scale
+/// (`normal`).
 fn settle(doc: &mut BaseDocument, mode: Mode) {
     let card = doc.query_selector(".hm").ok().flatten();
     for _ in 0..4 {
@@ -165,6 +166,7 @@ fn settle(doc: &mut BaseDocument, mode: Mode) {
             let fixes = quirks::line_heights(doc, card);
             tables::give(doc, fixes);
         }
+        normal::settle(doc);
         if !doc.has_changes() {
             break;
         }
