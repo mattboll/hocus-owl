@@ -63,6 +63,7 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
                 line(&["b"], words::LATER),
                 line(&["b", "4"], words::LATER_AT),
                 line(&["#"], words::TRASH),
+                line(&["!"], words::SPAM),
                 line(&["*", "a"], words::CHECK_ALL),
                 line(&["*", "n"], words::UNCHECK_ALL),
                 line(&["z"], words::UNDO),

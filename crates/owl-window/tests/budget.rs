@@ -72,6 +72,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
         later: None,
         back: None,
         trashed: false,
+        spam: false,
     };
     for n in 1..=CONVERSATIONS as i64 {
         let date = now - n * 300;

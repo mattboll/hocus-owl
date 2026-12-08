@@ -73,9 +73,11 @@ pub enum Icon {
     Numbers,
     /// Two filled quotation marks: "Citation" (`W10I.q`).
     Quote,
+    /// Spam (spam.md, section 2): an octagon with an exclamation mark.
+    Spam,
 }
 
-const ICONS: usize = 38;
+const ICONS: usize = 39;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -117,6 +119,7 @@ impl Icon {
         Icon::Bullets,
         Icon::Numbers,
         Icon::Quote,
+        Icon::Spam,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -137,6 +140,10 @@ impl Icon {
             Icon::Check => (r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#, 2.0),
             Icon::X => (r#"<path d="M6 6l12 12M18 6L6 18"/>"#, 2.0),
             Icon::Pause => (r#"<path d="M9 6v12M15 6v12"/>"#, 2.2),
+            Icon::Spam => (
+                r#"<path d="M8.4 3.5h7.2l4.9 4.9v7.2l-4.9 4.9H8.4l-4.9-4.9V8.4z"/><path d="M12 7.8v5M12 16.2v.3"/>"#,
+                2.1,
+            ),
             Icon::Shield => (
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
                 1.9,

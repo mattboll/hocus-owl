@@ -22,6 +22,8 @@ pub struct ToolButton<'a, Message> {
     /// The icon alone ("Transférer"): its words and key in a tip, and
     /// screen readers'.
     bare: bool,
+    /// Its whole words in its tip, when its face says less ("Spam").
+    tip: Option<String>,
     on_press: Option<Message>,
 }
 
@@ -37,6 +39,7 @@ pub fn tool_button<'a, Message>(
         key: None,
         pressed: false,
         bare: false,
+        tip: None,
         on_press: None,
     }
 }
@@ -49,6 +52,12 @@ impl<'a, Message> ToolButton<'a, Message> {
 
     pub fn pressed(mut self, pressed: bool) -> Self {
         self.pressed = pressed;
+        self
+    }
+
+    /// Its whole words in its tip, with its key, when its face says less.
+    pub fn tip(mut self, words: impl Into<String>) -> Self {
+        self.tip = Some(words.into());
         self
     }
 
@@ -93,7 +102,7 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
                     .color(ink),
             );
             Hint {
-                words: String::new(),
+                words: b.tip.unwrap_or_default(),
                 key: b.key.map(str::to_owned),
             }
         };

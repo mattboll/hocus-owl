@@ -400,6 +400,38 @@ impl Window {
         Task::none()
     }
 
+    /// `!` (spam.md, section 5): "Pas un spam" on what is in Spam, else
+    /// "Signaler comme spam", on what is checked or the conversation open;
+    /// nothing where the server has no Spam.
+    fn spam_key(&mut self) -> Task<Message> {
+        let from = if self.checked_count() > 0 {
+            From::Batch
+        } else if self.opened().is_some() {
+            From::Reader
+        } else {
+            return Task::none();
+        };
+        if !self.offered(from, |o| o.spam) {
+            return Task::none();
+        }
+        let in_spam = match self.search.shown() {
+            Some(shown) => {
+                let hits = match shown.checked() {
+                    hits if hits.is_empty() => shown
+                        .cursor()
+                        .and_then(|id| shown.hit(id))
+                        .into_iter()
+                        .copied()
+                        .collect(),
+                    hits => hits,
+                };
+                !hits.is_empty() && hits.iter().all(|h| shown.row(h).is_some_and(|r| r.spam))
+            }
+            None => self.list.place() == list::Place::Spam,
+        };
+        self.act_on_target(if in_spam { Act::NotSpam } else { Act::Spam })
+    }
+
     /// A fold's "Lire et ranger": its conversations as the list shows
     /// them, in one gesture (section 7).
     pub(super) fn archive_fold(&mut self, source: &str) -> Task<Message> {
@@ -447,6 +479,7 @@ impl Window {
                 self.on_later(later::Msg::Open(from))
             }
             Key::Trash => self.ask_trash(),
+            Key::Spam => self.spam_key(),
         }
     }
 
@@ -538,7 +571,13 @@ impl Window {
         }
         if matches!(
             act,
-            Act::Archive | Act::ToInbox | Act::Later { .. } | Act::Trash | Act::Untrash
+            Act::Archive
+                | Act::ToInbox
+                | Act::Later { .. }
+                | Act::Trash
+                | Act::Untrash
+                | Act::Spam
+                | Act::NotSpam
         ) {
             let ids: Vec<search::HitId> = hits.iter().map(search::Hit::id).collect();
             shown.leave(&ids);

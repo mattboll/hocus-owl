@@ -79,6 +79,9 @@ impl Sidebar {
         if account.agents_read == AgentsRead::AllButSetApart && counts.set_apart > 0 {
             places.push((Place::SetApart, counts.set_apart, false));
         }
+        if counts.junk {
+            places.push((Place::Spam, counts.spam, false));
+        }
         for (place, n, unread) in places {
             let count = match (n, unread) {
                 (0, _) => String::new(),

@@ -14,6 +14,7 @@ pub const FORWARD: &str = "f";
 pub const ARCHIVE: &str = "e";
 pub const LATER: &str = "b";
 pub const TRASH: &str = "#";
+pub const SPAM: &str = "!";
 pub const CHECK: &str = "x";
 pub const BACK: &str = "u";
 

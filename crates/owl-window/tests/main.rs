@@ -24,6 +24,7 @@ mod settings;
 mod shots;
 mod sidebar;
 mod signin;
+mod spam;
 mod theme;
 mod triage;
 mod upgrade;

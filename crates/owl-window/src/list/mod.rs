@@ -59,6 +59,9 @@ pub enum Place {
     Drafts,
     /// Boîte d'envoi, while something waits (section 6): the same.
     Outbox,
+    /// Spam (spam.md, section 3), last, where the server announces
+    /// `\Junk`.
+    Spam,
 }
 
 impl Place {
@@ -71,6 +74,7 @@ impl Place {
             Place::AllMail => owl_store::List::AllMail,
             Place::SetApart => owl_store::List::SetApart,
             Place::Later => owl_store::List::Later,
+            Place::Spam => owl_store::List::Spam,
             Place::Drafts | Place::Outbox => return None,
         })
     }
@@ -81,7 +85,7 @@ impl Place {
     }
 
     /// Every place, in the sidebar's order.
-    pub const ALL: [Place; 7] = [
+    pub const ALL: [Place; 8] = [
         Place::Inbox,
         Place::Sent,
         Place::AllMail,
@@ -89,6 +93,7 @@ impl Place {
         Place::Later,
         Place::Drafts,
         Place::Outbox,
+        Place::Spam,
     ];
 
     /// Its name on the window's command line (`--place`, daily-use.md
@@ -114,6 +119,7 @@ impl From<ShowPlace> for Place {
             ShowPlace::Later => Place::Later,
             ShowPlace::Drafts => Place::Drafts,
             ShowPlace::Outbox => Place::Outbox,
+            ShowPlace::Spam => Place::Spam,
         }
     }
 }
@@ -128,6 +134,7 @@ impl From<Place> for ShowPlace {
             Place::Later => ShowPlace::Later,
             Place::Drafts => ShowPlace::Drafts,
             Place::Outbox => ShowPlace::Outbox,
+            Place::Spam => ShowPlace::Spam,
         }
     }
 }

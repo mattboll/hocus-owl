@@ -34,7 +34,7 @@ impl Reader {
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
-            if !row.trashed && cx.offers.later {
+            if !row.trashed && !row.spam && cx.offers.later {
                 let node = Node::new(
                     "reader:later",
                     Role::Button,
@@ -51,7 +51,14 @@ impl Reader {
                     node
                 });
             }
-            let (key, words, act, first) = if row.trashed {
+            let (key, words, act, first) = if row.spam {
+                (
+                    "reader:not-spam",
+                    triage::NOT_SPAM,
+                    Act::NotSpam,
+                    Some(shortcut::SPAM),
+                )
+            } else if row.trashed {
                 ("reader:untrash", triage::UNTRASH, Act::Untrash, None)
             } else if row.inbox {
                 (
@@ -71,8 +78,14 @@ impl Reader {
                     Act::Unread,
                     Some(shortcut::unread(lang)),
                 ),
+                (
+                    "reader:spam",
+                    triage::REPORT_SPAM,
+                    Act::Spam,
+                    Some(shortcut::SPAM),
+                ),
             ] {
-                if !cx.offers.allows(act) {
+                if !cx.offers.allows(act) || (act == Act::Spam && (row.spam || row.trashed)) {
                     continue;
                 }
                 let mut node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);

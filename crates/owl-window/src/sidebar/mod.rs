@@ -473,6 +473,15 @@ impl Sidebar {
                     .count(grouped(lang, counts.set_apart), ui::place::Count::Plain),
             );
         }
+        // Spam, last, where the server has one (spam.md, section 2): its
+        // unread conversations, never coloured.
+        if counts.junk {
+            let mut spam = entry(Place::Spam, Icon::Spam);
+            if counts.spam > 0 {
+                spam = spam.count(grouped(lang, counts.spam), ui::place::Count::Plain);
+            }
+            column = column.push(spam);
+        }
         column
     }
 

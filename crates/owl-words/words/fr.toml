@@ -566,6 +566,8 @@ inbox = "Boîte de réception"
 sent = "Envoyés"
 all_mail = "Tout le courrier"
 set_apart = "Pas pour les agents"
+# Spam (spam.md, section 2), sur un compte qui annonce `\Junk`.
+spam = "Spam"
 to = "À : {name}"
 not_copied = "texte pas encore copié"
 suspect = "suspect"
@@ -771,6 +773,7 @@ mark_unread = "non lu, gardé en haut"
 later = "plus tard"
 later_at = "plus tard, le jour et l’heure : ← → ↑ ↓ le jour, l’heure au clavier, ↵"
 trash = "corbeille, après confirmation"
+spam = "signaler comme spam, ou pas un spam dans Spam"
 check_all = "tout cocher"
 uncheck_all = "tout décocher"
 undo = "annuler le dernier geste, un par appui"
@@ -819,6 +822,11 @@ sends_n = { one = "{n} message", other = "{n} messages" }
 gestures_n = { one = "{n} geste", other = "{n} gestes" }
 trash = "Corbeille"
 untrash = "Remettre"
+# Spam (spam.md, section 5) : « Spam » dans les barres, les mots entiers
+# dans l’infobulle et pour le lecteur d’écran.
+spam = "Spam"
+report_spam = "Signaler comme spam"
+not_spam = "Pas un spam"
 trash_title = { one = "Mettre {n} conversation à la corbeille ?", other = "Mettre {n} conversations à la corbeille ?" }
 trash_gmail = { one = "Elle quitte ta boîte et tes recherches, ici et sur Gmail. Elle reste 30 jours dans la corbeille, puis Gmail la supprime : d’ici là, « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur Gmail. Elles restent 30 jours dans la corbeille, puis Gmail les supprime : d’ici là, « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
 trash_server = { one = "Elle quitte ta boîte et tes recherches, ici et sur le serveur. Elle reste dans la corbeille du serveur : « Remettre » la rend. Ta copie la garde aussi longtemps qu’elle y est.", other = "Elles quittent ta boîte et tes recherches, ici et sur le serveur. Elles restent dans la corbeille du serveur : « Remettre » les rend. Ta copie les garde aussi longtemps qu’elles y sont." }
@@ -846,6 +854,10 @@ unimportant = { one = "{n} conversation pas importante", other = "{n} conversati
 unimportant_one = "« {subject} » : pas important"
 trash = { one = "{n} conversation à la corbeille", other = "{n} conversations à la corbeille" }
 untrash = { one = "{n} conversation sortie de la corbeille", other = "{n} conversations sorties de la corbeille" }
+spam_one = "« {subject} » signalée comme spam"
+spam = { one = "{n} conversation signalée comme spam", other = "{n} conversations signalées comme spam" }
+not_spam_one = "« {subject} » n’est pas un spam : remise dans la boîte"
+not_spam = { one = "{n} conversation remise dans la boîte", other = "{n} conversations remises dans la boîte" }
 offline_gmail = "Ici seulement pour l’instant : partira sur Gmail au retour du réseau"
 offline_server = "Ici seulement pour l’instant : partira sur le serveur au retour du réseau"
 undone = "Annulé : {what}"
