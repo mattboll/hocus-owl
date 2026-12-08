@@ -4,6 +4,7 @@
 //! engine fails on (Blitz is beta: it panics) is dropped and answered with
 //! an error; the process goes on.
 
+mod breaks;
 mod clean;
 mod colour;
 mod doc;

@@ -23,6 +23,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use peniko::kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
 
+use super::breaks;
 use super::inspect::{Inspection, Numbering, inspect};
 use super::quirks::{self, Mode};
 use super::select::{self, Place, Span, Unit};
@@ -159,6 +160,7 @@ fn settle(doc: &mut BaseDocument, mode: Mode) {
     for _ in 0..4 {
         doc.resolve(0.0);
         tables::keep_in_tables(doc);
+        breaks::hold(doc);
         if let Some(card) = card.filter(|_| mode != Mode::Standards) {
             let fixes = quirks::line_heights(doc, card);
             tables::give(doc, fixes);

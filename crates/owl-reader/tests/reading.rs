@@ -657,6 +657,20 @@ fn a_mail_written_for_the_quirks_mode_keeps_its_line_heights() {
 }
 
 #[test]
+fn lines_broken_in_a_cell_are_as_tall_as_in_a_div() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(1, &fixture("cell-lines.html")));
+    let height = |text: &str| {
+        let b = box_of(&laid_out.tree, Role::TextRun, text);
+        b.y1 - b.y0
+    };
+    // A cell is `vertical-align: middle`: its `<br>` used to take it, and
+    // each line after the first grew (#222).
+    let (cell, div) = (height("Votre commande"), height("Le service client"));
+    assert!((cell - div).abs() <= 0.5, "cell {cell}, div {div}");
+}
+
+#[test]
 fn text_with_no_size_is_a_browser_s_16_px() {
     let mut session = Session::start();
     let laid_out = session.load(html(
