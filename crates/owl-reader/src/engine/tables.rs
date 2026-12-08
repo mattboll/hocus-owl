@@ -14,11 +14,17 @@
 //!   row's cell, and the page's `overflow-wrap: anywhere` (CONT-60) breaks
 //!   each word at the letter: that cell is widened to its column's widest
 //!   word (`widths`).
+//! - a table floated (`align="left"`) and as wide as its cell is placed
+//!   by a browser on lines of its own, what follows it below. Blitz finds
+//!   room beside it for a table of no width of its own (a spacer table)
+//!   and draws that table outside the cell, the page wider than its
+//!   mail: such a float stays in the flow, where it lays out the same.
 //!
 //! Each is put in the part's own `style`, after the mail's declarations
 //! and `!important`: the strongest a mail can set.
 
 use blitz_dom::{BaseDocument, CopyStyleGetters as _, Node, NodeId, local_name};
+use style::computed_values::float::T as Float;
 use style::computed_values::position::T as Position;
 use style::values::generics::length::{GenericMaxSize, GenericSize};
 use style::values::specified::box_::DisplayInside;
@@ -90,6 +96,17 @@ fn repair(node: &Node, tag: &str, parent: &str) -> String {
     fix
 }
 
+/// True when `node` floats at a width of 100 %: nothing it floats beside
+/// can fit beside it.
+fn floats_full_width(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else {
+        return false;
+    };
+    styles.clone_float() != Float::None
+        && matches!(&styles.get_position().width,
+            GenericSize::LengthPercentage(w) if w.0.to_percentage().is_some_and(|p| p.0 >= 1.0))
+}
+
 /// The declarations each table part needs, after a layout: its table
 /// display and least height (`repair`).
 fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
@@ -109,7 +126,10 @@ fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
             .and_then(|p| p.element_data())
             .map(|p| &*p.name.local)
             .unwrap_or("");
-        let fix = repair(node, &element.name.local, parent);
+        let mut fix = repair(node, &element.name.local, parent);
+        if floats_full_width(node) {
+            fix.push_str(";float:none !important");
+        }
         if !fix.is_empty() {
             repairs.push((id, fix));
         }
@@ -130,10 +150,10 @@ pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
     parts || widths
 }
 
-/// Appends each fix to its part's `style` and lays the document out again.
-/// A fix given once already is not given again: a part the cascade keeps
-/// a block whatever its style says, or a width already widened.
-fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
+/// Appends each fix to its element's `style` and lays the document out
+/// again. A fix given once already is not given again: a part the cascade
+/// keeps a block whatever its style says, or a width already widened.
+pub(super) fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
     let fixes: Vec<(NodeId, String)> = fixes
         .into_iter()
         .filter_map(|(id, fix)| {

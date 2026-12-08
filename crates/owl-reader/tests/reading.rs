@@ -460,13 +460,15 @@ fn a_design_sits_on_its_card_where_it_puts_itself() {
     for (n, mail) in centred.iter().enumerate() {
         let laid_out = session.load(wide(n as u64, mail));
         assert_eq!((laid_out.width, laid_out.zoom), (800.0, 1.0), "{mail}");
-        // The card's border and padding (17 px), then half of 766 - 600.
+        // The card's border and padding (9 px, a body's margin and the
+        // border), then half of 782 - 600.
         let left = left_of_600(&laid_out);
         assert!((left - 100.0).abs() <= 1.0, "{left}: {mail}");
     }
     // One that does not centre itself: on the left.
     let laid_out = session.load(wide(9, TABLE));
-    assert!((left_of_600(&laid_out) - 17.0).abs() <= 1.0);
+    let left = left_of_600(&laid_out);
+    assert!((left - 9.0).abs() <= 1.0, "{left}");
 
     // A 1,000 px mail scaled to fit, its card's padding counted.
     let laid_out = session.load(wide(
@@ -623,4 +625,79 @@ fn a_cells_width_is_its_least() {
     assert!(word.height() < rows.height(), "{word:?} {rows:?}");
     assert!(word.x1 <= rows.x0, "{word:?} {rows:?}");
     stacked(&laid_out);
+}
+
+/// The height of the first table `width` px wide.
+fn table_height(laid_out: &owl_reader::LaidOut, width: f64) -> f64 {
+    nodes(&laid_out.tree, Role::Table)
+        .into_iter()
+        .filter_map(|n| n.bounds())
+        .find(|b| (b.x1 - b.x0 - width).abs() < 1.0)
+        .map(|b| b.y1 - b.y0)
+        .expect("the table")
+}
+
+#[test]
+fn a_mail_written_for_the_quirks_mode_keeps_its_line_heights() {
+    let mut session = Session::start();
+    // Limited quirks (XHTML 1.0 Transitional): the `font-size:0` cell adds
+    // no line height around its 16 px lines, as in a browser.
+    let mail = fixture("quirks-lines.html");
+    let laid_out = session.load(html(1, &mail));
+    let height = table_height(&laid_out, 600.0);
+    assert!((height - 48.0).abs() <= 1.0, "{height}");
+    // No doctype, the quirks mode: the same.
+    let (_, quirky) = mail.split_once('\n').expect("a doctype line");
+    let height = table_height(&session.load(html(2, quirky)), 600.0);
+    assert!((height - 48.0).abs() <= 1.0, "{height}");
+    // The standards mode counts the cell's own line: taller lines.
+    let standards = format!("<!DOCTYPE html>\n{quirky}");
+    let height = table_height(&session.load(html(3, &standards)), 600.0);
+    assert!(height > 54.0, "{height}");
+}
+
+#[test]
+fn text_with_no_size_is_a_browser_s_16_px() {
+    let mut session = Session::start();
+    let laid_out = session.load(html(
+        1,
+        "<p>Bonjour Alex</p><p style=\"font-size:16px\">Bonjour Camille</p>\
+         <p style=\"font-size:14px\">Bonjour Dominique</p>",
+    ));
+    let size = |text: &str| {
+        let b = box_of(&laid_out.tree, Role::TextRun, text);
+        (b.x1 - b.x0, b.y1 - b.y0)
+    };
+    let (none, sixteen, fourteen) = (
+        size("Bonjour Alex"),
+        size("Bonjour Camille"),
+        size("Bonjour Dominique"),
+    );
+    // The same height as 16 px text, taller than 14 px text.
+    assert!((none.1 - sixteen.1).abs() <= 0.5, "{none:?} {sixteen:?}");
+    assert!(none.1 > fourteen.1 + 1.0, "{none:?} {fourteen:?}");
+}
+
+#[test]
+fn what_follows_a_float_as_wide_as_its_cell_goes_below_it() {
+    let mut session = Session::start();
+    // A notification's layout: spacer tables around a table floated by
+    // `align="left"` at the whole width of a centring cell.
+    const SPACER: &str = "<table><tr><td height=\"16\" style=\"padding:0\"></td></tr></table>";
+    let mail = format!(
+        "<table align=\"center\" width=\"100%\" style=\"max-width:544px;margin:0 auto\">\
+         <tr><td align=\"center\" style=\"padding:16px\"><center>\
+         <table align=\"center\" width=\"100%\" style=\"max-width:768px;margin:0 auto\">\
+         <tr><td align=\"center\" style=\"padding:0\">{SPACER}\
+         <table align=\"left\" width=\"100%\"><tr><td align=\"left\">Un nouveau commentaire.</td></tr></table>\
+         {SPACER}</td></tr></table></center></td></tr></table>"
+    );
+    let laid_out = session.load(html(1, &mail));
+    // Nothing beside the page: the mail is not made smaller to fit.
+    assert_eq!(laid_out.zoom, 1.0);
+    for (id, node) in &laid_out.tree.nodes {
+        if let Some(b) = node.bounds() {
+            assert!(b.x1 <= f64::from(laid_out.width) + 0.5, "{id:?} {b:?}");
+        }
+    }
 }
