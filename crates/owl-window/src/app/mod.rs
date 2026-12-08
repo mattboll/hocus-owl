@@ -515,6 +515,11 @@ impl Window {
             iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => Some(
                 Message::Triage(crate::triage::Msg::Shift(modifiers.shift())),
             ),
+            // Moved to a screen of another scale: the mail is drawn again
+            // at that one, not stretched from the first.
+            iced::Event::Window(iced::window::Event::Rescaled(scale)) => {
+                Some(Message::Reader(reader::Msg::Scale(scale)))
+            }
             _ => None,
         }));
         if self.sending.ticking() {
