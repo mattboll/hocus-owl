@@ -107,9 +107,10 @@ fn floats_full_width(node: &Node) -> bool {
             GenericSize::LengthPercentage(w) if w.0.to_percentage().is_some_and(|p| p.0 >= 1.0))
 }
 
-/// The declarations each table part needs, after a layout: its table
-/// display and least height (`repair`).
-fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
+/// The declarations each table part needs, from its computed styles: its
+/// table display and least height (`repair`). Given before the layout
+/// they change, they cost none of their own.
+pub fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
     let mut repairs = Vec::new();
     let mut stack: Vec<NodeId> = doc.try_root_element().map(|r| r.id).into_iter().collect();
     while let Some(id) = stack.pop() {
@@ -137,22 +138,17 @@ fn parts(doc: &BaseDocument) -> Vec<(NodeId, String)> {
     repairs
 }
 
-/// Puts back what Blitz would lose of a mail's tables, after a `resolve`,
-/// and lays the document out again: whole, as Blitz's incremental layout
-/// keeps a table's parts as it first found them. The parts first, then
-/// the widths, which are measured on the parts laid out as tables. True
-/// when a part changed.
-pub fn keep_in_tables(doc: &mut BaseDocument) -> bool {
-    let repairs = parts(doc);
-    let parts = give(doc, repairs);
-    let repairs = widths::widen(doc);
-    let widths = give(doc, repairs);
-    parts || widths
+/// The widths each first-row cell needs (`widths`), measured on the
+/// laid-out lines: after a layout with the parts in their tables.
+pub fn widths(doc: &BaseDocument) -> Vec<(NodeId, String)> {
+    widths::widen(doc)
 }
 
-/// Appends each fix to its element's `style` and lays the document out
-/// again. A fix given once already is not given again: a part the cascade
-/// keeps a block whatever its style says, or a width already widened.
+/// Appends each fix to its element's `style`, for the next layout, which
+/// must then be whole: Blitz's incremental layout keeps a table's parts
+/// as it first found them. A fix given once already is not given again:
+/// a part the cascade keeps a block whatever its style says, or a width
+/// already widened. True when one was given.
 pub(super) fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool {
     let fixes: Vec<(NodeId, String)> = fixes
         .into_iter()
@@ -169,11 +165,6 @@ pub(super) fn give(doc: &mut BaseDocument, fixes: Vec<(NodeId, String)>) -> bool
         // An HTML attribute's name has no namespace.
         m.set_attribute(id, fold::attr_name("style"), &style);
     }
-    drop(m);
-    let incremental = doc.incremental_layout();
-    doc.set_incremental_layout(false);
-    doc.resolve(0.0);
-    doc.set_incremental_layout(incremental);
     true
 }
 
@@ -183,6 +174,8 @@ mod tests {
     use blitz_html::HtmlDocument;
     use blitz_traits::shell::{ColorScheme, Viewport};
 
+    use super::super::doc::settle;
+    use super::super::quirks::Mode;
     use super::*;
 
     /// Where each `p` is laid out, top and height, styles settled as the
@@ -195,9 +188,11 @@ mod tests {
                 ..Default::default()
             },
         );
-        doc.resolve(0.0);
-        keep_in_tables(&mut doc);
-        assert!(!keep_in_tables(&mut doc), "repaired once");
+        settle(&mut doc, Mode::Standards);
+        let again = parts(&doc);
+        assert!(!give(&mut doc, again), "repaired once");
+        let again = widths(&doc);
+        assert!(!give(&mut doc, again), "widened once");
         let ps = doc.query_selector_all("p").unwrap_or_default();
         ps.iter()
             .map(|&p| {

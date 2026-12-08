@@ -325,3 +325,49 @@ fn lay_out(load: Load, fonts: &FontContext) -> (Doc, LaidOut) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the passes after Blitz's layout cost (#229): a whole layout of
+    /// a 300 KB newsletter costs as much as its styles and first layout
+    /// together. What the computed styles decide (a table part's display,
+    /// a `<br>` off its baseline, the quirk's line heights) is given
+    /// before the page's layout, at no layout of its own; a cell's widest
+    /// word, measured on the laid-out page, lays it out again whole, once;
+    /// a `normal` line's height, incrementally. Counted, not timed: the
+    /// same on any machine.
+    #[test]
+    fn a_page_is_laid_out_again_only_for_what_is_measured_on_it() {
+        let fonts = fonts::context();
+        for (fixture, whole) in [
+            // Table parts made blocks, `<br>` in its cells.
+            ("cerberus/cerberus-hybrid.html", 0),
+            ("block-cell.html", 0),
+            ("cell-lines.html", 0),
+            ("quirks-lines.html", 0),
+            ("held-widths.html", 1),
+        ] {
+            let path = format!("{}/tests/fixtures/{fixture}", env!("CARGO_MANIFEST_DIR"));
+            let html = std::fs::read_to_string(&path).expect("the fixture");
+            let load = Load {
+                doc: 1,
+                body: Body::Html(html),
+                parts: Vec::new(),
+                images: Vec::new(),
+                width: 656,
+                scale: 1.0,
+                theme: Theme::Light,
+                plain: false,
+                text_says: String::new(),
+                history: None,
+            };
+            let (doc, _) = lay_out(load, &fonts);
+            let relayouts = doc.relayouts();
+            assert_eq!(relayouts.whole, whole, "{fixture}: {relayouts:?}");
+            // At most one more: `normal`'s.
+            assert!(relayouts.all <= whole + 1, "{fixture}: {relayouts:?}");
+        }
+    }
+}

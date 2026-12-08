@@ -122,7 +122,9 @@ fn median(mut v: Vec<f64>) -> f64 {
 /// a body of 840 px in the dark theme, where a text mail's colours are
 /// rewritten (#173, #174). Run on purpose, on a release build:
 /// `cargo build --release -p owl-reader && cargo nextest run --release -p
-/// owl-reader process::budget --run-ignored only --no-capture`.
+/// owl-reader process::budget --run-ignored only --no-capture`. What
+/// guards it on every run, on any machine, is counted, not timed: the
+/// layouts the passes add (`engine::tests`, #229).
 #[test]
 #[ignore = "a budget, run on purpose on a release build"]
 fn budget() {
