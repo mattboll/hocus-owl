@@ -330,3 +330,58 @@ fn a_search_s_list_and_where_its_words_were_found() {
     let not = owl_query::parse("rapport -performance", clock).unwrap();
     assert!(reader.found_in(&not, &[in_pdf]).unwrap().is_empty());
 }
+
+/// Spam's list (spam.md, sections 2 and 3): the conversations with a
+/// message in `\Junk`, one half in Spam among them; its count the unread
+/// ones, as the list shows them; out of All Mail and the inbox.
+#[test]
+fn spam_lists_what_is_in_junk_and_counts_the_unread() {
+    use std::num::NonZeroU32;
+
+    use owl_store::Listed;
+    use owl_types::{Uid, UidValidity};
+
+    let bench = Bench::new();
+    seeded(&bench);
+    {
+        let mut store = bench.open();
+        store
+            .mailboxes_listed(&[Listed {
+                name: "[Gmail]/Spam",
+                special_use: Some("\\Junk"),
+                synced: true,
+            }])
+            .unwrap();
+        // Mail 11 (unread) and 12 (read) alone; 13 (unread) in the
+        // conversation of mails 1 and 2, half in Spam.
+        for (n, thread) in [(11, 110), (12, 120), (13, 10)] {
+            let mail = Mail::new(n);
+            let mut message = mail.message();
+            message.gm_thrid = Some(thread);
+            message.labels = Vec::new();
+            message.flags = if n == 12 {
+                vec!["\\Seen".to_owned()]
+            } else {
+                Vec::new()
+            };
+            message.locations = vec![Uid {
+                mailbox: "[Gmail]/Spam".to_owned(),
+                validity: UidValidity(NonZeroU32::new(7).unwrap()),
+                uid: NonZeroU32::new(n as u32).unwrap(),
+            }];
+            store.put(&message).unwrap();
+        }
+    }
+    let reader = reader(&bench);
+    let spam = reader.list(List::Spam, None).unwrap();
+    assert_eq!(spam.entries.len(), 3);
+    let places = reader.places(None).unwrap();
+    assert!(places.junk);
+    assert_eq!(places.spam, 2);
+    assert_eq!(
+        places.all_mail,
+        reader.list(List::AllMail, None).unwrap().entries.len() as u64
+    );
+    let all = reader.list(List::AllMail, None).unwrap();
+    assert_eq!(all.entries.len(), 6, "spam stays out of All Mail");
+}

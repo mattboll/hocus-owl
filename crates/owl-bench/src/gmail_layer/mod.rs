@@ -25,8 +25,8 @@
 //!   `NO`. A `LOGIN` as an address given an app password
 //!   ([`Gmail::app_password`]) is checked against it the same way.
 //! - Gmail's refusals and its bandwidth limit, on demand.
-//! - Gmail's writes: labels stored on All Mail's UIDs, the Trash and back
-//!   ([`writes`]).
+//! - Gmail's writes: labels stored on All Mail's UIDs, the Trash and Spam
+//!   and back ([`writes`]).
 //! - Drafts ([`drafts`]): an `APPEND` to Drafts threaded by its
 //!   references, `UID SEARCH X-GM-RAW "rfc822msgid:…"`, an expunge in
 //!   Drafts that leaves the draft, "the phone" replacing a draft as Gmail's
@@ -819,13 +819,20 @@ fn command_up(settings: &mut Settings, session: &mut Session, piece: Piece) -> V
             match (session.selected.as_deref(), to.as_deref()) {
                 // Dovecot's own move: the labels stay, as on Gmail, and
                 // `COPYUID` names All Mail's UIDs, as Gmail's does.
-                (Some(ALL_MAIL), Some("Trash")) => {
+                (Some(ALL_MAIL), Some("Trash" | "Junk")) => {
                     let (bytes, back) = current_uids(settings, &bytes);
                     session.pending.push((tag, Pending::Move(back)));
                     vec![Out::Server(bytes)]
                 }
-                (Some("Trash"), Some(ALL_MAIL)) => {
-                    match job(session, &tag, writes::What::Untrash, &bytes, Vec::new()) {
+                (Some(from @ ("Trash" | "Junk")), Some(ALL_MAIL)) => {
+                    let from = if from == "Junk" { "Junk" } else { "Trash" };
+                    match job(
+                        session,
+                        &tag,
+                        writes::What::Untrash { from },
+                        &bytes,
+                        Vec::new(),
+                    ) {
                         Some(job) => vec![Out::Act(job)],
                         None => vec![Out::Server(bytes)],
                     }

@@ -114,6 +114,8 @@ fn inverse(kind: GestureKind) -> GestureKind {
         GestureKind::UnmarkImportant => GestureKind::MarkImportant,
         GestureKind::Trash => GestureKind::Untrash,
         GestureKind::Untrash => GestureKind::Trash,
+        GestureKind::Spam => GestureKind::NotSpam,
+        GestureKind::NotSpam => GestureKind::Spam,
         // An agent's draft undone is removed (writing.md, section 7); a
         // discard undone uploads the draft again (section 4).
         GestureKind::CreateDraft => GestureKind::DiscardDraft,
@@ -142,6 +144,8 @@ fn words(kind: GestureKind) -> &'static str {
         GestureKind::DiscardDraft => "discarded",
         GestureKind::Trash => "put in the Trash",
         GestureKind::Untrash => "taken out of the Trash",
+        GestureKind::Spam => "reported as spam",
+        GestureKind::NotSpam => "put back in the inbox from Spam",
     }
 }
 
@@ -328,6 +332,11 @@ impl Store {
                     account: rights.account.to_owned(),
                 }));
             }
+            if matches!(kind, GestureKind::Spam | GestureKind::NotSpam) && !has_junk(&tx)? {
+                return Err(GestureError::from(Refusal::NoJunk {
+                    account: rights.account.to_owned(),
+                }));
+            }
             if gesture.messages.is_empty() && gesture.conversations.is_empty() {
                 return Err(GestureError::from(Refusal::NoMessages));
             }
@@ -376,7 +385,7 @@ impl Store {
         }
         if matches!(
             kind,
-            GestureKind::Archive | GestureKind::Later | GestureKind::Trash
+            GestureKind::Archive | GestureKind::Later | GestureKind::Trash | GestureKind::Spam
         ) {
             // Out of the inbox: "kept at the top" and "revenu" end there.
             later::drop_marks(&tx, &conversations)?;
@@ -739,6 +748,20 @@ fn fields(db: &Connection, gesture: &Gesture) -> Result<Args, GestureError> {
         _ => {}
     }
     Ok(args)
+}
+
+/// Whether the server has Spam for the user's two gestures (spam.md,
+/// section 1): a `\Junk` mailbox, as the copy listed it, and UIDPLUS (or
+/// not said otherwise yet). A folder merely named "Spam" is not one.
+pub(crate) fn has_junk(db: &Connection) -> Result<bool, StoreError> {
+    let junk: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM mailboxes WHERE special_use = '\\Junk')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(StoreError::sqlite("finding Spam"))?;
+    Ok(junk && crate::lists::server_moves(db)?)
 }
 
 /// Whether the server has a `\Trash` mailbox, as the copy listed it:

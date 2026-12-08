@@ -21,7 +21,7 @@ use crate::sending::{Kind, Lot, changing, credentials, server, targets, user_rig
 
 /// No `\Deleted`, no `EXPUNGE` of any kind, no `CLOSE`, in everything the
 /// proxy received.
-fn nothing_deleted(commands: &[Command]) {
+pub(crate) fn nothing_deleted(commands: &[Command]) {
     for c in commands {
         assert!(
             !matches!(c.verb.as_str(), "EXPUNGE" | "UID EXPUNGE" | "CLOSE"),
@@ -38,7 +38,7 @@ fn nothing_deleted(commands: &[Command]) {
 
 /// Gmail's state of the bench's messages by Gmail id, flags and labels
 /// each sorted, `\Recent` left out.
-async fn gmail_sorted(lot: &Lot<'_>) -> BTreeMap<u64, (Vec<String>, Vec<String>)> {
+pub(crate) async fn gmail_sorted(lot: &Lot<'_>) -> BTreeMap<u64, (Vec<String>, Vec<String>)> {
     lot.gmail_state()
         .await
         .into_iter()
@@ -51,7 +51,7 @@ async fn gmail_sorted(lot: &Lot<'_>) -> BTreeMap<u64, (Vec<String>, Vec<String>)
         .collect()
 }
 
-async fn view(lot: &Lot<'_>, id: LocalId) -> owl_store::View {
+pub(crate) async fn view(lot: &Lot<'_>, id: LocalId) -> owl_store::View {
     lot.storage
         .run(move |s| s.view(id))
         .await
@@ -359,7 +359,7 @@ async fn state(bench: &Bench<'_>, kind: Kind, seed: u32) -> BTreeMap<u64, Vec<St
             .collect();
     }
     let mut out: BTreeMap<u64, Vec<String>> = BTreeMap::new();
-    for mailbox in ["INBOX", "Archive", "Trash"] {
+    for mailbox in ["INBOX", "Archive", "Trash", "Junk"] {
         for uid in bench.dovecot.uids(mailbox) {
             let id = bench.dovecot.message_id(mailbox, uid);
             let Some(n) = id
@@ -414,12 +414,17 @@ async fn send_all(bench: &Bench<'_>, record: RecordId) -> owl_store::Record {
         .unwrap()
 }
 
-fn trash(bench: &Bench<'_>, runtime: &tokio::runtime::Runtime, messages: &[LocalId]) -> RecordId {
+fn trash(
+    bench: &Bench<'_>,
+    runtime: &tokio::runtime::Runtime,
+    gesture: GestureKind,
+    messages: &[LocalId],
+) -> RecordId {
     let messages = messages.to_vec();
     runtime.block_on(with_store(bench, move |s| {
         s.record(
             &Who::user(),
-            &Gesture::on_messages(GestureKind::Trash, messages),
+            &Gesture::on_messages(gesture, messages),
             &user_rights(),
             &mut Pace::new(),
             Instant::now(),
@@ -438,10 +443,16 @@ fn undo(bench: &Bench<'_>, runtime: &tokio::runtime::Runtime) -> RecordId {
     }))
 }
 
-/// Three trashed, then put back, the sending killed after each step of
-/// each in turn: at the next start the record ends done, once, no step
-/// sent twice, the server as the record wants it; nothing ever deleted.
-fn kills_at_each_step(kind: Kind) {
+/// Three trashed (or reported as spam: spam.md, section 4), then put
+/// back, the sending killed after each step of each in turn: at the next
+/// start the record ends done once, no step sent twice, the server as the
+/// record wants it; nothing ever deleted.
+fn kills_at_each_step(kind: Kind, gesture: GestureKind) {
+    let bin = if gesture == GestureKind::Spam {
+        "Junk"
+    } else {
+        "Trash"
+    };
     let sandbox = Sandbox::new();
     let lot = Lot::new(&sandbox, kind);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -475,23 +486,23 @@ fn kills_at_each_step(kind: Kind) {
     };
     let trashed = |now: &BTreeMap<u64, Vec<String>>| {
         if kind == Kind::Gmail {
-            now.is_empty() && bench.dovecot.uids("Trash").len() == 3
+            now.is_empty() && bench.dovecot.uids(bin).len() == 3
         } else {
-            now.len() == 3 && now.values().all(|at| at == &["Trash".to_owned()])
+            now.len() == 3 && now.values().all(|at| at == &[bin.to_owned()])
         }
     };
     for undoing in [false, true] {
         let total = if undoing { undo_steps } else { trash_steps };
         for kill in 1..=total {
             let id = if undoing {
-                let done = trash(&bench, &runtime, &messages);
+                let done = trash(&bench, &runtime, gesture, &messages);
                 assert_eq!(
                     runtime.block_on(send_all(&bench, done)).state,
                     RecordState::Done
                 );
                 undo(&bench, &runtime)
             } else {
-                trash(&bench, &runtime, &messages)
+                trash(&bench, &runtime, gesture, &messages)
             };
             let killed_at = bench.proxy.commands().len();
             kill_after(&bench, kill);
@@ -536,12 +547,23 @@ fn kills_at_each_step(kind: Kind) {
 
 #[test]
 fn a_kill_at_each_step_ends_done_once_on_gmail() {
-    kills_at_each_step(Kind::Gmail);
+    kills_at_each_step(Kind::Gmail, GestureKind::Trash);
 }
 
 #[test]
 fn a_kill_at_each_step_ends_done_once_on_a_plain_server() {
-    kills_at_each_step(Kind::Plain);
+    kills_at_each_step(Kind::Plain, GestureKind::Trash);
+}
+
+/// SYNC-06, SYNC-14 for Spam's two gestures.
+#[test]
+fn a_kill_at_each_step_of_a_report_ends_done_once_on_gmail() {
+    kills_at_each_step(Kind::Gmail, GestureKind::Spam);
+}
+
+#[test]
+fn a_kill_at_each_step_of_a_report_ends_done_once_on_a_plain_server() {
+    kills_at_each_step(Kind::Plain, GestureKind::Spam);
 }
 
 // --- Section 12, "Safety", case 2 ---
@@ -566,7 +588,7 @@ async fn others(lot: &Lot<'_>) -> Result<owl_sync::Caught, owl_sync::CopyError> 
     caught
 }
 
-fn state_of(lot: &Lot<'_>, id: LocalId) -> Option<String> {
+pub(crate) fn state_of(lot: &Lot<'_>, id: LocalId) -> Option<String> {
     db(&lot.bench.store)
         .query_row("SELECT state FROM messages WHERE id = ?1", [id.0], |r| {
             r.get(0)

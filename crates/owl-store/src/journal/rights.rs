@@ -175,6 +175,12 @@ pub enum Refusal {
     NoTrash {
         account: String,
     },
+    /// `spam` or `not_spam` in an account whose server announces no
+    /// `\Junk` mailbox, or moves without UIDPLUS: no Spam there (spam.md,
+    /// section 1).
+    NoJunk {
+        account: String,
+    },
 }
 
 impl Refusal {
@@ -202,6 +208,7 @@ impl Refusal {
             Refusal::NoSuchRecord { .. } => code::NO_SUCH_RECORD,
             Refusal::NotRefused { .. } => code::NOT_REFUSED,
             Refusal::NoTrash { .. } => code::NO_TRASH,
+            Refusal::NoJunk { .. } => code::NO_JUNK,
         }
     }
 }
@@ -316,6 +323,11 @@ impl fmt::Display for Refusal {
                 f,
                 "The server of \"{account}\" has no Trash: Hocus Owl puts nothing in a Trash \
                  there, and deletes nothing."
+            ),
+            Refusal::NoJunk { account } => write!(
+                f,
+                "The server of \"{account}\" has no Spam mailbox Hocus Owl can move mail to and \
+                 from: nothing is reported as spam there."
             ),
         }
     }

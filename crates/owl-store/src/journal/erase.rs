@@ -1,8 +1,10 @@
 //! The one deletion of mail on this computer (triage.md, section 12,
 //! "Safety", case 2): a message the user himself put in the Trash, which
-//! the server then purged, is erased from the copy. Absence on a server is
+//! the server then purged, is erased from the copy; and one he reported as
+//! spam, which Gmail purged from Spam, by the same rule (spam.md, section
+//! 7). Absence on a server is
 //! never a deletion for anything else: this call refuses unless the
-//! journal shows the user's own `trash`, done, as the message's last
+//! journal shows the user's own `trash` (or `spam`), done, as the message's last
 //! gesture, and the store holds it as gone from the server (no place
 //! left). That the server purged it (a complete enumeration ended by a
 //! tagged OK finds it nowhere) is the sync's to know: it asks for
@@ -204,7 +206,7 @@ impl Store {
                        AND NOT EXISTS (SELECT 1 FROM locations WHERE message = m.id)
                        AND EXISTS (SELECT 1 FROM journal_targets t
                                    JOIN journal j ON j.id = t.record
-                                   WHERE t.message = m.id AND j.kind = 'trash'
+                                   WHERE t.message = m.id AND j.kind IN ('trash', 'spam')
                                      AND j.actor = 'user' AND j.state = 'done'
                                      AND t.state = 'done')
                      ORDER BY m.id",
@@ -261,7 +263,7 @@ impl Store {
             .db
             .query_row(
                 "SELECT EXISTS (SELECT 1 FROM journal_targets t JOIN journal j ON j.id = t.record
-                                WHERE t.message = ?1 AND j.kind = 'trash' AND j.actor = 'user'
+                                WHERE t.message = ?1 AND j.kind IN ('trash', 'spam') AND j.actor = 'user'
                                   AND j.state <> 'cancelled')",
                 params![message.0],
                 |r| r.get(0),
@@ -270,7 +272,7 @@ impl Store {
         let Some((kind, actor, record, target)) = last else {
             return Ok(Some(Kept::NotTrashedHere));
         };
-        if kind != "trash" || actor != "user" {
+        if !matches!(kind.as_str(), "trash" | "spam") || actor != "user" {
             return Ok(Some(if trashed_here {
                 Kept::TouchedSince
             } else {

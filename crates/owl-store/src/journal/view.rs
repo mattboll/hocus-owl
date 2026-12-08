@@ -19,6 +19,8 @@ pub struct View {
     pub seen: bool,
     pub inbox: bool,
     pub trashed: bool,
+    /// In Spam (`\Junk`).
+    pub spam: bool,
     /// Its newest gesture not done, if one is.
     pub pending: Option<Pending>,
 }
@@ -48,6 +50,7 @@ pub(crate) struct Waiting {
     pub(crate) seen: HashMap<LocalId, bool>,
     pub(crate) inbox: HashMap<LocalId, bool>,
     pub(crate) trash: HashMap<LocalId, bool>,
+    pub(crate) spam: HashMap<LocalId, bool>,
     pub(crate) labels: HashMap<LocalId, Vec<(String, bool)>>,
     pub(crate) pending: HashMap<LocalId, Pending>,
     /// The refused record each refused message shows, newest last.
@@ -134,6 +137,9 @@ impl Waiting {
                     Attribute::Trash => {
                         waiting.trash.insert(message, value);
                     }
+                    Attribute::Junk => {
+                        waiting.spam.insert(message, value);
+                    }
                     Attribute::Label(name) => {
                         let labels = waiting.labels.entry(message).or_default();
                         labels.retain(|(n, _)| *n != name);
@@ -174,19 +180,21 @@ pub(crate) fn views_and_refused(
                                  AND upper(b.name) = 'INBOX'),
                     EXISTS (SELECT 1 FROM labels WHERE message = m.id AND label = '\\Trash')
                     OR EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
-                               WHERE l.message = m.id AND b.special_use = '\\Trash')
+                               WHERE l.message = m.id AND b.special_use = '\\Trash'),
+                    EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
+                            WHERE l.message = m.id AND b.special_use = '\\Junk')
              FROM messages m WHERE m.id = ?1",
         )
         .map_err(StoreError::sqlite("reading a message's state"))?;
     let mut views = HashMap::with_capacity(messages.len());
     for id in messages {
-        let row: Option<(String, bool, bool)> = statement
+        let row: Option<(String, bool, bool, bool)> = statement
             .query_row(params![id.0, INBOX], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()
             .map_err(StoreError::sqlite("reading a message's state"))?;
-        if let Some((flags, inbox, trashed)) = row {
+        if let Some((flags, inbox, trashed, spam)) = row {
             let seen = flags.split(' ').any(|f| f == SEEN);
             views.insert(
                 *id,
@@ -194,6 +202,7 @@ pub(crate) fn views_and_refused(
                     seen,
                     inbox,
                     trashed,
+                    spam,
                     pending: None,
                 },
             );
@@ -209,6 +218,9 @@ pub(crate) fn views_and_refused(
         }
         if let Some(v) = waiting.trash.get(id) {
             view.trashed = *v;
+        }
+        if let Some(v) = waiting.spam.get(id) {
+            view.spam = *v;
         }
         view.pending = waiting.pending.get(id).copied();
     }

@@ -70,7 +70,7 @@ impl Job {
     pub(crate) fn moves(&self) -> bool {
         match &self.what {
             What::Labels(labels) => labels.inbox,
-            What::Untrash => true,
+            What::Untrash { .. } => true,
             What::Modified { .. } | What::Search { .. } | What::Appended { .. } => false,
         }
     }
@@ -84,8 +84,8 @@ pub(super) enum What {
     /// `[MODIFIED]` names the UIDs of the job's set: told as Gmail tells
     /// them.
     Modified { mailbox: String, answer: Vec<u8> },
-    /// `UID MOVE` from Trash to All Mail.
-    Untrash,
+    /// `UID MOVE` from Trash, or Junk, to All Mail.
+    Untrash { from: &'static str },
     /// `UID SEARCH X-GM-MSGID msgid` in Dovecot's `mailbox`.
     Search { msgid: u64, mailbox: String },
     /// An `APPEND` to Drafts answered `[APPENDUID validity uid]`: the draft
@@ -424,7 +424,7 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
     let done = Backstage::open(target).and_then(|mut stage| match &job.what {
         What::Labels(labels) => store_labels(&mut stage, &job, labels),
         What::Modified { mailbox, .. } => modified(&mut stage, &job, mailbox),
-        What::Untrash => untrash(&mut stage, &job),
+        What::Untrash { from } => untrash(&mut stage, &job, from),
         What::Search { msgid, mailbox } => search(&mut stage, &job.tag, *msgid, mailbox),
         What::Appended {
             validity,
@@ -463,7 +463,7 @@ pub(crate) fn act(job: Job, target: SocketAddr) -> Acted {
                 client: line(&words),
                 ..Acted::default()
             },
-            What::Labels(_) | What::Untrash => answered_after_noop(&tag, line(&words)),
+            What::Labels(_) | What::Untrash { .. } => answered_after_noop(&tag, line(&words)),
         }
     })
 }
@@ -600,8 +600,8 @@ fn search(stage: &mut Backstage, tag: &str, msgid: u64, mailbox: &str) -> Result
     })
 }
 
-fn untrash(stage: &mut Backstage, job: &Job) -> Result<Acted, String> {
-    stage.select("Trash")?;
+fn untrash(stage: &mut Backstage, job: &Job, from: &str) -> Result<Acted, String> {
+    stage.select(from)?;
     let answer = stage.run(&format!("UID MOVE {} \"{ARCHIVE}\"", job.set))?;
     let copied = answer.iter().find_map(|l| {
         let (start, end) = copyuid_at(l)?;

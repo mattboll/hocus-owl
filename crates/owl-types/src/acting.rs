@@ -31,8 +31,9 @@ pub enum AgentsDo {
 /// The changes a person or an agent can ask for (decision 0005). None sends
 /// (a send is the outbox's, made by the window's own request: writing.md,
 /// section 6) and none deletes, so an agent's send or delete cannot even
-/// be recorded; `Trash`, `Untrash` and `DiscardDraft` are the user's own
-/// (needs §6.3): no right lets an agent's record hold them
+/// be recorded; `Trash`, `Untrash`, `Spam`, `NotSpam` and `DiscardDraft`
+/// are the user's own (needs §6.3): no right lets an agent's record hold
+/// them
 /// ([`GestureKind::needs`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,10 +55,14 @@ pub enum GestureKind {
     DiscardDraft,
     Trash,
     Untrash,
+    /// Signaler comme spam: to `\Junk` (spam.md, section 4).
+    Spam,
+    /// Pas un spam: out of `\Junk`, back in the inbox.
+    NotSpam,
 }
 
 impl GestureKind {
-    pub const ALL: [GestureKind; 15] = [
+    pub const ALL: [GestureKind; 17] = [
         GestureKind::MarkRead,
         GestureKind::MarkUnread,
         GestureKind::Archive,
@@ -73,6 +78,8 @@ impl GestureKind {
         GestureKind::DiscardDraft,
         GestureKind::Trash,
         GestureKind::Untrash,
+        GestureKind::Spam,
+        GestureKind::NotSpam,
     ];
 
     /// Its name on the link and in the journal.
@@ -93,6 +100,8 @@ impl GestureKind {
             GestureKind::DiscardDraft => "discard_draft",
             GestureKind::Trash => "trash",
             GestureKind::Untrash => "untrash",
+            GestureKind::Spam => "spam",
+            GestureKind::NotSpam => "not_spam",
         }
     }
 
@@ -116,7 +125,11 @@ impl GestureKind {
             | GestureKind::Later
             | GestureKind::MarkImportant
             | GestureKind::UnmarkImportant => Some(AgentsDo::Tidy),
-            GestureKind::Trash | GestureKind::Untrash | GestureKind::DiscardDraft => None,
+            GestureKind::Trash
+            | GestureKind::Untrash
+            | GestureKind::Spam
+            | GestureKind::NotSpam
+            | GestureKind::DiscardDraft => None,
         }
     }
 

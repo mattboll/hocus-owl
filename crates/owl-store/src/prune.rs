@@ -147,7 +147,7 @@ const RECORD_ENDED: &str = "j.at < ?1
                     JOIN messages m ON m.id = t.message
                     JOIN journal_targets u ON u.message = t.message
                     JOIN journal x ON x.id = u.record
-                    WHERE t.record = j.id AND x.id <= j.id AND x.kind = 'trash'
+                    WHERE t.record = j.id AND x.id <= j.id AND x.kind IN ('trash', 'spam')
                       AND x.actor = 'user' AND x.state <> 'cancelled')";
 
 /// Whether a row names `?1` as its bytes.

@@ -32,7 +32,8 @@
 //! nothing waits, on Gmail, the past days' labels hocus-owl created are
 //! removed where `STATUS` says they are empty ([`Sender::tidying`]).
 //!
-//! The Trash has its own path ([`trash`]): moves to and from `\Trash`. So
+//! The Trash has its own path ([`trash`]): moves to and from `\Trash`, and
+//! Spam's two gestures the same way, to and from `\Junk`. So
 //! has a plain server's copy in Envoyés of what the outbox sent
 //! ([`copies`]), appended before the records when the runner asks for it.
 
@@ -131,6 +132,8 @@ struct Server {
     /// `\Trash` and Gmail's `\All`, on the wire.
     trash: Option<String>,
     all: Option<String>,
+    /// `\Junk`, where the server has MOVE and UIDPLUS (spam.md).
+    junk: Option<String>,
     /// Gmail, or "the server": hocus-owl's own words say who.
     service: &'static str,
 }
@@ -179,6 +182,7 @@ struct Now {
     seen: bool,
     inbox: bool,
     trash: bool,
+    junk: bool,
     /// Gmail's labels (system ones but `\Inbox` left as they are), or a
     /// plain server's keywords and the folders it is in.
     names: BTreeSet<String>,
@@ -197,6 +201,7 @@ impl Now {
             Attribute::Seen => self.seen,
             Attribute::Inbox => self.inbox,
             Attribute::Trash => self.trash,
+            Attribute::Junk => self.junk,
             Attribute::Label(name) => self.names.contains(name),
         }
     }
@@ -364,6 +369,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             archive: session.archive().cloned(),
             trash: session.trash().map(str::to_owned),
             all: session.all_mail().map(str::to_owned),
+            junk: session.junk().map(str::to_owned),
             service: if session.read().is_gmail() {
                 "Gmail"
             } else {
@@ -536,7 +542,10 @@ impl<'s, S: Storage> Sender<'s, S> {
         let returning = record.who.origin == Origin::Later;
         let undo = record.undoes.is_some() || returning;
         let deciding = undo && record.state == RecordState::Sending;
-        if matches!(record.kind, GestureKind::Trash | GestureKind::Untrash) {
+        if matches!(
+            record.kind,
+            GestureKind::Trash | GestureKind::Untrash | GestureKind::Spam | GestureKind::NotSpam
+        ) {
             self.trash(session, server, record, &mut runs, deciding)
                 .await?;
         } else {
@@ -929,7 +938,8 @@ impl<'s, S: Storage> Sender<'s, S> {
                             .push(i);
                     }
                     // The inbox and Plus tard's days are places: below.
-                    Attribute::Inbox | Attribute::Label(_) | Attribute::Trash => {}
+                    Attribute::Inbox | Attribute::Label(_) | Attribute::Trash | Attribute::Junk => {
+                    }
                 }
             }
             if let Some(dest) = destination(&run.want) {
@@ -1329,8 +1339,8 @@ fn gmail_delta(attribute: &Attribute, value: bool) -> Delta {
         (Attribute::Inbox, false) => Delta::RemoveLabels(vec![Label::Inbox]),
         (Attribute::Label(name), true) => Delta::AddLabels(vec![Label::Named(name.clone())]),
         (Attribute::Label(name), false) => Delta::RemoveLabels(vec![Label::Named(name.clone())]),
-        // Never reached: the Trash is a move ([`trash`]).
-        (Attribute::Trash, _) => Delta::AddLabels(Vec::new()),
+        // Never reached: the Trash and Spam are moves ([`trash`]).
+        (Attribute::Trash | Attribute::Junk, _) => Delta::AddLabels(Vec::new()),
     }
 }
 

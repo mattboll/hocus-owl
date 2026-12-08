@@ -621,3 +621,68 @@ fn another_session_finds_a_message_right_after_its_move() {
         );
     }
 }
+
+/// Spam as Gmail's (spam.md, section 4): a move from All Mail takes the
+/// message out of All Mail and of every label, `\Inbox` included, and
+/// answers `COPYUID` with All Mail's UIDs; out of Spam to INBOX it is back
+/// in All Mail with `\Inbox`; to All Mail, `COPYUID` names its new All
+/// Mail UID. One Gmail id throughout.
+#[test]
+fn spam_takes_every_label_and_gives_back() {
+    let sandbox = Sandbox::new();
+    let dovecot = sandbox.gmail_dovecot();
+    let inbox = dovecot.seed_fixture("INBOX", "three");
+    let proxy = Proxy::gmail(dovecot.addr(), Gmail::new(Locale::French));
+    let mut raw = in_all_mail(&proxy);
+    let first = dovecot.msgid("INBOX", inbox[0]);
+    let second = dovecot.msgid("INBOX", inbox[1]);
+    let uid = all_mail_uid(&mut raw, first);
+    let other = all_mail_uid(&mut raw, second);
+    dovecot.phone().label("INBOX", inbox[0], LATER);
+
+    let spam = Locale::French.name("Junk").unwrap();
+    let answer = raw.command("m1", &format!("UID MOVE {uid},{other} \"{spam}\""));
+    ok(&answer, "m1");
+    let (validity, src, dst) = copyuid(&answer);
+    assert_eq!(validity, dovecot.uid_validity("Junk"));
+    let pairs: Vec<(u32, u32)> = src.into_iter().zip(dst).collect();
+    assert_eq!(pairs.len(), 2, "{answer:#?}");
+    let (_, reported) = *pairs.iter().find(|(n, _)| *n == uid).unwrap();
+    let (_, other_reported) = *pairs.iter().find(|(n, _)| *n == other).unwrap();
+    assert_eq!(dovecot.msgid("Junk", reported), first);
+    assert_eq!(dovecot.uids("INBOX"), [inbox[2]], "out of the inbox");
+    assert!(search_msgid(&mut raw, first).is_empty(), "out of All Mail");
+
+    ok(&raw.command("s2", &format!("SELECT \"{spam}\"")), "s2");
+    assert_eq!(search_msgid(&mut raw, first), [reported]);
+    assert_eq!(read(&mut raw, reported).0, "()", "no label in Spam");
+
+    // Out of Spam to INBOX: back in All Mail with `\Inbox`.
+    let answer = raw.command("m2", &format!("UID MOVE {reported} INBOX"));
+    ok(&answer, "m2");
+    assert!(
+        answer.iter().any(|l| l.starts_with("* OK [COPYUID ")),
+        "{answer:#?}"
+    );
+    // Out of Spam to All Mail: archived, `COPYUID` naming All Mail's UID.
+    let all_mail = Locale::French.all_mail();
+    let answer = raw.command("m3", &format!("UID MOVE {other_reported} \"{all_mail}\""));
+    ok(&answer, "m3");
+    let (_, src, dst) = copyuid(&answer);
+    assert_eq!(src, [other_reported]);
+    assert!(dovecot.uids("Junk").is_empty());
+
+    ok(&raw.command("s3", &format!("SELECT \"{all_mail}\"")), "s3");
+    let back = search_msgid(&mut raw, first);
+    assert_eq!(back.len(), 1, "the same Gmail id in All Mail");
+    assert!(
+        read(&mut raw, back[0]).0.contains("\\Inbox"),
+        "back in the inbox"
+    );
+    assert_eq!(
+        search_msgid(&mut raw, second),
+        dst,
+        "COPYUID's UID is All Mail's"
+    );
+    assert!(!read(&mut raw, dst[0]).0.contains("Inbox"), "archived");
+}
