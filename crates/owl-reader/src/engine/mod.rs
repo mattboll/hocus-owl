@@ -11,6 +11,7 @@ mod doc;
 mod fold;
 mod fonts;
 mod inspect;
+mod normal;
 mod plain;
 mod quirks;
 mod select;

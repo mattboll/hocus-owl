@@ -4556,6 +4556,7 @@ dependencies = [
  "owl-types",
  "parley",
  "peniko",
+ "read-fonts 0.46.0",
  "serde",
  "serde_json",
  "stylo",
