@@ -123,6 +123,9 @@ pub struct Doc {
     sent: BTreeSet<u32>,
     /// The line the quoted history folds to.
     fold: Option<Fold>,
+    /// What its layout's passes cost (#229).
+    #[cfg_attr(not(test), expect(dead_code, reason = "the tests count them"))]
+    relayouts: Relayouts,
 }
 
 struct Fold {
@@ -151,26 +154,93 @@ fn viewport(css_width: f32, dpr: f32, theme: Theme) -> Viewport {
     )
 }
 
+/// The layouts the passes cost on top of each round's own (#229): all of
+/// them, as Blitz counts them (whoever ran them), and the whole ones
+/// among them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Relayouts {
+    pub all: u32,
+    pub whole: u32,
+}
+
+impl std::ops::AddAssign for Relayouts {
+    fn add_assign(&mut self, other: Relayouts) {
+        self.all += other.all;
+        self.whole += other.whole;
+    }
+}
+
 /// Styles, then lays out, until nothing changes (images decoded from
 /// `data:` URLs lay out again). What Blitz would lose of a table is put
-/// back after each pass (`tables`), at each width: `@media` rules change
+/// back in each round (`tables`), at each width: `@media` rules change
 /// with it. A `normal` line gets a browser's height at each scale
 /// (`normal`).
-fn settle(doc: &mut BaseDocument, mode: Mode) {
+///
+/// A whole layout of a 300 KB newsletter costs about as much as its
+/// styles and first layout together. What the computed styles alone
+/// decide (a table part's display, a `<br>` off its baseline, the quirk's
+/// line heights) is given between the round's styles and its layout,
+/// where it costs no layout of its own. Only what is measured on the
+/// laid-out page (a cell's widest word, a face's line height) lays it out
+/// again.
+pub(super) fn settle(doc: &mut BaseDocument, mode: Mode) -> Relayouts {
     let card = doc.query_selector(".hm").ok().flatten();
+    let layouts = doc.tree().geometry_generation();
+    let (mut rounds, mut whole_ones) = (0, 0);
     for _ in 0..4 {
-        doc.resolve(0.0);
-        tables::keep_in_tables(doc);
-        breaks::hold(doc);
+        rounds += 1;
+        style(doc);
+        let mut changed = tables::give(doc, tables::parts(doc));
+        changed |= breaks::hold(doc);
         if let Some(card) = card.filter(|_| mode != Mode::Standards) {
-            let fixes = quirks::line_heights(doc, card);
-            tables::give(doc, fixes);
+            // The quirk reads the parts' table displays and the holders.
+            if changed {
+                style(doc);
+            }
+            changed |= tables::give(doc, quirks::line_heights(doc, card));
+        }
+        if changed {
+            whole(doc);
+        } else {
+            doc.resolve(0.0);
+        }
+        // Widths are measured on the parts laid out as tables.
+        if tables::give(doc, tables::widths(doc)) {
+            whole(doc);
+            whole_ones += 1;
         }
         normal::settle(doc);
         if !doc.has_changes() {
             break;
         }
     }
+    Relayouts {
+        all: (doc.tree().geometry_generation() - layouts) as u32 - rounds,
+        whole: whole_ones,
+    }
+}
+
+/// Computes the document's styles without laying it out, as `resolve`
+/// first does: a new viewport first (`@media` rules change with it).
+fn style(doc: &mut BaseDocument) {
+    if doc.root_node().first_element_child().is_none() {
+        return;
+    }
+    doc.handle_messages();
+    if doc.has_pending_critical_resources() {
+        return;
+    }
+    doc.stylist_device();
+    doc.resolve_stylist(0.0);
+}
+
+/// Lays the document out whole: Blitz's incremental layout keeps a
+/// table's parts as it first found them.
+fn whole(doc: &mut BaseDocument) {
+    let incremental = doc.incremental_layout();
+    doc.set_incremental_layout(false);
+    doc.resolve(0.0);
+    doc.set_incremental_layout(incremental);
 }
 
 /// How far right the content reaches, in CSS pixels: what the card would
@@ -236,6 +306,12 @@ pub enum Source {
 const TEXT_MARGIN: f32 = 20.0;
 
 impl Doc {
+    /// What its layout's passes cost.
+    #[cfg(test)]
+    pub fn relayouts(&self) -> Relayouts {
+        self.relayouts
+    }
+
     /// Lays `page` out in `pane`, its colour scheme `theme`, on
     /// `background`.
     pub fn new(
@@ -274,7 +350,7 @@ impl Doc {
         // The history folds before anything is laid out: the page's size
         // is the folded one's.
         let folded = history.and_then(|h| fold::fold(&mut html, h, theme));
-        settle(&mut html, mode);
+        let mut relayouts = settle(&mut html, mode);
 
         let mut zoom = 1.0;
         let card = html.query_selector(".hm").ok().flatten();
@@ -294,7 +370,7 @@ impl Doc {
             if natural > css_width + 0.5 {
                 css_width = (natural + TEXT_MARGIN).min(width);
                 html.set_viewport(viewport(css_width, scale, theme));
-                settle(&mut html, mode);
+                relayouts += settle(&mut html, mode);
             }
         }
         if source != Source::Generated && css_width >= width {
@@ -303,12 +379,12 @@ impl Doc {
                 zoom = (width / natural).max(MIN_ZOOM);
                 css_width = width / zoom;
                 html.set_viewport(viewport(css_width, scale * zoom, theme));
-                settle(&mut html, mode);
+                relayouts += settle(&mut html, mode);
                 let wider = reach(&html).min(MAX_CSS_WIDTH);
                 if wider > css_width + 0.5 {
                     css_width = wider;
                     html.set_viewport(viewport(css_width, scale * zoom, theme));
-                    settle(&mut html, mode);
+                    relayouts += settle(&mut html, mode);
                 }
             }
         }
@@ -354,6 +430,7 @@ impl Doc {
                 hidden: f.hidden,
                 after: inspection.fold_after,
             }),
+            relayouts,
         };
         (doc, inspection)
     }

@@ -1,7 +1,9 @@
 //! The reader as a process: its limits, a killed one restarted, nonsense
-//! answered without dying; and, on purpose, its budget (section 6).
+//! answered without dying. Its speed is followed by hand when the reader
+//! changes; what the tests guard of it is counted, not timed: the layouts
+//! its passes add (`engine::tests`, #229).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use owl_reader::{ErrorCode, Event, Request, protocol};
 
@@ -93,86 +95,4 @@ fn nonsense_is_answered_and_the_reader_goes_on() {
     // Our own child, by its handle.
     child.kill().unwrap();
     child.wait().unwrap();
-}
-
-/// Spike 5's 300 KB newsletter: Cerberus's body nine times.
-fn newsletter() -> String {
-    let hybrid = fixture("cerberus/cerberus-hybrid.html");
-    let (head, rest) = hybrid.split_once("<body").unwrap();
-    let body = rest.split("</body>").next().unwrap();
-    let inner = &body[body.find('>').unwrap() + 1..];
-    let sections: String = (1..10)
-        .map(|i| {
-            inner.replace(
-                "Praesent laoreet",
-                &format!("Section {i}: praesent laoreet"),
-            )
-        })
-        .collect();
-    format!("{head}<body>{sections}</body></html>")
-}
-
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(f64::total_cmp);
-    v[v.len() / 2]
-}
-
-/// Time to the first tile: a short mail under 30 ms, a 300 KB newsletter
-/// under 100 ms (spike 5: 29 and 90, reader start included); each also in
-/// a body of 840 px in the dark theme, where a text mail's colours are
-/// rewritten (#173, #174). Run on purpose, on a release build:
-/// `cargo build --release -p owl-reader && cargo nextest run --release -p
-/// owl-reader process::budget --run-ignored only --no-capture`.
-#[test]
-#[ignore = "a budget, run on purpose on a release build"]
-fn budget() {
-    use owl_reader::Theme;
-
-    let newsletter = newsletter();
-    assert!(newsletter.len() > 300_000, "{}", newsletter.len());
-    let reply = fixture("person-reply.html");
-    for (name, mail, width, theme, budget_ms) in [
-        ("a person's reply", &reply, 656, Theme::Light, 30.0),
-        (
-            "a person's reply, wide, dark",
-            &reply,
-            840,
-            Theme::Dark,
-            30.0,
-        ),
-        ("a 300 KB newsletter", &newsletter, 656, Theme::Light, 100.0),
-        (
-            "a 300 KB newsletter, wide, dark",
-            &newsletter,
-            840,
-            Theme::Dark,
-            100.0,
-        ),
-    ] {
-        let (mut warm, mut cold) = (Vec::new(), Vec::new());
-        for run in 0..7 {
-            let started = Instant::now();
-            let mut session = Session::start();
-            let ready = started.elapsed();
-            let asked = Instant::now();
-            let mut load = html(run, mail);
-            (load.width, load.theme) = (width, theme);
-            let laid_out = session.load(load);
-            let tile = session.ask(Request::Paint {
-                doc: run,
-                y: 0.0,
-                height: 512.0,
-            });
-            assert!(matches!(tile.first(), Some(Event::Tile(_))));
-            let warm_ms = asked.elapsed().as_secs_f64() * 1e3;
-            warm.push(warm_ms);
-            cold.push(warm_ms + ready.as_secs_f64() * 1e3);
-            assert!(laid_out.height > 0.0);
-        }
-        let (warm, cold) = (median(warm), median(cold));
-        println!(
-            "{name}: first tile {warm:.1} ms after its load, {cold:.1} ms with the reader's start"
-        );
-        assert!(warm < budget_ms, "{name}: {warm:.1} ms");
-    }
 }

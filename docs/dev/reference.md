@@ -564,7 +564,7 @@ The user's own requests the window sends (search-mcp.md section 9):
 alone); their tests are the daemon's `user_requests::`. hocus-owl never
 runs `claude mcp add` (README.md has the line for the user).
 
-## The reader (owl-reader) and its budget
+## The reader (owl-reader) and its speed
 
 The reader (window-reading.md section 6, crate `owl-reader`) is
 `hocus-owl-reader`: Blitz in a process of its own, which first enters user
@@ -583,13 +583,12 @@ runs it with the library's `Reader`, taking the crate with
 `default-features = false` (no Blitz). `cargo programs` builds it, and its
 tests (`owl-reader`'s `reading::`, `colours::`, `network::`, `process::`,
 reading the tiles' pixels with `common::Picture`) run it from there. Its
-budget (a short mail's first tile under 30 ms, a 300 KB
-newsletter's under 100 ms), on purpose, on a release build:
-
-```sh
-cargo build --release -p owl-reader
-taskset -c 0-3 cargo nextest run --release -p owl-reader process::budget --run-ignored only --no-capture
-```
+speed (spike 5's goal: a short mail's first tile under 30 ms, a 300 KB
+newsletter's under 100 ms) is followed by hand when the reader changes,
+on a release build: no test times it (#229). What a test guards is
+counted: `engine::tests` checks that the passes after Blitz's layout
+(tables, breaks, quirks, `normal` line heights) lay a page out again
+only for what is measured on it.
 
 ## The tray icon
 

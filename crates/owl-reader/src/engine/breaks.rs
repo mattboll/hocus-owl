@@ -19,7 +19,8 @@ use super::fold::{attr, qual};
 pub const HOLDER: &str = "owl-br";
 
 /// Puts each `<br>` whose parent is not on the baseline in a holder of
-/// its own, after a `resolve`. True when one was.
+/// its own, from the computed styles, for the next layout (whole: the
+/// tree changed). True when one was.
 pub fn hold(doc: &mut BaseDocument) -> bool {
     let mut breaks = Vec::new();
     let mut stack = vec![doc.root_node().id];
@@ -49,11 +50,6 @@ pub fn hold(doc: &mut BaseDocument) -> bool {
         m.insert_nodes_before(br, &[holder]);
         m.append_children(holder, &[br]);
     }
-    drop(m);
-    let incremental = doc.incremental_layout();
-    doc.set_incremental_layout(false);
-    doc.resolve(0.0);
-    doc.set_incremental_layout(incremental);
     true
 }
 
