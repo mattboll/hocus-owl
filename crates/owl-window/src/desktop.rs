@@ -47,7 +47,7 @@ impl Program {
     }
 
     /// Started with `more` after its arguments, in its own process group:
-    /// it outlives the window, and tokio reaps it when it ends.
+    /// it outlives the window, and is waited for while the window runs.
     pub fn start(&self, more: &[&str]) -> io::Result<()> {
         let mut command = tokio::process::Command::new(&self.program);
         if let Some(env) = &self.env {
@@ -60,7 +60,17 @@ impl Program {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .process_group(0);
-        command.spawn().map(drop)
+        let child = command.spawn()?;
+        tokio::spawn(waited(child));
+        Ok(())
+    }
+}
+
+/// A child waited for once it ends, so that none stays a zombie (#232).
+pub(crate) async fn waited(mut child: tokio::process::Child) {
+    let pid = child.id();
+    if let Err(e) = child.wait().await {
+        tracing::warn!(pid, error = %e, "waiting for a program started");
     }
 }
 

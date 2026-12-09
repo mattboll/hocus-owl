@@ -94,8 +94,16 @@ pub async fn run(program: PathBuf, mut out: Sender<Hosted>) {
                     }
                 }
                 writer.abort();
-                // Killed when dropped, if it is not gone already.
-                drop(child);
+                // Killed, if it is not gone already, and waited for: a
+                // child dropped is reaped only when tokio gets to it
+                // (#232). Apart, so that one stuck in the kernel does not
+                // hold the next.
+                let mut child = child;
+                tokio::spawn(async move {
+                    if let Err(e) = child.kill().await {
+                        tracing::warn!(pid, error = %e, "the reader's end");
+                    }
+                });
             }
             Err(e) => {
                 tracing::error!(

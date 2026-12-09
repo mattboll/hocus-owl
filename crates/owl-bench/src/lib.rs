@@ -50,7 +50,7 @@ pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount};
 pub use ours::ours;
 #[cfg(target_os = "linux")]
 pub use portal::{ColorScheme, FakePortal, PORTAL_NAME, PORTAL_PATH};
-pub use process::{Helper, MissingProgram, die_with_parent, find_program, program};
+pub use process::{Helper, MissingProgram, die_with_parent, find_program, program, reaped};
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
 pub use seed::Snapshot;

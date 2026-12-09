@@ -35,12 +35,43 @@ async fn with_no_background_process_the_window_starts_one() {
             _ => None,
         })
         .await;
-    let _daemon = Started(pid);
+    let daemon = Started(pid);
     let connection = link.until(connected).await;
     assert!(connection.welcome.accounts.is_empty());
     // The one answering is the one started: the writer's lock names it.
     let lock = fs::read_to_string(bench.paths.lock_file()).unwrap();
     assert_eq!(lock.trim(), pid.to_string());
+    daemon.stop().await;
+}
+
+/// A desktop program the window starts (the browser, the opener…) is
+/// waited for once it ends: none stays a zombie (#232).
+#[tokio::test]
+async fn a_desktop_program_started_is_waited_for() {
+    let bench = Bench::new();
+    let said = bench.sandbox.home().join("program.pid");
+    let program = owl_window::desktop::Program {
+        program: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            format!("echo $$ > '{}'", said.display()).into(),
+        ],
+        env: None,
+        set: Vec::new(),
+    };
+    program.start(&[]).unwrap();
+    let mut pid = None;
+    for _ in 0..500 {
+        pid = fs::read_to_string(&said)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        if pid.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let pid = pid.expect("the program said its PID");
+    assert!(owl_bench::reaped(pid).await, "the program stays a zombie");
 }
 
 #[tokio::test]

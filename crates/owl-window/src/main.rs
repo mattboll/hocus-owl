@@ -136,6 +136,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The reader and the programs the window before this one started
+    // (#232).
+    #[cfg(target_os = "linux")]
+    owl_link::children::reap_inherited();
     // A notification's click: the focus its token gives, once the window
     // is open.
     let activation_token = owl_window::activate::from_env();

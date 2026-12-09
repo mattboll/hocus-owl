@@ -732,6 +732,22 @@ impl Drop for Linked {
 /// dropped, as the test would not otherwise.
 pub struct Started(pub u32);
 
+impl Started {
+    /// Stopped by its PID, and waited for by the window that started it:
+    /// gone from `/proc`, no zombie (#232).
+    pub async fn stop(self) {
+        let pid = self.0;
+        if let Some(raw) = Pid::from_raw(pid as i32) {
+            let _ = kill_process(raw, Signal::TERM);
+        }
+        std::mem::forget(self);
+        assert!(
+            owl_bench::reaped(pid).await,
+            "the background process stays a zombie"
+        );
+    }
+}
+
 impl Drop for Started {
     fn drop(&mut self) {
         let Some(pid) = Pid::from_raw(self.0 as i32) else {
@@ -739,7 +755,7 @@ impl Drop for Started {
         };
         let _ = kill_process(pid, Signal::TERM);
         let deadline = Instant::now() + Duration::from_secs(5);
-        // Not waited for here (tokio reaps it): gone once a zombie.
+        // Not waited for here (the window does): gone once a zombie.
         while Instant::now() < deadline {
             if !owl_bench::alive(self.0) {
                 return;

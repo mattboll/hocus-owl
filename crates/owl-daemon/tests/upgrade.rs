@@ -7,12 +7,13 @@
 //! removed, it stops; no other process gets the lock meanwhile.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Act, FakeGoa, Fate, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup, Step};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, DraftFieldsLine, Event, Person, Request, SyncState};
+use owl_link::{Client, DraftFieldsLine, Event, Person, Request, ShowAnswer, SyncState};
 use owl_types::{DraftId, DraftMode, Gesture, GestureKind, LocalId, Origin, OutboxState};
 
 use crate::common::{Bench, Daemon, WAIT, account, crlf, id};
@@ -116,6 +117,68 @@ async fn the_same_pid_runs_the_new_version_and_finds_its_records() {
     ] {
         assert!(log.contains(said), "never said \"{said}\":\n{log}");
     }
+    daemon.stop().await;
+}
+
+/// A window the old program started outlives the upgrade: the program
+/// run in its place waits for it once it ends, none left a zombie (#232).
+#[tokio::test(flavor = "current_thread")]
+async fn a_window_the_old_program_started_is_waited_for_by_the_new_one() {
+    let bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    // The test's window: says its PID, and ends once told by a file.
+    let home = bench.sandbox.home();
+    let (said, end) = (home.join("window.pid"), home.join("window.end"));
+    let program = bench.sandbox.root().join("window");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho $$ > '{}'\nwhile [ ! -e '{}' ]; do sleep 0.02; done\n",
+            said.display(),
+            end.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut vars = OLD_VARS.to_vec();
+    vars.push(("OWL_TEST_WINDOW", program.to_str().unwrap()));
+    let mut daemon = old(&bench, &vars).await;
+    let user = daemon.connect(Origin::Cli, None).await;
+    let shown: ShowAnswer = user
+        .typed(Request::ShowWindow {
+            account: None,
+            mailto: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(shown, ShowAnswer::Started);
+    drop(user);
+    let deadline = Instant::now() + WAIT;
+    let window: u32 = loop {
+        if let Some(pid) = fs::read_to_string(&said)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+        {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "the window was not started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+
+    upgrade(&bench);
+    daemon.upgraded().await;
+    assert!(owl_bench::alive(window), "the window outlives the upgrade");
+    fs::write(&end, "").unwrap();
+    assert!(
+        owl_bench::reaped(window).await,
+        "the window stays a zombie of the new program:\n{}",
+        daemon.log()
+    );
+    assert!(
+        daemon.log().contains("a child of the program before ended"),
+        "{}",
+        daemon.log()
+    );
     daemon.stop().await;
 }
 

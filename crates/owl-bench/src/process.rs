@@ -134,3 +134,17 @@ impl Drop for Helper {
         let _ = self.child.wait();
     }
 }
+
+/// Whether `pid` is gone from `/proc`, its parent having waited for it: a
+/// zombie still has its entry (#232). Looked at a bounded number of times,
+/// the loop's turn given between.
+pub async fn reaped(pid: u32) -> bool {
+    const LOOKS: u32 = 500;
+    for _ in 0..LOOKS {
+        if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
