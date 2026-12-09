@@ -5,6 +5,8 @@
 //! logic: the background process's [`Handler`] answers; nothing here knows
 //! SQLite.
 
+#[cfg(target_os = "linux")]
+pub mod children;
 pub mod client;
 pub mod drafts;
 mod frame;

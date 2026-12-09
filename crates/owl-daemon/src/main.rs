@@ -106,6 +106,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    // The windows the program before this one started (#232).
+    #[cfg(target_os = "linux")]
+    owl_link::children::reap_inherited();
     let paths = match Paths::from_env() {
         Ok(paths) => paths,
         Err(e) => {

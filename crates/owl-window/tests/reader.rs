@@ -613,6 +613,11 @@ async fn a_killed_reader_shows_the_plain_alternative() {
         w.reader().pid().is_some_and(|p| p != pid)
     })
     .await;
+    // The one killed was waited for: no zombie of it (#232).
+    assert!(
+        owl_bench::reaped(pid).await,
+        "the killed reader stays a zombie"
+    );
     s.open("inbox-21-rivage.eml").await;
     let rivage = s.mail("inbox-21-rivage.eml");
     assert!(matches!(

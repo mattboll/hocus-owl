@@ -176,11 +176,13 @@ fn start(daemon: &Daemon) -> io::Result<u32> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .process_group(0);
-    // Dropped, the child is not killed; tokio reaps it when it ends.
     let child = command.spawn()?;
-    child
+    let pid = child
         .id()
-        .ok_or_else(|| io::Error::other("the background process ended at once"))
+        .ok_or_else(|| io::Error::other("the background process ended at once"));
+    // Not killed with the window; waited for while it runs.
+    tokio::spawn(crate::desktop::waited(child));
+    pid
 }
 
 /// Runs the link until `out` is closed.
