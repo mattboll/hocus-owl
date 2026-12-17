@@ -3,7 +3,9 @@
 //! a plain server without `\Trash`; its list; "Remettre" by the row's
 //! hover, the reader's bar, the bar over the rows checked and `#`, each
 //! undone by `z`; nothing there that deletes, empties, archives or
-//! reports. And the maintainer's screenshots of them.
+//! reports. Out of it, "Corbeille" in the reader's bar and `#` (the
+//! mockup's S53): the conversation open goes with no sheet, those checked
+//! keep it. And the maintainer's screenshots of them.
 
 use owl_link::Request;
 use owl_store::EntryKind;
@@ -387,6 +389,300 @@ async fn nothing_in_the_trash_but_the_way_back() {
         assert_eq!(
             nodes(&window).len(),
             heard.len() - if checked { 0 } else { 3 }
+        );
+    }
+}
+
+/// The reader's bar, by its nodes' keys' ends, in its order.
+fn bar(window: &Window) -> Vec<String> {
+    let (tree, _) = window.accessible();
+    tree.find("reader:tools")
+        .map(|tools| {
+            tools
+                .children
+                .iter()
+                .map(|n| n.key.trim_start_matches("reader:").to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Travail's world, nothing in the Trash, its server with a Spam: the
+/// window and its inbox's conversations.
+async fn inbox(bench: &Bench, scheme: Scheme) -> (Window, FakeDaemon, Linked, Vec<ConversationId>) {
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    mailbox(bench, SPAM);
+    let (window, fake, link) = window_in(bench, Lang::French, scheme).await;
+    let rows = conversations(&window);
+    (window, fake, link, rows)
+}
+
+/// "Corbeille" in the reader's bar, between "Non lu" and "Spam", and `#`
+/// with nothing checked (the mockup's S53; triage.md, section 11): the
+/// conversation open goes at once, with no sheet, a `trash` asked of the
+/// background process as every gesture; its toast names it, the next one
+/// opens, and `z` brings it back.
+#[tokio::test]
+async fn the_reader_trashes_the_open_conversation_with_no_sheet_and_z_brings_it_back() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, rows) = inbox(&bench, Scheme::Light).await;
+    let trash = |c: ConversationId| Some((GestureKind::Trash, vec![c]));
+    let opened = |window: &Window| window.opened().map(|(_, o)| o.conversation);
+
+    // Its button.
+    open(&mut window, rows[0]).await;
+    assert_eq!(
+        bar(&window),
+        ["later", "archive", "unread", "trash", "spam", "apart"]
+    );
+    assert!(
+        nodes(&window)
+            .iter()
+            .any(|(k, n)| k == "reader:trash" && n == "Corbeille")
+    );
+    let subject = window.list().row_of(rows[0]).unwrap().subject.clone();
+    click(&mut window, "reader:trash").await;
+    assert!(window.trash_ask().is_none(), "no sheet");
+    assert_eq!(asked(&fake), [trash(rows[0])]);
+    let words = window.toast().unwrap().words.clone();
+    assert!(
+        words.contains(&owl_window::triage::quoted(&subject))
+            && words.ends_with("mise à la corbeille"),
+        "{words}"
+    );
+    // Once the store says it is in the Trash, the next one down opens.
+    binned(&bench, TRASH, &rows[..1]);
+    changed(&mut window).await;
+    assert_eq!(opened(&window), Some(rows[1]), "the next one opens");
+    key(&mut window, Key::Undo).await;
+    assert!(
+        window.toast().unwrap().words.starts_with("Annulé"),
+        "{}",
+        window.toast().unwrap().words
+    );
+    assert_eq!(asked(&fake), [trash(rows[0]), None]);
+
+    // `#`, nothing checked.
+    open(&mut window, rows[2]).await;
+    assert_eq!(opened(&window), Some(rows[2]));
+    key(&mut window, Key::Trash).await;
+    assert!(window.trash_ask().is_none(), "no sheet");
+    assert!(
+        window
+            .toast()
+            .unwrap()
+            .words
+            .ends_with("mise à la corbeille")
+    );
+    key(&mut window, Key::Undo).await;
+    assert_eq!(asked(&fake)[2..], [trash(rows[2]), None]);
+
+    // Nothing open, nothing checked: `#` does nothing.
+    update(&mut window, Message::Show(Place::Trash)).await;
+    assert_eq!(opened(&window), None);
+    key(&mut window, Key::Trash).await;
+    assert_eq!(asked(&fake).len(), 4);
+}
+
+/// The words of one conversation's toast, in English.
+#[tokio::test]
+async fn the_reader_s_trash_in_english() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let (mut window, _fake, _link) = window_in(&bench, Lang::English, Scheme::Light).await;
+    let rows = conversations(&window);
+    open(&mut window, rows[0]).await;
+    assert!(
+        nodes(&window)
+            .iter()
+            .any(|(k, n)| k == "reader:trash" && n == "Trash")
+    );
+    click(&mut window, "reader:trash").await;
+    let words = window.toast().unwrap().words.clone();
+    assert!(words.ends_with("moved to the trash"), "{words}");
+}
+
+/// Rows checked keep the sheet and its count, a conversation open or
+/// not: by `#` and by the bar over them; nothing is asked before its
+/// button. The reader's own button stays the open conversation's.
+#[tokio::test]
+async fn rows_checked_keep_the_sheet() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, rows) = inbox(&bench, Scheme::Light).await;
+    open(&mut window, rows[0]).await;
+    check(&mut window, rows[1]).await;
+    key(&mut window, Key::Trash).await;
+    assert_eq!(window.trash_ask().map(|a| a.n), Some(1));
+    assert_eq!(asked(&fake), []);
+    update(&mut window, Message::Triage(Msg::TrashCancel)).await;
+    assert!(window.trash_ask().is_none());
+
+    check(&mut window, rows[2]).await;
+    click(&mut window, "list:batch:trash").await;
+    assert_eq!(window.trash_ask().map(|a| a.n), Some(2));
+    assert_eq!(asked(&fake), [], "nothing before its button");
+    update(&mut window, Message::Triage(Msg::TrashGo)).await;
+    let mut got = asked(&fake);
+    if let Some(Some((_, conversations))) = got.get_mut(0) {
+        conversations.sort();
+    }
+    let mut checked = rows[1..3].to_vec();
+    checked.sort();
+    assert_eq!(got, [Some((GestureKind::Trash, checked))]);
+    assert_eq!(
+        window.toast().unwrap().words,
+        "2 conversations à la corbeille"
+    );
+
+    // Rows checked, and the reader's button: the conversation open only.
+    check(&mut window, rows[3]).await;
+    let open_now = window.opened().map(|(_, o)| o.conversation).unwrap();
+    click(&mut window, "reader:trash").await;
+    assert!(window.trash_ask().is_none());
+    assert_eq!(
+        asked(&fake).last(),
+        Some(&Some((GestureKind::Trash, vec![open_now])))
+    );
+    assert_eq!(window.list().checked(), [rows[3]]);
+}
+
+/// A plain server gets the reader's "Corbeille" and its key only with
+/// UIDPLUS and a `\Trash` mailbox (triage.md, sections 11 and 12), as the
+/// gesture itself; a conversation in Spam never gets it.
+#[tokio::test]
+async fn no_corbeille_in_the_reader_where_the_server_has_no_trash() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, rows) = inbox(&bench, Scheme::Light).await;
+    let plain = crate::common::accounts_with(|accounts| {
+        let travail = accounts.iter_mut().find(|a| a.id == id("travail")).unwrap();
+        travail.settings.as_mut().unwrap().provider = owl_config::Provider::Imap;
+    });
+    update(
+        &mut window,
+        Message::Link(LinkEvent::Event(Box::new(plain))),
+    )
+    .await;
+    open(&mut window, rows[0]).await;
+    let uidplus = |on: bool| {
+        bench
+            .sql("travail")
+            .execute("UPDATE meta SET server_uidplus = ?1", [on])
+            .unwrap();
+    };
+
+    // No `\Trash` mailbox.
+    assert!(has(&window, "reader:archive") && !has(&window, "reader:trash"));
+    key(&mut window, Key::Trash).await;
+    // A `\Trash` mailbox, no UIDPLUS.
+    mailbox(&bench, ("Trash", "\\Trash"));
+    uidplus(false);
+    changed(&mut window).await;
+    assert!(!has(&window, "reader:trash"), "{:?}", bar(&window));
+    key(&mut window, Key::Trash).await;
+    assert_eq!(asked(&fake), [], "nothing it cannot do is asked");
+    assert!(window.trash_ask().is_none());
+    // Both.
+    uidplus(true);
+    changed(&mut window).await;
+    assert!(has(&window, "reader:trash"), "{:?}", bar(&window));
+
+    // In Spam: "Pas un spam" and "Non lu", no Corbeille, and `#` nothing.
+    binned(&bench, SPAM, &rows[1..2]);
+    changed(&mut window).await;
+    update(&mut window, Message::Show(Place::Spam)).await;
+    open(&mut window, rows[1]).await;
+    assert_eq!(bar(&window), ["not-spam", "unread", "apart"]);
+    key(&mut window, Key::Trash).await;
+    assert_eq!(asked(&fake), []);
+}
+
+/// The bar on one line where the reader has the room, on two where it is
+/// narrower (the mockup's `.rtool` wraps): its last button under its
+/// first ones, nothing cut.
+#[tokio::test]
+async fn the_reader_s_bar_wraps_when_narrow() {
+    use iced_test::selector::Candidate;
+
+    let bench = Bench::new();
+    let (mut window, _fake, _link, rows) = inbox(&bench, Scheme::Light).await;
+    open(&mut window, rows[0]).await;
+    let mut tops = |size: (f32, f32)| {
+        let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
+        let mut ui = crate::common::simulator(&window, size);
+        ["Non lu", "Spam", "Pas pour les agents"].map(|words| {
+            // In the reader: the sidebar's places say the same words.
+            let bounds = ui
+                .find(move |candidate: Candidate<'_>| match candidate {
+                    Candidate::Text {
+                        content, bounds, ..
+                    } if content == words && bounds.x > READER => Some(bounds),
+                    _ => None,
+                })
+                .unwrap_or_else(|e| panic!("{words} at {size:?}: {e:?}"));
+            assert!(bounds.x + bounds.width <= size.0, "{words} is cut");
+            bounds.y
+        })
+    };
+    let [first, spam, last] = tops(WIDE);
+    assert!(
+        first == spam && spam == last,
+        "one line: {first} {spam} {last}"
+    );
+    let [first, _, last] = tops(NARROW);
+    assert!(
+        last > first && last - first < 48.0,
+        "two lines: {first} {last}"
+    );
+}
+
+/// A window whose reader has the room for its bar on one line (French,
+/// every button: about 680 px), and one where it takes two: the three
+/// panes, the reader 968 then 468 px wide.
+const WIDE: (f32, f32) = (1600.0, 800.0);
+const NARROW: (f32, f32) = (1100.0, 800.0);
+/// Where the reader begins, after the sidebar and the list.
+const READER: f32 = owl_window::sidebar::WIDTH + list::WIDTH;
+
+/// The screenshots, beside the mockup's S53: the reader's bar with
+/// "Corbeille" between "Non lu" and "Spam", on one line and on two, and
+/// the toast after its button.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn reader_trash_shots() {
+    use crate::shots::{scheme_name, shoot, shots};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let bench = Bench::new();
+        let (mut window, _fake, _link, rows) = inbox(&bench, scheme).await;
+        let look = window.look();
+        let name = scheme_name(scheme);
+        open(&mut window, rows[0]).await;
+        for (size, width) in [
+            (WIDE, "wide"),
+            ((1280.0, 800.0), "1280"),
+            (NARROW, "narrow"),
+        ] {
+            let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
+            shoot(
+                &dir,
+                &format!("reader-trash-{width}-{name}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+        let size = (1280.0, 800.0);
+        let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
+        click(&mut window, "reader:trash").await;
+        shoot(
+            &dir,
+            &format!("reader-trash-toast-{name}"),
+            size,
+            look,
+            window.view(),
         );
     }
 }

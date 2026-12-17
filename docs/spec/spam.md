@@ -128,8 +128,9 @@ no warning colour, no "vider".
 
 - **"Signaler comme spam"**, everywhere but Spam: in the **batch bar**
   after "Corbeille" (a ghost button in Corbeille's colour), and in the
-  **reader's top bar**, after "Non lu", before the separator (one mail
-  at a time is the usual case). Both read **"Spam"** with the octagon
+  **reader's top bar**, after "Non lu" and "Corbeille" (triage.md,
+  section 6), before the separator (one mail at a time is the usual
+  case). Both read **"Spam"** with the octagon
   (the full words would wrap the reader's bar), the tooltip and the
   screen reader saying "Signaler comme spam (!)". Not on a row's hover
   (three buttons stay three).

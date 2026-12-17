@@ -274,7 +274,9 @@ assistant to say.
    both the user's own gestures, never an agent's: a draft he deletes
    (undoable for a few seconds), and moving mail to the Trash (decided
    2026-11-22: after a search, "Tout cocher" then "Corbeille" on a whole
-   sender's mail), confirmed with the count, undoable at once, recoverable
+   sender's mail), confirmed with the count when it is asked on
+   conversations checked (the one open in the reader goes without the
+   question, decided 2026-12-17, #241), undoable at once, recoverable
    from the Trash for 30 days. hocus-owl never empties the Trash.
    Reporting mail as spam is treated as the Trash (decided 2026-12-08,
    #223: Gmail deletes Spam after 30 days): the user's own gesture

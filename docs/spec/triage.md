@@ -244,7 +244,7 @@ gesture replaces it.
 | Lu, Non lu | "Lue" · "<n> conversations lues" · "Non lu, gardé en haut" |
 | Plus tard | "Revient demain 9:00" · "<n> conversations : reviennent lun. 30 nov., 9:00" |
 | Remettre dans la boîte | "Remise dans la boîte" |
-| Corbeille | "<n> conversations à la corbeille" |
+| Corbeille | "« <objet> » mise à la corbeille" · "<n> conversations à la corbeille" |
 | Remettre | "Sortie de la corbeille" · "<n> conversations sorties de la corbeille" |
 | An agent's | "<agent> a rangé 4 conversations" · "<agent> a mis « <objet> » à plus tard : revient demain 9:00" |
 | Offline | the same, and "Ici seulement pour l'instant : partira sur <Gmail> au retour du réseau" |
@@ -284,9 +284,11 @@ itself a record, which Annuler never picks (no redo).
   conversations; without any, keys act on the open one.
 - **A row's hover**: Ranger (or Remettre dans la boîte), Plus
   tard, Lu or Non lu. **The reader's toolbar**: Plus tard `b`, Ranger
-  `e` (or Remettre dans la boîte), Non lu `⇧U`, then Sprint 5's Texte
-  brut and Pas pour les agents. The Trash is in the batch bar only, as
-  in the mockup.
+  `e` (or Remettre dans la boîte), Non lu `⇧U`, Corbeille `#` (#241,
+  2026-12-17; the mockup's S53: the conversation open, with no sheet,
+  section 11), Spam `!` (spam.md, section 5), then Pas pour les
+  agents. It wraps on a second line where the reader is too narrow
+  for it. A row's hover has no Corbeille.
 - **On a conversation in the Trash** (in Corbeille, section 11, or a
   result of `in:trash`): "Remettre" `#` alone, on the row's hover, in
   the reader's toolbar (then Pas pour les agents) and in the batch bar
@@ -297,7 +299,9 @@ itself a record, which Annuler never picks (no redo).
   that one stays unread until it is the user's (section 2).
 - **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`4` in the
   picker; in its chooser, the arrows, the hour's digits and `↵`:
-  section 8, #129), `#` (in the Trash, "Remettre", with no sheet), `z`,
+  section 8, #129), `#` (the conversation open, with no sheet; those
+  checked, once the sheet asked; in the Trash, "Remettre", with no
+  sheet), `z`,
   `* a` (tout cocher), `* n` (tout décocher). They
   join the `?` sheet under "Trier". Sprint 7's `r a f c` still do
   nothing.
@@ -510,9 +514,18 @@ exactly these sixteen):
 ## 11. The Trash
 
 **Only the user's own gesture** (needs §6.3): from the batch bar
-("Corbeille", `#`), typically after a search and "Tout cocher".
+("Corbeille", `#`), typically after a search and "Tout cocher", or on
+the one conversation open in the reader ("Corbeille" in its bar, or `#`
+with nothing checked).
 
-1. **A sheet asks**, with the count: "Mettre <n> conversations à la
+1. **A sheet asks for the conversations checked**, with the count, were
+   it one. **The conversation open goes with no sheet** (#241,
+   2026-12-17; the mockup's S53), as "Signaler comme spam" does: the
+   same gesture and journal record, the toast "« <objet> » mise à la
+   corbeille" with "Annuler", `z`, and the next one opens (section 6).
+   Its button and its key are absent where the server has no Trash
+   (item 2: a plain server without UIDPLUS or a `\Trash` mailbox) and
+   on a conversation in Spam. The sheet: "Mettre <n> conversations à la
    corbeille ?" — "Elles quittent ta boîte et tes recherches, ici et sur
    <Gmail>. Elles restent 30 jours dans la corbeille, puis Gmail les
    supprime : d'ici là, « Remettre » les rend. Ta copie les garde

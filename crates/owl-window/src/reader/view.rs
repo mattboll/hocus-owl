@@ -347,9 +347,10 @@ impl Reader {
 
     /// The toolbar (`.rtool`, S40): the triage, flat. "Plus tard" (its
     /// picker hangs under it), "Ranger" (or "Remettre dans la boîte" out
-    /// of the inbox) and "Non lu", or "Remettre" alone in the Trash (S52);
-    /// then "Pas pour les agents", pressed when set apart by hand. Writing
-    /// is at the foot; "Texte brut" is its key `t` alone.
+    /// of the inbox), "Non lu", "Corbeille" (S53) and "Spam", or
+    /// "Remettre" alone in the Trash (S52); then "Pas pour les agents",
+    /// pressed when set apart by hand. Writing is at the foot; "Texte
+    /// brut" is its key `t` alone.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
@@ -371,8 +372,14 @@ impl Reader {
             let offered = Tools::of(row, cx.offers);
             let tool = |a: Act| {
                 let face = a.face(lang);
-                let button = ui::tool_button(cx.look, face.icon, face.words)
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(a)));
+                let button = match a {
+                    // One word on the button, its gesture in its tip.
+                    Act::Spam => {
+                        ui::tool_button(cx.look, face.icon, triage::SPAM.get(lang)).tip(face.words)
+                    }
+                    _ => ui::tool_button(cx.look, face.icon, face.words),
+                }
+                .on_press_maybe(cx.linked.then_some(Msg::Act(a)));
                 match face.key {
                     Some(key) => button.key(key),
                     None => button,
@@ -395,19 +402,8 @@ impl Reader {
                     Msg::Later(crate::later::Msg::Close),
                 ));
             }
-            if let Some(moving) = offered.moving {
-                tools = tools.push(tool(moving));
-            }
-            if offered.marks {
-                tools = tools.push(tool(Act::Unread));
-            }
-            if offered.report {
-                tools = tools.push(
-                    ui::tool_button(cx.look, Icon::Spam, triage::SPAM.get(lang))
-                        .tip(triage::REPORT_SPAM.get(lang))
-                        .key(crate::shortcut::SPAM)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Spam))),
-                );
+            for act in offered.bar() {
+                tools = tools.push(tool(act));
             }
             tools = tools.push(vsep());
         }

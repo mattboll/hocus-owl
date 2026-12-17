@@ -52,9 +52,7 @@ impl Reader {
                     node
                 });
             }
-            let marks = offered.marks.then_some(Act::Unread);
-            let report = offered.report.then_some(Act::Spam);
-            for act in offered.moving.into_iter().chain(marks).chain(report) {
+            for act in offered.bar() {
                 let face = act.face(lang);
                 let mut node = Node::new(format!("reader:{}", face.name), Role::Button, face.words)
                     .disabled(!cx.linked);

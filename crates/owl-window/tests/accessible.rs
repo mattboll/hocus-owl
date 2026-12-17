@@ -428,7 +428,13 @@ async fn triage_s_controls_have_names() {
     // The triage on top (S40), writing at the foot.
     assert_eq!(
         tools,
-        ["Plus tard", "Ranger", "Non lu", "Pas pour les agents"],
+        [
+            "Plus tard",
+            "Ranger",
+            "Non lu",
+            "Corbeille",
+            "Pas pour les agents"
+        ],
         "{tools:?}"
     );
     let writing: Vec<&str> = find(&tree, "reader:writing")
