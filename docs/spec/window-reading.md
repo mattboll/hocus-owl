@@ -143,12 +143,18 @@ sidebar goes and the list or the reader fills the window (the reader
 with a back button); accounts stay on Alt+1…9.
 
 **The sidebar**: "Comptes" with "+", the accounts that notify or show in
-the window; "À la demande"; "Copies gardées" (section 9). Then "Régler
-<compte>" and the account's places: Boîte de réception (unread count,
-red when an important mail is unread), Envoyés, Tout le courrier (its
-count), "Pas pour les agents" (with its count, when agents read "all but
-set apart" and something is). At the bottom, the copy panel while it
-runs, and "Ouvrir <compte> dans Gmail" for a Gmail account.
+the window; "À la demande"; "Copies gardées" (section 9). An account's
+settings open from its own row: a gear after the row's marks, a control
+of its own that says "Régler <compte>" on hover and to screen readers,
+and opens that account's sheet (section 9) without opening the account.
+The gear shows on the open account's row, on the row under the pointer
+and on the row that has the keyboard's focus; the other rows keep their
+whole width, and no line under the accounts says "Régler". Then the open
+account's places: Boîte de réception (unread count, red when an
+important mail is unread), Envoyés, Tout le courrier (its count), "Pas
+pour les agents" (with its count, when agents read "all but set apart"
+and something is). At the bottom, the copy panel while it runs, and
+"Ouvrir <compte> dans Gmail" for a Gmail account.
 
 **A room's right side**, the first that applies: a warning (a state
 needing the user), the copy's ring, pause (paused, waiting, our budget),
@@ -581,9 +587,11 @@ b z r a f c`) do nothing yet and are not in the sheet.
 Our own AccessKit tree, built from the model, handed to AT-SPI by
 `accesskit_unix` (spike 3); Hocuspanda's `hocus-a11y` read and ported
 where it holds up. The window ("hocus-owl, Travail"); the search field;
-rooms as buttons (name, state, counts); the list as a list box with its
-size, rows on screen with their position ("3 sur 48 213"), each named by
-who, subject, "non lu", "important", "suspect", time; folds expandable;
+rooms as buttons (name, state, counts), each followed by its settings'
+button ("Régler <compte>", there whether its gear shows or not); the
+list as a list box with its size, rows on screen with their position
+("3 sur 48 213"), each named by who, subject, "non lu", "important",
+"suspect", time; folds expandable;
 the reader's subject a heading, each message a group holding the body's
 subtree from the reader process (ids namespaced, links with their real
 targets), attachments as buttons; the status line and banners polite

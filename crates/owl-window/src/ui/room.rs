@@ -1,15 +1,20 @@
 //! `Room`: an account in the sidebar (the mockup's `.room`): its tile in
 //! its colour, its name, its line (the state's short words, when it was
 //! caught up, or the address), and its right side, the first that applies
-//! (window-reading.md, section 4).
+//! (window-reading.md, section 4). After them, the gear that opens the
+//! account's settings (the mockup's `.rgear`), a control of its own beside
+//! the row's: on the account shown and under the pointer, the other rooms
+//! keeping their whole width.
 
-use iced::widget::{Space, button as stock, column, container, row, text};
-use iced::{Alignment, Border, Color, Element, Length, Shadow, Vector};
+use iced::widget::{Space, button as stock, column, container, mouse_area, row, stack, text};
+use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 
 use crate::fonts;
 use crate::theme::{Accent, Look};
+use crate::ui::button::tool_over;
 use crate::ui::icon::{Icon, icon};
 use crate::ui::text as cut;
+use crate::ui::tip::Hint;
 use crate::ui::{progress, spinner};
 
 /// What a room shows at its right.
@@ -55,7 +60,18 @@ pub struct Room<Message> {
     /// On demand or kept: the tile toned down.
     quiet: bool,
     on_press: Option<Message>,
+    /// The gear: what it says, and what it sends.
+    settings: Option<(Hint, Message)>,
+    /// The pointer is on the room; what tells that it came, and went.
+    over: bool,
+    pointed: Option<(Message, Message)>,
 }
+
+/// The gear's square, its distance from the room's right edge, and what
+/// the room keeps free at its right for it (`.rgear`, `.roomw .room`).
+const GEAR: f32 = 28.0;
+const GEAR_RIGHT: f32 = 6.0;
+const GEAR_ROOM: f32 = 40.0;
 
 /// The room of an account named `name`, in `colour` (the configuration's),
 /// with its `line`.
@@ -75,6 +91,9 @@ pub fn room<Message>(
         current: false,
         quiet: false,
         on_press: None,
+        settings: None,
+        over: false,
+        pointed: None,
     }
 }
 
@@ -102,6 +121,23 @@ impl<Message> Room<Message> {
 
     pub fn on_press(mut self, message: Message) -> Self {
         self.on_press = Some(message);
+        self
+    }
+
+    /// The account's settings from its room: a gear after its marks,
+    /// saying `hint`, shown on the account shown and under the pointer
+    /// ([`Room::pointed`]). It opens them without opening the account.
+    pub fn settings(mut self, hint: Hint, message: Message) -> Self {
+        self.settings = Some((hint, message));
+        self
+    }
+
+    /// Whether the pointer is on the room (`over`), and what tells that it
+    /// came (`enter`) and went (`exit`): the room's layout follows it, so
+    /// its owner keeps it.
+    pub fn pointed(mut self, over: bool, enter: Message, exit: Message) -> Self {
+        self.over = over;
+        self.pointed = Some((enter, exit));
         self
     }
 }
@@ -203,9 +239,15 @@ impl<'a, Message: Clone + 'a> From<Room<Message>> for Element<'a, Message> {
         let body = row![tile, words, side]
             .spacing(9)
             .align_y(Alignment::Center);
-        let current = r.current;
-        stock(body)
-            .padding([7, 8])
+        let (current, over) = (r.current, r.over);
+        let gear = r.settings.filter(|_| current || over);
+        let room = stock(body)
+            .padding(Padding {
+                top: 7.0,
+                right: if gear.is_some() { GEAR_ROOM } else { 8.0 },
+                bottom: 7.0,
+                left: 8.0,
+            })
             .width(Length::Fill)
             .on_press_maybe(r.on_press)
             .style(move |_, status| {
@@ -220,8 +262,10 @@ impl<'a, Message: Clone + 'a> From<Room<Message>> for Element<'a, Message> {
                         },
                     )
                 } else {
+                    // On its gear the pointer is still on the room.
                     let background = match status {
                         stock::Status::Hovered | stock::Status::Pressed => t.hover,
+                        _ if over => t.hover,
                         _ => Color::TRANSPARENT,
                     };
                     (background, Color::TRANSPARENT, Shadow::default())
@@ -233,7 +277,24 @@ impl<'a, Message: Clone + 'a> From<Room<Message>> for Element<'a, Message> {
                     shadow,
                     ..stock::Style::default()
                 }
-            })
-            .into()
+            });
+        // Two controls side by side, the gear over the room's right: the
+        // room stays the stack's first layer whether the gear shows or
+        // not, so a press under way is not lost when it comes.
+        let mut layers = stack![room];
+        if let Some((hint, message)) = gear {
+            layers = layers.push(
+                container(tool_over(look, Icon::Gear, GEAR, hint, message))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Alignment::End)
+                    .align_y(Alignment::Center)
+                    .padding(Padding::default().right(GEAR_RIGHT)),
+            );
+        }
+        match r.pointed {
+            Some((enter, exit)) => mouse_area(layers).on_enter(enter).on_exit(exit).into(),
+            None => layers.into(),
+        }
     }
 }

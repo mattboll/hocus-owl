@@ -12,7 +12,7 @@ use owl_window::sheets;
 use owl_window::theme::Scheme;
 use owl_words::Lang;
 
-use crate::common::{Bench, run, simulator, travail_window};
+use crate::common::{Bench, id, run, simulator, travail_window};
 use crate::reader::scene;
 
 const FR: Lang = Lang::French;
@@ -219,6 +219,46 @@ async fn the_phishing_mail_says_both_checks_and_its_links_real_targets() {
     let status = find(&tree, "reader:status");
     assert_eq!((status.role, status.polite), (Role::Status, true));
     assert_eq!(Some(status.name.as_str()), focused.url());
+}
+
+/// An account's settings for a screen reader (section 4): a button after
+/// each room, in the order it reads them, there whether its gear shows or
+/// not; pressed, its account's sheet, the account shown left as it was.
+#[tokio::test]
+async fn each_room_is_followed_by_its_settings_button() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    bench.seed_world("perso", "alex.martin@example.com");
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    let (tree, _) = window.accessible();
+    let side = find(&tree, "sidebar");
+    let keys: Vec<&str> = side.children.iter().map(|n| n.key.as_str()).collect();
+    let rooms = under(side, "room:");
+    assert_eq!(rooms.len(), 3, "{}", tree.dump());
+    for room in rooms {
+        let account = room.key.trim_start_matches("room:");
+        let at = keys.iter().position(|k| *k == room.key).unwrap();
+        assert_eq!(keys[at + 1], format!("settings:{account}"), "{keys:?}");
+    }
+    // No gear shows on Perso, which is not the account shown: its button
+    // is there all the same.
+    assert_eq!(window.sidebar().over(), None);
+    let gear = find(&tree, "settings:perso");
+    assert_eq!(
+        (gear.role, gear.name.as_str()),
+        (Role::Button, "Régler Perso")
+    );
+    assert!(gear.acts.contains(&Act::Click));
+    // The line that said it under the accounts is gone.
+    assert!(tree.find("settings").is_none(), "{}", tree.dump());
+
+    clicked(&mut window, "settings:perso").await;
+    let sheet = window.sheets().settings().expect("Perso's settings");
+    assert_eq!(sheet.account(), &id("perso"));
+    assert_eq!(window.current(), Some(&id("travail")));
+    let (tree, _) = window.accessible();
+    assert_eq!(find(&tree, "room:travail").selected, Some(true));
 }
 
 #[tokio::test]

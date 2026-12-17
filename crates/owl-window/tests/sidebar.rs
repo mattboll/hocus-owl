@@ -778,8 +778,9 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     run(&mut window, task).await;
     assert!(window.sheets().add().is_some());
     close(&mut window).await;
-    // "Régler": the settings sheet.
-    let messages = press(&mut window, "Régler Travail").await;
+    // The room's gear: the settings sheet.
+    let gear = gear_of(&window, "Travail");
+    let messages = click_at(&mut window, gear).await;
     assert!(
         messages
             .iter()
@@ -816,6 +817,182 @@ async fn opening_an_on_demand_account_catches_it_up() {
     run(&mut window, task).await;
     assert_eq!(window.current(), Some(&id("leo")));
     assert!(noted(&notes).is_empty());
+}
+
+/// The name of the room named `name`, where the sidebar draws it: the
+/// header says the account shown's name too, before the sidebar's
+/// scrolled part.
+fn room_words(window: &Window, name: &str) -> iced::Rectangle {
+    use iced_test::selector::Candidate;
+    let mut ui = simulator(window, (1280.0, 800.0));
+    let mut scrolled = false;
+    ui.find(move |candidate: Candidate<'_>| match candidate {
+        Candidate::Scrollable { .. } => {
+            scrolled = true;
+            None
+        }
+        Candidate::Text {
+            content,
+            visible_bounds,
+            ..
+        } if scrolled && content == name => visible_bounds,
+        _ => None,
+    })
+    .unwrap_or_else(|e| panic!("no room {name}: {e}"))
+}
+
+/// Where the gear of the room named `name` is, shown or not: at the
+/// room's right, between its name and its line.
+pub fn gear_of(window: &Window, name: &str) -> iced::Point {
+    let words = room_words(window, name);
+    // The sidebar's line, its padding, the gear's distance from the
+    // room's edge and half its square.
+    let x = sidebar::WIDTH - 1.0 - 10.0 - 6.0 - 14.0;
+    iced::Point::new(x, words.y + words.height)
+}
+
+/// How wide the room named `name` leaves its words.
+fn words_width(window: &Window, name: &str) -> f32 {
+    room_words(window, name).width
+}
+
+/// The pointer brought to each of `path`'s points in turn, over one
+/// drawing of the window: what the window is told, in order, then run.
+async fn moved(window: &mut Window, path: &[iced::Point]) -> Vec<Message> {
+    let messages: Vec<Message> = {
+        let mut ui = simulator(window, (1280.0, 800.0));
+        for at in path {
+            ui.point_at(*at);
+            let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                position: *at,
+            })]);
+        }
+        ui.into_messages().collect()
+    };
+    for message in messages.clone() {
+        let task = window.update(message);
+        run(window, task).await;
+    }
+    messages
+}
+
+/// The pointer brought to `at`.
+pub async fn point_at(window: &mut Window, at: iced::Point) -> Vec<Message> {
+    moved(window, &[at]).await
+}
+
+/// A click at `at`, the pointer brought there first as a hand brings it:
+/// every message it gave, in order.
+pub async fn click_at(window: &mut Window, at: iced::Point) -> Vec<Message> {
+    point_at(window, at).await;
+    let messages: Vec<Message> = {
+        let mut ui = simulator(window, (1280.0, 800.0));
+        ui.point_at(at);
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect()
+    };
+    let mut seen = Vec::new();
+    for message in messages {
+        seen.push(message.clone());
+        let task = window.update(message);
+        crate::common::drive(task, |m| {
+            seen.push(m.clone());
+            window.update(m)
+        })
+        .await;
+    }
+    seen
+}
+
+/// An account's settings open from its own room (section 4): the gear
+/// shows on the account shown and under the pointer, the other rooms keep
+/// their whole width; it opens its account's sheet and leaves the account
+/// shown as it was; no line says "Régler".
+#[tokio::test]
+async fn a_room_s_gear_opens_its_account_s_settings_and_no_other() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    bench.seed_world("perso", "alex.martin@example.com");
+    bench.seed_world("leo", "leo.martin@lycee-jean-moulin.example");
+    let mut window = world_window(&bench, Lang::French, Scheme::Light, Desktop::none()).await;
+    let (travail, perso) = (id("travail"), id("perso"));
+    assert_eq!(window.current(), Some(&travail));
+    assert!(!crate::driven::shows(&window, "Régler Travail"));
+
+    // At rest no room is under the pointer: Perso keeps its whole width.
+    assert_eq!(window.sidebar().over(), None);
+    let (shown, whole) = (
+        words_width(&window, "Travail"),
+        words_width(&window, "Perso"),
+    );
+
+    // Perso's right end, no gear there yet: the room itself. The pointer
+    // on it, its gear shows and its words make room; Travail's stays.
+    let gear = gear_of(&window, "Perso");
+    let told = point_at(&mut window, gear).await;
+    assert!(
+        matches!(told.as_slice(), [Message::Sidebar(sidebar::Message::Over(a))] if *a == perso),
+        "{told:?}"
+    );
+    assert_eq!(window.sidebar().over(), Some(&perso));
+    assert_eq!(words_width(&window, "Perso"), whole - 32.0);
+    assert_eq!(words_width(&window, "Travail"), shown);
+
+    // The gear pressed: Perso's settings, Travail still the account
+    // shown, its list untouched; the room itself was not pressed.
+    let listed = window.list().listing().entries.len();
+    let messages = click_at(&mut window, gear).await;
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Sidebar(sidebar::Message::Settings(a)) if *a == perso)),
+        "{messages:?}"
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|m| matches!(m, Message::Sidebar(sidebar::Message::Room(_)))),
+        "{messages:?}"
+    );
+    let sheet = window.sheets().settings().expect("Perso's settings");
+    assert_eq!(sheet.account(), &perso);
+    assert_eq!(window.current(), Some(&travail));
+    assert_eq!(window.list().listing().entries.len(), listed);
+    close(&mut window).await;
+
+    // The room's other end still opens the account.
+    let name = room_words(&window, "Perso").center();
+    let messages = click_at(&mut window, name).await;
+    assert!(
+        messages
+            .iter()
+            .any(|m| matches!(m, Message::Sidebar(sidebar::Message::Room(a)) if *a == perso)),
+        "{messages:?}"
+    );
+    assert_eq!(window.current(), Some(&perso));
+    assert!(window.sheets().settings().is_none());
+
+    // The pointer gone up from Perso's room to Travail's, which is said
+    // before Perso's is left; then off the sidebar: Perso, shown now,
+    // keeps its gear, and no room is under the pointer.
+    let other = gear_of(&window, "Travail");
+    let told = moved(&mut window, &[gear, other]).await;
+    assert!(
+        matches!(told.last(), Some(Message::Sidebar(sidebar::Message::Left(a))) if *a == perso),
+        "{told:?}"
+    );
+    assert_eq!(window.sidebar().over(), Some(&travail));
+    moved(&mut window, &[other, iced::Point::new(900.0, 400.0)]).await;
+    assert_eq!(window.sidebar().over(), None);
+    assert_eq!(words_width(&window, "Perso"), whole - 32.0);
+    assert_eq!(words_width(&window, "Travail"), shown + 32.0);
+
+    // A narrow window hides the sidebar: no room stays under the pointer.
+    point_at(&mut window, other).await;
+    assert_eq!(window.sidebar().over(), Some(&travail));
+    let _ = window.update(Message::Resized(Size::new(700.0, 800.0)));
+    assert_eq!(window.sidebar().over(), None);
 }
 
 #[tokio::test]

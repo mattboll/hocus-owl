@@ -1599,6 +1599,77 @@ fn say_state(window: &mut Window, account: &str, sync: owl_link::SyncStatus) {
     }))));
 }
 
+/// An account's settings from its own room (window-reading.md, section 4;
+/// the mockup's S51): the sidebar at rest, the gear on the account shown
+/// and on no other; Perso's room under the pointer, its gear and what it
+/// says; Perso's settings opened from it, Travail still the account shown.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_room_s_gear() {
+    use crate::common::world_window;
+    use crate::sidebar::{click_at, gear_of, point_at};
+    use owl_window::desktop::Desktop;
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    bench.seed_world("perso", "alex.martin@example.com");
+    bench.seed_world("leo", "leo.martin@lycee-jean-moulin.example");
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = world_window(&bench, lang, scheme, Desktop::none()).await;
+            let look = window.look();
+            say_state(&mut window, "perso", up_to_date());
+            say_state(&mut window, "leo", up_to_date());
+            shoot(
+                &dir,
+                &format!("gear-rest-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            let gear = gear_of(&window, "Perso");
+            // The pointer on Perso's name, then on its gear.
+            let name = iced::Point::new(90.0, gear.y);
+            point_at(&mut window, name).await;
+            shoot_at(
+                &dir,
+                &format!("gear-room-hovered-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(name),
+            );
+            shoot_at(
+                &dir,
+                &format!("gear-hovered-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(gear),
+            );
+
+            click_at(&mut window, gear).await;
+            assert_eq!(
+                window.sheets().settings().map(|s| s.account()),
+                Some(&id("perso"))
+            );
+            assert_eq!(window.current(), Some(&id("travail")));
+            shoot(
+                &dir,
+                &format!("gear-settings-of-perso-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
 /// The sidebar and every account state (window-reading.md, sections 4 and
 /// 10): section 10's table on Travail (and Léo's for a server's words),
 /// the copy panel at each step, held and stopped, a kept copy, no account,
