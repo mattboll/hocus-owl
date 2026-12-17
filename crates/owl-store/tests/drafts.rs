@@ -76,16 +76,32 @@ fn reply(conversation: ConversationId, answered: LocalId, text: &str) -> NewDraf
 }
 
 fn new_draft(store: &mut Store, who: &Who, draft: &NewDraft) -> DraftId {
-    store
-        .create_draft(
-            who,
-            draft,
-            &rights(AgentsDo::Drafts),
-            &mut Pace::new(),
-            Instant::now(),
-        )
-        .unwrap()
-        .draft
+    let create = |store: &mut Store, draft: &NewDraft| {
+        store
+            .create_draft(
+                who,
+                draft,
+                &rights(AgentsDo::Drafts),
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+            .draft
+    };
+    match who.actor {
+        Actor::Agent(_) => create(store, draft),
+        // The user's, written: opened empty, then its fields typed (one
+        // left as opened is `an_untouched_draft_...`'s).
+        Actor::User => {
+            let opened = NewDraft {
+                fields: DraftFields::default(),
+                ..draft.clone()
+            };
+            let id = create(store, &opened);
+            store.save_draft(id, &draft.fields).unwrap();
+            id
+        }
+    }
 }
 
 /// Everything a conversation shows of its messages: the lists' entries,
@@ -1176,6 +1192,156 @@ fn a_draft_s_upload_is_due_when_still_or_closed() {
     store.save_draft(draft, &fields("Bonjour, encore")).unwrap();
     let saved = store.draft(draft).unwrap().unwrap().saved_at;
     assert_eq!(store.drafts_due(saved).unwrap(), [draft]);
+}
+
+/// The user's draft as the composer opens it, with what the opening puts
+/// there and nothing of his.
+fn opened(store: &mut Store, draft: &NewDraft) -> DraftId {
+    store
+        .create_draft(
+            &Who::user(),
+            draft,
+            &rights(AgentsDo::Drafts),
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap()
+        .draft
+}
+
+fn state(store: &Store, draft: DraftId) -> DraftState {
+    store.draft(draft).unwrap().unwrap().state
+}
+
+/// A draft the user never changed (writing.md section 4, #234), whatever
+/// its opening put there (a reply's recipient and subject, a forward's
+/// file): never due, open or closed, and no draft left once its composer
+/// closes. Saved as it is, its signature left out, or its format alone
+/// changed: still untouched.
+#[test]
+fn an_untouched_draft_is_never_due_and_ends_when_closed() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let late = i64::MAX / 2;
+    let draft = opened(&mut store, &new_draft_fields());
+    store
+        .attach_opening(draft, "plan.txt", "text/plain", b"forwarded")
+        .unwrap();
+    assert_eq!(state(&store, draft), DraftState::Open);
+    assert_eq!(store.draft(draft).unwrap().unwrap().attachments.len(), 1);
+    assert!(store.drafts_due(late).unwrap().is_empty());
+    store.save_draft(draft, &fields("Le rapport")).unwrap();
+    let plain = DraftFields {
+        signed: true,
+        formats: Some("[]".to_owned()),
+        ..fields("Le rapport")
+    };
+    store.save_draft(draft, &plain).unwrap();
+    assert!(store.drafts_due(late).unwrap().is_empty());
+
+    store.set_draft_open(draft, false).unwrap();
+    assert_eq!(state(&store, draft), DraftState::Discarded);
+    assert!(store.drafts().unwrap().is_empty());
+    assert!(store.drafts_due(late).unwrap().is_empty());
+    assert!(store.waiting().unwrap().is_empty(), "no record of it");
+    assert!(store.versions(draft).unwrap().is_empty());
+}
+
+/// The first real change makes the draft one to keep and to upload: a
+/// recipient, the subject, the text, a file added or taken off, each
+/// alone. Closed, it is kept and due at once.
+#[test]
+fn a_draft_s_first_change_makes_it_one_to_keep_and_upload() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let late = i64::MAX / 2;
+    let new = new_draft_fields();
+    type Change = fn(&mut Store, DraftId, &DraftFields);
+    let changes: [Change; 5] = [
+        |store, draft, opened| {
+            let to = vec![person("ada2@example.com"), person("jean@example.com")];
+            let fields = DraftFields {
+                to,
+                ..opened.clone()
+            };
+            store.save_draft(draft, &fields).unwrap();
+        },
+        |store, draft, opened| {
+            let fields = DraftFields {
+                subject: "Re: autre chose".to_owned(),
+                ..opened.clone()
+            };
+            store.save_draft(draft, &fields).unwrap();
+        },
+        |store, draft, opened| {
+            let fields = DraftFields {
+                text: "Le rapport, lu".to_owned(),
+                ..opened.clone()
+            };
+            store.save_draft(draft, &fields).unwrap();
+        },
+        |store, draft, _| {
+            store
+                .attach(&Actor::User, draft, "plan.txt", "text/plain", b"un plan")
+                .unwrap();
+        },
+        |store, draft, _| {
+            let file = store.draft(draft).unwrap().unwrap().attachments[0].id;
+            store.detach(&Actor::User, draft, file).unwrap();
+        },
+    ];
+    for change in changes {
+        let draft = opened(&mut store, &new);
+        store
+            .attach_opening(draft, "joint.txt", "text/plain", b"forwarded")
+            .unwrap();
+        assert!(store.drafts_due(late).unwrap().is_empty());
+        change(&mut store, draft, &new.fields);
+        assert_eq!(store.drafts_due(late).unwrap(), [draft]);
+        store.set_draft_open(draft, false).unwrap();
+        assert_eq!(state(&store, draft), DraftState::Closed);
+        assert_eq!(store.drafts_due(0).unwrap(), [draft], "closed: at once");
+        // Out of the next round's way.
+        store
+            .discard_draft(&Who::user(), draft, &rights(AgentsDo::Tidy))
+            .unwrap();
+    }
+}
+
+/// The user's Envoyer and Supprimer are his too: a send cancelled and a
+/// discard undone leave a draft that stays, and goes to the server, though
+/// he wrote nothing in it.
+#[test]
+fn an_untouched_draft_sent_or_discarded_then_brought_back_stays() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let new = new_draft_fields();
+    let recipients = vec!["ada2@example.com".to_owned()];
+
+    let sent = opened(&mut store, &new);
+    let (entry, _) = store
+        .enqueue(sent, &send(&new.fields, b"the bytes", &recipients))
+        .unwrap();
+    store
+        .outbox_move(entry, OutboxState::Cancelled, None)
+        .unwrap();
+    assert_eq!(state(&store, sent), DraftState::Closed);
+    assert_eq!(store.drafts_due(0).unwrap(), [sent]);
+    store.set_draft_open(sent, true).unwrap();
+    store.set_draft_open(sent, false).unwrap();
+    assert_eq!(state(&store, sent), DraftState::Closed);
+
+    let user = Who::user();
+    let tidy = rights(AgentsDo::Tidy);
+    let dropped = opened(&mut store, &new);
+    let discarded = store.discard_draft(&user, dropped, &tidy).unwrap();
+    assert_eq!(state(&store, dropped), DraftState::Discarded);
+    assert_eq!(store.undo(&user, &tidy).unwrap().record, discarded.record);
+    assert_eq!(state(&store, dropped), DraftState::Closed);
+    assert_eq!(store.drafts_due(0).unwrap(), [sent, dropped]);
 }
 
 /// "Tout couper" (writing.md section 13, #187): each agent's draft the

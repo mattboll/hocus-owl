@@ -359,6 +359,20 @@ a crash of the daemon, nothing committed** (needs §6.2). The draft's
 text is limited to 512 KiB (the link's lines stop at 1 MiB): beyond,
 the composer says "Trop long pour un mail : 512 Ko de texte au plus".
 
+**A draft the user never changed** (#234) is neither kept nor uploaded.
+Opening the composer makes the draft with what the opening puts there (a
+reply's recipients, subject and quote; a forward's files; a `mailto:`
+link's fields), and it stays **untouched** (`drafts.untouched`, migration
+0019) until the user's first change: a recipient, the subject, the text, a
+file attached or taken off. Untouched, it is never uploaded, and when its
+composer closes it ends here: no draft is left, in Brouillons, on its
+conversation or on the server (an empty reply beside the one written
+elsewhere was the duplicate this removes). De, the signature left out and
+the format alone are not such a change. Envoyer and Supprimer are the
+user's too: a send cancelled or a discard undone brings back a draft that
+stays. An agent's draft is never untouched, nor one written before
+migration 0019.
+
 **Attachments** go through the daemon too: the window passes the
 file's path (the portal's document path), the daemon copies its bytes
 into the store as a blob at once (rule 1 of foundations, hashed), so the
@@ -370,7 +384,8 @@ draft keeps it if the file moves or changes. The name is kept as shown
 
 **When** (confirmed): **30 seconds after the last change,
 and when the composer closes**, never at every keystroke (SYNC-12,
-CONT-37). A draft whose message exceeds 1 MB (attachments, mostly)
+CONT-37); the first upload waits for the user's first change (an
+untouched draft, above). A draft whose message exceeds 1 MB (attachments, mostly)
 goes only when the composer closes and at most every 10 minutes while
 it is open: IMAP sends the whole message each time, and Gmail allows
 500 MB of upload a day (SYNC-50). Uploads of the day are counted from

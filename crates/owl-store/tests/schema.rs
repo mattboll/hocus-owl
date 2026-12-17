@@ -1299,6 +1299,52 @@ fn a_v13_store_migrates_to_v14_and_a_copy_may_be_appending() {
     assert_eq!(check, "ok");
 }
 
+/// Migration 0019 (#234) on a v18 store with drafts, one open and one
+/// closed: every row kept, and none of them untouched: a draft written
+/// before is kept and uploaded as it was.
+#[test]
+fn a_v18_store_migrates_to_v19_and_its_drafts_are_not_untouched() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..18]).unwrap(), 18);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state)
+             VALUES (4, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'open'),
+                    (5, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'closed');",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v18 row changed");
+    let untouched: i64 = sql
+        .query_row("SELECT sum(untouched) FROM drafts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(untouched, 0);
+    // The open one, closed: kept.
+    store.set_draft_open(owl_types::DraftId(4), false).unwrap();
+    let states: Vec<String> = sql
+        .prepare("SELECT state FROM drafts ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(states, ["closed", "closed"]);
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();
