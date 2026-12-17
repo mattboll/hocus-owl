@@ -707,28 +707,34 @@ impl Store {
     /// only; a draft in another state keeps it. Closed untouched, the
     /// draft ends here instead (section 4): nothing of it is anywhere else.
     pub fn set_draft_open(&mut self, draft: DraftId, open: bool) -> Result<i64, DraftError> {
-        let (from, to, untouched) = match open {
-            true => (DraftState::Closed, DraftState::Open, DraftState::Open),
-            false => (DraftState::Open, DraftState::Closed, DraftState::Discarded),
-        };
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's opening"))?;
-        row(&tx, draft)?;
-        let moved = tx
-            .execute(
-                "UPDATE drafts SET state = CASE WHEN untouched THEN ?4 ELSE ?3 END
-                 WHERE id = ?1 AND state = ?2",
-                params![draft.0, from.as_str(), to.as_str(), untouched.as_str()],
-            )
-            .map_err(StoreError::sqlite("opening a draft"))?;
-        if moved > 0 {
-            add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
-        }
+        set_open(&tx, draft, open)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's opening"))?;
         Ok(last_seq(&self.db)?)
+    }
+
+    /// Every draft left open, closed as [`Store::set_draft_open`] closes
+    /// one: for whoever knows that no composer is on any (the background
+    /// process, as a store opens; section 4). How many.
+    pub fn close_open_drafts(&mut self) -> Result<usize, DraftError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting the open drafts' closing"))?;
+        let open: Vec<i64> = tx
+            .prepare("SELECT id FROM drafts WHERE state = 'open' ORDER BY id")
+            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+            .map_err(StoreError::sqlite("reading the drafts left open"))?;
+        for draft in &open {
+            set_open(&tx, DraftId(*draft), false)?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("committing the open drafts' closing"))?;
+        Ok(open.len())
     }
 
     /// A file attached: its bytes copied into the store at once (rule 1),
@@ -1329,6 +1335,27 @@ fn copy_unknown(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
         |r| r.get(0),
     )
     .map_err(StoreError::sqlite("reading a draft's unconfirmed uploads"))
+}
+
+/// The composer opened or closed on the draft, in `tx`: between `open` and
+/// `closed` only, and a draft closed untouched ends here (section 4).
+fn set_open(tx: &Transaction<'_>, draft: DraftId, open: bool) -> Result<(), DraftError> {
+    let (from, to, untouched) = match open {
+        true => (DraftState::Closed, DraftState::Open, DraftState::Open),
+        false => (DraftState::Open, DraftState::Closed, DraftState::Discarded),
+    };
+    row(tx, draft)?;
+    let moved = tx
+        .execute(
+            "UPDATE drafts SET state = CASE WHEN untouched THEN ?4 ELSE ?3 END
+             WHERE id = ?1 AND state = ?2",
+            params![draft.0, from.as_str(), to.as_str(), untouched.as_str()],
+        )
+        .map_err(StoreError::sqlite("opening a draft"))?;
+    if moved > 0 {
+        add_draft_change(tx, ChangeKind::Draft, draft, None)?;
+    }
+    Ok(())
 }
 
 /// The draft ends here: discarded, its uploads still waiting cancelled.

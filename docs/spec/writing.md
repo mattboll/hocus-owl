@@ -373,6 +373,19 @@ user's too: a send cancelled or a discard undone brings back a draft that
 stays. An agent's draft is never untouched, nor one written before
 migration 0019.
 
+**A draft is open for its composer's life, no longer** (#238): from
+`draft_open` to `draft_close`, a send or a discard. A window that dies
+(killed, crashed, its link cut) says none of them, so the daemon keeps, in
+memory, which connection's composer is on which draft, and **when a
+connection ends, closes the drafts it held as `draft_close` does**: the
+one never changed ends, the others are kept and go to the server as any
+closed draft. A draft another connection's composer is on stays open. A
+store that opens has no composer on any draft: the drafts a run before
+left open (the daemon killed with a composer open) are closed the same
+way as it opens, before any client is answered. A window that outlived
+the daemon is not asked [?]: its composer's draft, closed here, still
+takes its saves, but one never changed has ended and refuses them.
+
 **Attachments** go through the daemon too: the window passes the
 file's path (the portal's document path), the daemon copies its bytes
 into the store as a blob at once (rule 1 of foundations, hashed), so the
@@ -1085,7 +1098,7 @@ Protocol 1: additions only.
 | `draft_attach {account, draft, path}`, `draft_detach {account, draft, attachment}` | a file the user chose copied into the store (refused on an `mcp` connection: the daemon opens no path an agent names); one removed |
 | `draft_attach_bytes {account, draft, name, type?, piece, last}` | an agent's file, in pieces of 512 KiB (base64), 10 MB at most; `mcp` connections only |
 | `draft_attach_mail {account, draft, attachment}` | an attachment of the account's mail added to the draft (for an agent, refused on mail set apart) |
-| `draft_close {account, draft}` | the composer closed: the upload goes now |
+| `draft_close {account, draft}` | the composer closed: the upload goes now. A connection that ends closes the drafts it had open the same way (section 4) |
 | `draft_discard {account, draft}` | the user's Supprimer (refused on an `mcp` connection) |
 | `draft_resolve {account, draft, keep: mine\|other\|both}` | the conflict sheet's answer |
 | `send {account, draft}` | the outbox record; **refused on any connection but `window`** |

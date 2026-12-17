@@ -1387,6 +1387,38 @@ fn a_draft_s_first_change_makes_it_one_to_keep_and_upload() {
     }
 }
 
+/// The drafts left open when no composer is on any (#238): each closed as
+/// its composer's closing would, the one never changed ended, the others
+/// kept and due at once; a draft already closed is as it was.
+#[test]
+fn the_drafts_left_open_are_closed_as_a_composer_closes_them() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let new = new_draft_fields();
+    let written = |store: &mut Store| {
+        let draft = opened(store, &new);
+        let fields = DraftFields {
+            text: "Le rapport, lu".to_owned(),
+            ..new.fields.clone()
+        };
+        store.save_draft(draft, &fields).unwrap();
+        draft
+    };
+    let (left, closed) = (written(&mut store), written(&mut store));
+    store.set_draft_open(closed, false).unwrap();
+    let untouched = opened(&mut store, &new);
+
+    assert_eq!(store.close_open_drafts().unwrap(), 2);
+    assert_eq!(state(&store, left), DraftState::Closed);
+    assert_eq!(state(&store, closed), DraftState::Closed);
+    assert_eq!(state(&store, untouched), DraftState::Discarded);
+    let mut due = store.drafts_due(0).unwrap();
+    due.sort();
+    assert_eq!(due, [left, closed], "closed: at once");
+    assert_eq!(store.close_open_drafts().unwrap(), 0, "none is left open");
+}
+
 /// The user's Envoyer and Supprimer are his too: a send cancelled and a
 /// discard undone leave a draft that stays, and goes to the server, though
 /// he wrote nothing in it.

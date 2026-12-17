@@ -132,6 +132,8 @@ pub struct Daemon {
     pub(crate) reading: Reading,
     /// The files agents are giving for their drafts, by connection.
     pub(crate) staged: Mutex<crate::drafts::Staged>,
+    /// The drafts open in a composer, by connection: closed with it.
+    pub(crate) held: Arc<crate::drafts::Held>,
     /// One attachments' worker at a time, the queue's or a reader's.
     pub(crate) worker: tokio::sync::Mutex<()>,
     /// A window said its reader runs without namespaces of its own: the
@@ -182,6 +184,7 @@ impl Daemon {
             spawner,
             reading: Reading::default(),
             staged: Mutex::default(),
+            held: Arc::default(),
             worker: tokio::sync::Mutex::new(()),
             reader_refused: Mutex::new(None),
             waits: crate::signing::Waits::default(),
@@ -1062,6 +1065,7 @@ impl Handler for Link {
     fn joined(&self, peer: &Peer) {
         self.0.joined(peer);
         self.0.windows.joined(peer);
+        crate::drafts::watch(&self.0, peer);
     }
 
     async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {

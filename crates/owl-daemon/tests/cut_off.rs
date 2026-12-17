@@ -27,7 +27,8 @@ fn subjects(dovecot: &Dovecot<'_>, mailbox: &str) -> Vec<String> {
     subjects
 }
 
-fn draft_state(bench: &Bench, draft: DraftId) -> String {
+/// A draft's state, as the store has it.
+pub(crate) fn draft_state(bench: &Bench, draft: DraftId) -> String {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir("travail").join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
