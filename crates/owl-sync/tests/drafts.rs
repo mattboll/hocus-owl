@@ -824,7 +824,8 @@ async fn a_written_draft_beside_one_written_elsewhere_raises_the_conflict() {
     let sandbox = Sandbox::new();
     let lot = Lot::new(&sandbox, Kind::Gmail);
     lot.copy().await;
-    let draft = new_draft(&lot, "Écrit ici").await;
+    let draft = new_draft(&lot, "début").await;
+    save(&lot, draft, "Écrit ici").await;
     upload(&lot, draft, "v1.written@example.com", None).await;
     lot.sent().await;
     phone_writes_beside(&lot);
@@ -983,6 +984,48 @@ async fn an_untouched_draft_is_never_uploaded() {
     assert_eq!(appends(&commands), 1);
     nothing_deleted(&commands);
     assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 2);
+    assert!(due(&lot).await.is_empty());
+}
+
+/// #274 (writing.md section 4): a draft typed in, uploaded, then back as
+/// its opening made it is empty: nothing more is uploaded, and when its
+/// composer closes, its version on the server is moved to the Trash, with
+/// no `\Deleted` nor `EXPUNGE`. Typed in again by a composer still on it,
+/// it exists again, and goes as a new draft.
+#[tokio::test]
+async fn an_empty_draft_s_version_goes_to_the_trash_when_its_composer_closes() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    save(&lot, draft, "écrit").await;
+    upload(&lot, draft, "v1.emptied@example.com", None).await;
+    lot.sent().await;
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+
+    let from = lot.bench.proxy.commands().len();
+    save(&lot, draft, "début").await;
+    assert!(due(&lot).await.is_empty(), "open, empty");
+    close(&lot, draft).await;
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Discarded);
+    lot.sent().await;
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+
+    save(&lot, draft, "écrit encore").await;
+    let back = state_of(&lot, draft).await;
+    assert_eq!((back.state, back.base), (DraftState::Open, None));
+    close(&lot, draft).await;
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Closed);
+    assert_eq!(due(&lot).await, [draft]);
+    upload(&lot, draft, "v2.emptied@example.com", None).await;
+    lot.sent().await;
+    let commands = lot.commands_since(from);
+    assert_eq!(appends(&commands), 1);
+    nothing_deleted(&commands);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
     assert!(due(&lot).await.is_empty());
 }
 

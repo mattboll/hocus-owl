@@ -13,8 +13,8 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use owl_bench::Helper;
-use owl_link::Client;
-use owl_types::{AccountId, DraftId, DraftMode, DraftState, Origin};
+use owl_link::{Client, DraftFieldsLine};
+use owl_types::{AccountId, ConversationId, DraftId, DraftMode, DraftState, Origin};
 use rustix::process::Signal;
 
 use crate::common::{Bench, Daemon, WAIT, account, id};
@@ -206,20 +206,25 @@ async fn a_background_process_started_again_closes_the_drafts_left_open() {
     daemon.stop().await;
 }
 
-/// A draft as the store keeps it: its state, whether the user never
-/// changed it, its text.
-fn kept_as(bench: &Bench, draft: DraftId) -> (String, bool, String) {
+/// A draft as the store keeps it: its state, its text, and what its
+/// composer closing on it does (`ends_empty`: it ends if it is empty).
+fn kept_as(bench: &Bench, draft: DraftId) -> (String, String, String) {
     let db = rusqlite::Connection::open_with_flags(
         bench.store_dir("travail").join(owl_store::DATABASE),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap();
     db.query_row(
-        "SELECT state, untouched, text FROM drafts WHERE id = ?1",
+        "SELECT state, text, at_close FROM drafts WHERE id = ?1",
         [draft.0],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
     .unwrap()
+}
+
+/// What [`kept_as`] says of a live draft of the user's.
+fn kept(state: &str, text: &str) -> (String, String, String) {
+    (state.to_owned(), text.to_owned(), "ends_empty".to_owned())
 }
 
 /// Two drafts open in a composer, one written ("À relire."), one never
@@ -260,10 +265,7 @@ async fn a_save_after_the_background_process_came_back_is_kept_and_due() {
         .await
         .unwrap_or_else(|e| panic!("refused: {e:?}\n{}", daemon.log()));
     assert_eq!(saved.state, DraftState::Open);
-    assert_eq!(
-        kept_as(&bench, empty),
-        ("open".to_owned(), false, "Tapé depuis.".to_owned())
-    );
+    assert_eq!(kept_as(&bench, empty), kept("open", "Tapé depuis."));
     // The one already written goes on as before: closed here, its save
     // taken.
     let saved = window
@@ -271,19 +273,13 @@ async fn a_save_after_the_background_process_came_back_is_kept_and_due() {
         .await
         .unwrap();
     assert_eq!(saved.state, DraftState::Closed);
-    assert_eq!(
-        kept_as(&bench, written),
-        ("closed".to_owned(), false, "Relu.".to_owned())
-    );
+    assert_eq!(kept_as(&bench, written), kept("closed", "Relu."));
 
     // The window dies in its turn: the draft it saved open is closed with
     // its connection, so both are closed and changed, due as any.
     drop(window);
     until(&bench, &daemon, empty, DraftState::Closed).await;
-    assert_eq!(
-        kept_as(&bench, empty),
-        ("closed".to_owned(), false, "Tapé depuis.".to_owned())
-    );
+    assert_eq!(kept_as(&bench, empty), kept("closed", "Tapé depuis."));
     daemon.stop().await;
 }
 
@@ -298,18 +294,70 @@ async fn a_draft_opened_again_after_the_background_process_came_back_is_the_wind
     let window = daemon.connect(Origin::Window, None).await;
     assert_eq!(again(&window, &account, written).await, "À relire.");
     assert_eq!(again(&window, &account, empty).await, "");
-    assert_eq!(
-        kept_as(&bench, written),
-        ("open".to_owned(), false, "À relire.".to_owned())
-    );
-    assert_eq!(
-        kept_as(&bench, empty),
-        ("open".to_owned(), true, String::new())
-    );
+    assert_eq!(kept_as(&bench, written), kept("open", "À relire."));
+    assert_eq!(kept_as(&bench, empty), kept("open", ""));
 
     // Its composer closes, or it dies: as for any draft it opened.
     drop(window);
     until(&bench, &daemon, written, DraftState::Closed).await;
     until(&bench, &daemon, empty, DraftState::Discarded).await;
+    daemon.stop().await;
+}
+
+/// An empty draft is never kept, whatever was typed in it (#274). A reply
+/// typed in, then back as its opening made it (its recipient and its
+/// "Re: "), ends when its composer closes; a new message typed in then
+/// erased, when its connection ends.
+#[tokio::test]
+async fn a_draft_emptied_ends_when_its_composer_closes_or_its_connection_ends() {
+    let mut bench = Bench::new();
+    let daemon = travail(&mut bench).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+
+    let conversation = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+    .query_row("SELECT coalesce(thread, -id) FROM messages", [], |r| {
+        r.get(0).map(ConversationId::from_key)
+    })
+    .unwrap();
+    let reply = window
+        .draft_open(
+            account.clone(),
+            DraftMode::Reply,
+            Some(conversation),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(!reply.fields.to.is_empty() && reply.fields.subject.starts_with("Re: "));
+    let draft = DraftId(reply.draft);
+    let typed = DraftFieldsLine {
+        text: "Tapé.".to_owned(),
+        ..reply.fields.clone()
+    };
+    window
+        .draft_save(account.clone(), draft, typed)
+        .await
+        .unwrap();
+    window
+        .draft_save(account.clone(), draft, reply.fields)
+        .await
+        .unwrap();
+    let closed = window.draft_close(account.clone(), draft).await.unwrap();
+    assert_eq!(closed.state, DraftState::Discarded);
+
+    let erased = written(&window, &account).await;
+    window
+        .draft_save(account.clone(), erased, DraftFieldsLine::default())
+        .await
+        .unwrap();
+    drop(window);
+    until(&bench, &daemon, erased, DraftState::Discarded).await;
     daemon.stop().await;
 }
