@@ -828,6 +828,7 @@ impl Window {
                 self.size = size;
                 self.width = size.width;
                 let pane = if self.narrow() {
+                    self.sidebar.hidden();
                     size.width
                 } else {
                     size.width - sidebar::WIDTH - list::WIDTH - list::LINE
@@ -938,9 +939,9 @@ impl Window {
                 self.counted(&account);
                 task
             }
-            message @ sidebar::Message::Frame(_) => {
-                self.sidebar.update(message).map(Message::Sidebar)
-            }
+            message @ (sidebar::Message::Frame(_)
+            | sidebar::Message::Over(_)
+            | sidebar::Message::Left(_)) => self.sidebar.update(message).map(Message::Sidebar),
         }
     }
 

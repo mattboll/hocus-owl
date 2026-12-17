@@ -56,8 +56,7 @@ impl<Message> Place<Message> {
         self
     }
 
-    /// An action rather than a list ("Régler", "+"): the mockup's 16 px
-    /// icon.
+    /// An action rather than a list ("+"): the mockup's 16 px icon.
     pub fn action(mut self) -> Self {
         self.icon_size = 16.0;
         self

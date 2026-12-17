@@ -12,8 +12,9 @@ use crate::states::{self, AccountState};
 
 impl Sidebar {
     /// The sidebar for screen readers (section 13): its rooms as buttons
-    /// (name, state, counts), "Régler", the account's places with their
-    /// counts, the copy panel a polite live region, "Ouvrir dans Gmail".
+    /// (name, state, counts), each followed by its settings' button (the
+    /// gear, there whether it shows or not), the account's places with
+    /// their counts, the copy panel a polite live region, "Ouvrir dans Gmail".
     pub fn accessible(&self, cx: Context<'_>, acts: &mut Acts<Message>) -> Node {
         let lang = cx.lang;
         let mut side = Node::new("sidebar", Role::Group, words::ACCOUNTS.get(lang));
@@ -52,6 +53,12 @@ impl Sidebar {
                 .selected(cx.current == Some(&account.id))
                 .set(n + 1, count);
             side = side.child(acts.click(room, Message::Room(account.id.clone())));
+            let settings = Node::new(
+                format!("settings:{}", account.id),
+                Role::Button,
+                words::settings(lang, account.name.as_str()),
+            );
+            side = side.child(acts.click(settings, Message::Settings(account.id.clone())));
         }
         let Some(account) = cx
             .current
@@ -59,12 +66,6 @@ impl Sidebar {
         else {
             return side;
         };
-        let settings = Node::new(
-            "settings",
-            Role::Button,
-            words::settings(lang, account.name.as_str()),
-        );
-        side = side.child(acts.click(settings, Message::Settings(account.id.clone())));
         let counts = self.counts.get(&account.id).copied().unwrap_or_default();
         let mut places = vec![
             (Place::Inbox, counts.inbox.unread, true),

@@ -115,7 +115,8 @@ async fn agent_refused(client: &Client) -> Option<String> {
 async fn each_control_asks_its_request_and_shows_the_answer() {
     let mut s = scene().await;
     let w = &mut s.w;
-    w.click("Régler Travail");
+    // What Travail's gear sends (`sidebar::a_room_s_gear…` presses it).
+    w.update(Message::Sidebar(sidebar::Message::Settings(id("travail"))));
     w.until("the settings sheet, Travail's size counted", |w| {
         at(w) == Some(At::Settings) && w.sheets().settings().is_some_and(|s| s.counts().is_some())
     })
@@ -225,7 +226,13 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
             && settings.signature == "Alex, Ondine"
     })
     .await;
-    assert!(w.shows("Régler Travail Ondine"));
+    // Its room says the new name, and its gear too.
+    assert!(w.shows("Travail Ondine"));
+    let (tree, _) = w.window.accessible();
+    assert_eq!(
+        tree.find("settings:travail").map(|n| n.name.as_str()),
+        Some("Régler Travail Ondine")
+    );
     let config = s.bench.config();
     assert!(
         config.contains("display-name = \"Alex Martin\"")

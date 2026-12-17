@@ -1,7 +1,7 @@
 //! The sidebar (window-reading.md, section 4): the accounts in their three
 //! groups ("Comptes", "À la demande", "Copies gardées"), each a room with
-//! its line and right side; "Régler <compte>"; the account's places with
-//! their counts; at its foot the copy panel while the copy runs, and
+//! its line, its right side and the gear that opens its settings; the
+//! account's places with their counts; at its foot the copy panel while the copy runs, and
 //! "Ouvrir <compte> dans Gmail" for a Gmail account. Its counts are read
 //! from the stores on blocking threads, again after each `changed`, one
 //! read at a time an account.
@@ -39,8 +39,11 @@ pub enum Message {
     /// A room pressed.
     Room(AccountId),
     Place(Place),
-    /// "Régler <compte>".
+    /// A room's gear: "Régler <compte>", of that account, shown or not.
     Settings(AccountId),
+    /// The pointer came on a room, or left it: its gear shows meanwhile.
+    Over(AccountId),
+    Left(AccountId),
     /// "+": a new account.
     AddAccount,
     OpenInGmail(AccountId),
@@ -60,6 +63,8 @@ pub struct Sidebar {
     /// When the spinner started turning, and its turn now.
     spun_from: Option<Instant>,
     turn: f32,
+    /// The room under the pointer: its gear shows.
+    over: Option<AccountId>,
 }
 
 /// Which group a room is in.
@@ -140,6 +145,7 @@ impl Sidebar {
             reading: HashMap::new(),
             spun_from: None,
             turn: 0.0,
+            over: None,
         }
     }
 
@@ -173,6 +179,18 @@ impl Sidebar {
     /// The accounts gone: their counts forgotten.
     pub fn keep_only(&mut self, known: &[AccountId]) {
         self.counts.retain(|id, _| known.contains(id));
+        self.over.take_if(|id| !known.contains(id));
+    }
+
+    /// The room under the pointer, whose gear shows.
+    pub fn over(&self) -> Option<&AccountId> {
+        self.over.as_ref()
+    }
+
+    /// The sidebar no longer shows (a narrow window): no room is under
+    /// the pointer, and none says it left.
+    pub fn hidden(&mut self) {
+        self.over = None;
     }
 
     /// The sidebar's own messages; the others are the window's.
@@ -193,6 +211,16 @@ impl Sidebar {
             Message::Frame(at) => {
                 let from = *self.spun_from.get_or_insert(at);
                 self.turn = ui::spinner::phase(at.duration_since(from).as_millis());
+                Task::none()
+            }
+            Message::Over(account) => {
+                self.over = Some(account);
+                Task::none()
+            }
+            // Going from a room to the one above, the pointer is said on
+            // that one before it is said off this one.
+            Message::Left(account) => {
+                self.over.take_if(|over| *over == account);
                 Task::none()
             }
             _ => Task::none(),
@@ -269,15 +297,6 @@ impl Sidebar {
             .and_then(|id| cx.accounts.iter().find(|a| &a.id == id));
         let mut foot = column![].spacing(8);
         if let Some(account) = current {
-            top = top.push(
-                place(
-                    look,
-                    Icon::Gear,
-                    words::settings(lang, account.name.as_str()),
-                )
-                .action()
-                .on_press(Message::Settings(account.id.clone())),
-            );
             top = top.push(container(ui::banner::rule(t.div)).padding(Padding::from([8.0, 6.0])));
             top = self.places(cx, account, top);
             if let Some(panel) = self.copy_panel(cx, account) {
@@ -343,6 +362,15 @@ impl Sidebar {
             .quiet(group != Group::Accounts)
             .current(cx.current == Some(&account.id))
             .on_press(Message::Room(account.id.clone()))
+            .settings(
+                ui::hint(words::settings(cx.lang, account.name.as_str())),
+                Message::Settings(account.id.clone()),
+            )
+            .pointed(
+                self.over.as_ref() == Some(&account.id),
+                Message::Over(account.id.clone()),
+                Message::Left(account.id.clone()),
+            )
             .into()
     }
 

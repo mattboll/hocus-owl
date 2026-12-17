@@ -834,6 +834,17 @@ whose words show but not its key takes `.tip_key`; the keys live in
 (`ui::ringed`). Tests: `accessible::every_control…`,
 `composer::tab_goes…`, `shots::tips`.
 
+A room's gear (window-reading.md, section 4) shows on the account shown
+and under the pointer. The room's layout follows the pointer (its marks
+make room for the gear), which iced's `hover` cannot do: the sidebar
+keeps which room the pointer is on (`sidebar::Message::Over`, `Left`,
+from the room's `mouse_area`). Outside the composer, Tab walks the
+reader's links only and no room takes the keyboard's focus: the gear's
+third case, the row with that focus, waits for a Tab order of the
+window; screen readers reach every gear, after its room. Tests:
+`sidebar::a_room_s_gear…`, `accessible::each_room…`; screenshots
+`shots::the_room_s_gear`.
+
 ## read_only::
 
 `read_only::` runs every flow of the window over the bench's Dovecot and
