@@ -120,8 +120,8 @@ async fn each_control_sends_its_request_and_z_undoes_each_gesture() {
     update(&mut window, Message::Triage(Msg::Shift(false))).await;
     assert_eq!(window.list().checked(), rows[..3]);
 
-    // The batch bar's "Lire et ranger": one gesture, its toast, Annuler.
-    press(&mut window, "Lire et ranger").await;
+    // The batch bar's "Ranger": one gesture, its toast, Annuler.
+    click_node(&mut window, "list:batch:archive").await;
     assert_eq!(
         toast(&window),
         ("3 conversations lues et rangées".to_owned(), true)
@@ -172,11 +172,12 @@ async fn each_control_sends_its_request_and_z_undoes_each_gesture() {
     assert_eq!(toast(&window).0, "Non lu, gardé en haut");
     key(&mut window, Key::Undo).await;
 
-    // The reader's toolbar: "Non lu", "Ranger".
+    // The reader's toolbar: "Non lu", "Ranger" (by its node: the batch
+    // bar and a fold say "Ranger" too).
     press(&mut window, "Non lu").await;
-    press(&mut window, "Ranger").await;
+    click_node(&mut window, "reader:archive").await;
 
-    // A row's hover: "Lu" or "Non lu", "Lire et ranger".
+    // A row's hover: "Lu" or "Non lu", "Ranger".
     let other = rows[1];
     let read = window.list().row_of(other).unwrap().unread;
     let hovered = if read { "read" } else { "unread" };
@@ -231,7 +232,7 @@ async fn range_open(window: &mut Window, bench: &Bench, conversation: Conversati
         Message::List(list::Message::Press(Spot::Conversation(conversation))),
     )
     .await;
-    press(window, "Ranger").await;
+    click_node(window, "reader:archive").await;
     let mut store = bench.writer("travail");
     store
         .record(
@@ -404,7 +405,7 @@ async fn non_lu_on_the_conversation_opened_after_a_gesture_keeps_it_unread() {
     assert_eq!(openings(&fake, next), 0);
 }
 
-/// "Lire et ranger" on a fold opened moves the list's items under it up:
+/// "Ranger" on a fold opened moves the list's items under it up:
 /// the next fold's head (a button) takes the place the opened head (no
 /// button) had in the list's keyed column. The pointer over it, it is
 /// drawn with its own state, never what was there before (#172: iced's

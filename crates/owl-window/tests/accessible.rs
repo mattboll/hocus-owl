@@ -340,8 +340,7 @@ async fn triage_s_controls_have_names() {
         .map(|n| n.name.as_str())
         .collect();
     assert!(
-        tools == ["Lire et ranger", "Plus tard", "Marquer lu"]
-            || tools == ["Lire et ranger", "Plus tard", "Non lu, garder en haut"],
+        tools == ["Ranger", "Plus tard", "Lu"] || tools == ["Ranger", "Plus tard", "Non lu"],
         "{tools:?}"
     );
 
@@ -362,7 +361,7 @@ async fn triage_s_controls_have_names() {
     let buttons: Vec<&str> = bar.children.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(
         buttons,
-        ["Lire et ranger", "Lu", "Plus tard", "Corbeille", "Décocher"]
+        ["Ranger", "Lu", "Plus tard", "Corbeille", "Décocher"]
     );
 
     // The reader's tools, then a toast.

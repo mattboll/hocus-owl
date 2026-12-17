@@ -447,7 +447,7 @@ impl Window {
         self.act_on_target(if in_spam { Act::NotSpam } else { Act::Spam })
     }
 
-    /// A fold's "Lire et ranger": its conversations as the list shows
+    /// A fold's "Ranger": its conversations as the list shows
     /// them, in one gesture (section 7).
     pub(super) fn archive_fold(&mut self, source: &str) -> Task<Message> {
         let Some(account) = self.list.account().cloned() else {

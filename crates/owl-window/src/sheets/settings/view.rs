@@ -241,7 +241,7 @@ impl Settings {
         .into()
     }
 
-    /// With "Tout, sauf ce qui est mis à part": the two checks, the
+    /// With "Tout, sauf ce qui n’est pas pour les agents": the two checks, the
     /// senders, the count by reason and "Voir lesquelles".
     fn set_apart<'a>(
         &'a self,
@@ -500,7 +500,7 @@ fn archive_in<'a>(
     said.into()
 }
 
-/// "Dans Travail, 4 conversations sont mises à part : …", and "Voir
+/// "Dans Travail, 4 conversations ne sont pas pour les agents : …", and "Voir
 /// lesquelles" when there are some.
 fn counted<'a>(looks: &Looks<'_>, counts: &ApartCounts) -> Element<'a, Message> {
     let (look, lang) = (looks.look, looks.lang);

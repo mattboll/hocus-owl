@@ -254,7 +254,7 @@ pub enum Message {
     /// A gesture on a row (its hover's), or on the checked ones (the
     /// batch bar's): the window sends it.
     Act(Act, Option<ConversationId>),
-    /// A fold's "Lire et ranger", by its source: the window sends its
+    /// A fold's "Ranger", by its source: the window sends its
     /// conversations as the list shows them.
     ArchiveFold(String),
     /// The Plus tard picker: the window keeps it.
@@ -550,7 +550,7 @@ impl List {
     }
 
     /// The conversations a fold lists as shown, newest first: what its
-    /// "Lire et ranger" takes, never mail come since.
+    /// "Ranger" takes, never mail come since.
     pub fn fold_conversations(&self, source: &str) -> Vec<ConversationId> {
         let Some(fold) = self.listing.folds.iter().find(|f| f.source == source) else {
             return Vec::new();
