@@ -113,7 +113,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # The SMTP connection (writing.md, sections 6 and 12): lettre's
 # `AsyncSmtpConnection` over owl-smtp's own guarded stream, its steps
 # driven one by one; neither its TLS, its pool nor its message builder.
-lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "tokio1"] }
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "tokio1"] }
 # The MCP server (decision 0005, spike 11): the official Rust SDK, its
 # stdio transport; its client and child-process transport for the tests.
 rmcp = { version = "3.11", default-features = false, features = ["macros", "server", "transport-io"] }
