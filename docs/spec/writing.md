@@ -373,6 +373,35 @@ user's too: a send cancelled or a discard undone brings back a draft that
 stays. An agent's draft is never untouched, nor one written before
 migration 0019.
 
+**A draft is open for its composer's life, no longer** (#238): from
+`draft_open` to `draft_close`, a send or a discard. A window that dies
+(killed, crashed, its link cut) says none of them, so the daemon keeps, in
+memory, which connection's composer is on which draft, and **when a
+connection ends, closes the drafts it held as `draft_close` does**: the
+one never changed ends, the others are kept and go to the server as any
+closed draft. A draft another connection's composer is on stays open. A
+store that opens has no composer on any draft: the drafts a run before
+left open (the daemon killed with a composer open) are closed the same
+way as it opens, before any client is answered.
+
+**Nothing typed is lost to that closing.** A window may outlive what
+closed its draft (its link cut and back, the daemon started again under
+it, not for an upgrade, which closes first): its composer is still on the
+draft. Two things hold it, either enough alone:
+
+- **The window takes its draft back when its link is back**: `draft_open`
+  with the draft named, before any other request of it, then a save of
+  what was typed meanwhile. The draft is open again and that connection's;
+  what the composer holds stays, the answer's fields are not read.
+- **A draft that ended untouched comes back for the composer still on
+  it**: opened again, it is open and untouched as it was; saved (a save
+  that came first), it is open with what the save holds, kept and due as
+  any draft the user changed. Only such a draft is `discarded` and
+  untouched (Supprimer makes a draft the user's to keep, above), nothing
+  of it went anywhere, and a draft the user discarded is never brought
+  back so. A connection that saves an open draft holds it as one that
+  opened it: it is closed with that connection too.
+
 **Attachments** go through the daemon too: the window passes the
 file's path (the portal's document path), the daemon copies its bytes
 into the store as a blob at once (rule 1 of foundations, hashed), so the
@@ -1085,7 +1114,7 @@ Protocol 1: additions only.
 | `draft_attach {account, draft, path}`, `draft_detach {account, draft, attachment}` | a file the user chose copied into the store (refused on an `mcp` connection: the daemon opens no path an agent names); one removed |
 | `draft_attach_bytes {account, draft, name, type?, piece, last}` | an agent's file, in pieces of 512 KiB (base64), 10 MB at most; `mcp` connections only |
 | `draft_attach_mail {account, draft, attachment}` | an attachment of the account's mail added to the draft (for an agent, refused on mail set apart) |
-| `draft_close {account, draft}` | the composer closed: the upload goes now |
+| `draft_close {account, draft}` | the composer closed: the upload goes now. A connection that ends closes the drafts it had open the same way (section 4) |
 | `draft_discard {account, draft}` | the user's Supprimer (refused on an `mcp` connection) |
 | `draft_resolve {account, draft, keep: mine\|other\|both}` | the conflict sheet's answer |
 | `send {account, draft}` | the outbox record; **refused on any connection but `window`** |

@@ -63,6 +63,8 @@ impl Window {
                 if let Some(errno) = self.reader_refused {
                     tasks.push(self.ask(Request::ReaderRefused { errno }));
                 }
+                // Nor of the composer open: its draft is taken back.
+                tasks.push(self.on_composer(crate::composer::Msg::Relinked));
                 // The draft the window before it had open (`--draft`).
                 if let (Some(draft), Some(account)) =
                     (self.start_draft.take(), self.current.clone())

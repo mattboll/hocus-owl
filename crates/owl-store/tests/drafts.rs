@@ -1387,6 +1387,88 @@ fn a_draft_s_first_change_makes_it_one_to_keep_and_upload() {
     }
 }
 
+/// The drafts left open when no composer is on any (#238): each closed as
+/// its composer's closing would, the one never changed ended, the others
+/// kept and due at once; a draft already closed is as it was.
+#[test]
+fn the_drafts_left_open_are_closed_as_a_composer_closes_them() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let new = new_draft_fields();
+    let written = |store: &mut Store| {
+        let draft = opened(store, &new);
+        let fields = DraftFields {
+            text: "Le rapport, lu".to_owned(),
+            ..new.fields.clone()
+        };
+        store.save_draft(draft, &fields).unwrap();
+        draft
+    };
+    let (left, closed) = (written(&mut store), written(&mut store));
+    store.set_draft_open(closed, false).unwrap();
+    let untouched = opened(&mut store, &new);
+
+    assert_eq!(store.close_open_drafts().unwrap(), 2);
+    assert_eq!(state(&store, left), DraftState::Closed);
+    assert_eq!(state(&store, closed), DraftState::Closed);
+    assert_eq!(state(&store, untouched), DraftState::Discarded);
+    let mut due = store.drafts_due(0).unwrap();
+    due.sort();
+    assert_eq!(due, [left, closed], "closed: at once");
+    assert_eq!(store.close_open_drafts().unwrap(), 0, "none is left open");
+}
+
+/// A draft that ended untouched under a composer still on it (the link
+/// cut, the background process started again; #238) loses nothing: opened
+/// again it is as it was, and a save brings it back with what the composer
+/// holds, kept and due. A draft the user discarded is not brought back so.
+#[test]
+fn a_draft_ended_untouched_comes_back_for_the_composer_still_on_it() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    store.set_server_drafts(true).unwrap();
+    let late = i64::MAX / 2;
+    let new = new_draft_fields();
+    let typed = DraftFields {
+        text: "Tapé depuis".to_owned(),
+        ..new.fields.clone()
+    };
+
+    // Opened again, named: open and untouched, as before it ended.
+    let draft = opened(&mut store, &new);
+    assert_eq!(store.close_open_drafts().unwrap(), 1);
+    assert_eq!(state(&store, draft), DraftState::Discarded);
+    store.set_draft_open(draft, true).unwrap();
+    assert_eq!(state(&store, draft), DraftState::Open);
+    assert!(
+        store.drafts_due(late).unwrap().is_empty(),
+        "still untouched"
+    );
+    store.set_draft_open(draft, false).unwrap();
+    assert_eq!(state(&store, draft), DraftState::Discarded);
+
+    // Saved without being opened again: back, open, with the text typed.
+    store.save_draft(draft, &typed).unwrap();
+    assert_eq!(state(&store, draft), DraftState::Open);
+    assert_eq!(store.draft(draft).unwrap().unwrap().fields.text, typed.text);
+    assert_eq!(store.drafts_due(late).unwrap(), [draft]);
+    store.set_draft_open(draft, false).unwrap();
+    assert_eq!(state(&store, draft), DraftState::Closed);
+    assert_eq!(store.drafts_due(0).unwrap(), [draft], "closed: at once");
+
+    // Supprimer's is the user's: a save does not undo it.
+    let gone = opened(&mut store, &new);
+    store
+        .discard_draft(&Who::user(), gone, &rights(AgentsDo::Tidy))
+        .unwrap();
+    assert!(matches!(
+        store.save_draft(gone, &typed),
+        Err(DraftError::NotNow { .. })
+    ));
+    assert_eq!(state(&store, gone), DraftState::Discarded);
+}
+
 /// The user's Envoyer and Supprimer are his too: a send cancelled and a
 /// discard undone leave a draft that stays, and goes to the server, though
 /// he wrote nothing in it.

@@ -31,12 +31,14 @@ use crate::code;
 use crate::daemon::{Daemon, answer, read, stopping, who};
 
 mod agents;
+mod held;
 
 use crate::reading::{person, utc};
 use crate::writer::Writer;
 pub(crate) use agents::{
     Creating, Given, PIECE, Piece, Staged, Updating, create_draft, draft_attach_bytes, update_draft,
 };
+pub(crate) use held::{Held, watch};
 
 const AGENTS_NO: &str = "Agents prepare drafts with create_draft and update_draft only: the \
     composer, sending and discarding are the user's.";
@@ -342,7 +344,7 @@ pub(crate) async fn draft_open(
         account.signature.clone(),
     );
     let (offered, own) = (account.offered.clone(), account.own.clone());
-    let opened = on_store(&account, move |store| {
+    let open = move |store: &mut Store| {
         if let Some(draft) = opening.draft {
             return open_again(store, &name, draft);
         }
@@ -399,6 +401,14 @@ pub(crate) async fn draft_open(
         answer.why = why;
         answer.received = received;
         Ok(answer)
+    };
+    let (held, by, of) = (Arc::clone(&daemon.held), peer.clone(), id.clone());
+    let opened = on_store(&account, move |store| {
+        let opened = open(store)?;
+        // On the writer, with the opening: what closes the drafts of a
+        // connection that ended comes before it or sees it (held).
+        held.hold(&by, &of, DraftId(opened.draft));
+        Ok(opened)
     })
     .await?;
     let opened = DraftAnswer {
@@ -449,8 +459,13 @@ fn user_rights(name: &str) -> Rights<'_> {
     }
 }
 
-/// A draft opened again in the composer: one the user may still change.
+/// A draft opened again in the composer: one the user may still change,
+/// or one that ended untouched under a composer still on it (the store
+/// has it open again; section 4).
 fn open_again(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftAnswer, Problem> {
+    store
+        .set_draft_open(draft, true)
+        .map_err(|e| problem(name, e))?;
     let found = kept(store, name, draft)?;
     if !found.state.live() {
         return Err(problem(
@@ -461,11 +476,8 @@ fn open_again(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftAnsw
             },
         ));
     }
-    store
-        .set_draft_open(draft, true)
-        .map_err(|e| problem(name, e))?;
     tracing::info!(draft = draft.0, "draft opened again");
-    Ok(draft_answer(kept(store, name, draft)?, false))
+    Ok(draft_answer(found, false))
 }
 
 /// The conversation's draft of ours the user may change, the newest.
@@ -648,11 +660,18 @@ pub(crate) async fn draft_save(
         signed: fields.signed,
         formats: fields.formats,
     };
+    let (held, by, of) = (Arc::clone(&daemon.held), peer.clone(), id.clone());
     let saved = on_store(&account, move |store| {
         store
             .save_draft(draft, &fields)
             .map_err(|e| problem(&name, e))?;
-        Ok(saved(&kept(store, &name, draft)?))
+        let now = saved(&kept(store, &name, draft)?);
+        // Who saves an open draft has its composer on it: a window whose
+        // link came back saves before it says so, or instead (held).
+        if now.state == DraftState::Open {
+            held.hold(&by, &of, draft);
+        }
+        Ok(now)
     })
     .await?;
     answer(saved)
@@ -853,14 +872,19 @@ pub(crate) async fn draft_close(
     not_an_agent(peer)?;
     let account = account(daemon, id)?;
     let name = account.name.clone();
-    let closed = on_store(&account, move |store| {
-        store
-            .set_draft_open(draft, false)
-            .map_err(|e| problem(&name, e))?;
-        Ok(saved(&kept(store, &name, draft)?))
-    })
-    .await?;
+    daemon.held.release(peer, id, draft);
+    let closed = on_store(&account, move |store| close(store, &name, draft)).await?;
     answer(closed)
+}
+
+/// The composer closed on the draft, by `draft_close` or with its
+/// connection ([`held`]): kept, or ended when the user changed nothing of
+/// it. The draft as it is then.
+fn close(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftSavedAnswer, Problem> {
+    store
+        .set_draft_open(draft, false)
+        .map_err(|e| problem(name, e))?;
+    Ok(saved(&kept(store, name, draft)?))
 }
 
 /// `draft_choose`: the user's answer to a draft changed elsewhere (section
@@ -921,6 +945,7 @@ pub(crate) async fn draft_discard(
             .map_err(|e| problem(&name, e))
     })
     .await?;
+    daemon.held.release(peer, id, draft);
     account.writer.outbox().ring();
     answer(DiscardAnswer {
         journal: discarded.record.0,
@@ -960,6 +985,7 @@ pub(crate) async fn send(
         enqueue(store, &name, provider, draft, lang, &signature)
     })
     .await?;
+    daemon.held.release(peer, id, draft);
     tracing::info!(draft = draft.0, entry = entry.0, "send held");
     answer(SendAnswer {
         entry: entry.0,

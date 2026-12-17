@@ -276,6 +276,17 @@ changed; an `outbox` event carries its `sent_copy` (a plain server's copy
 still owed, `pending` or `appending`: an uncertain send asks at once, and
 "Envoyé ; copie dans Envoyés pas encore faite"). Its tests: the daemon's `drafts::` (on the Gmail bench with the
 responder, and a plain account on Dovecot with the responder on 587).
+Which connection's composer is on which draft is the daemon's
+(`src/drafts/held.rs`, in memory): a connection that ends closes the
+drafts it held, and a store that opens closes those a run before left
+open (`Store::close_open_drafts`, in the writer). A window that outlived
+that closing takes its draft back when its link is back
+(`composer::Msg::Relinked`: `draft_open` named, then a save), and the
+store brings back a draft that ended untouched, opened again or saved. Its
+tests: the daemon's `left_open::`, on a seeded store without a server (the
+window killed there is a process the test starts, which says hello as the
+window does: the real one needs a display), and the window's
+`composer::the_link_back_…`.
 
 ## The copy's tests and its rate
 
