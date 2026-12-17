@@ -430,7 +430,8 @@ impl Store {
     /// A new draft: the window's (no record: the user's uploads are
     /// `save_draft`), or an agent's `create_draft`, checked as its
     /// gestures are (the right, set apart, the pace) and recorded to be
-    /// uploaded. The user's opens in the composer; an agent's waits closed.
+    /// uploaded. The user's opens in the composer, untouched until his
+    /// first change (section 4); an agent's waits closed.
     pub fn create_draft<R: CurrentRights>(
         &mut self,
         who: &Who,
@@ -490,9 +491,10 @@ impl Store {
             "INSERT INTO drafts (origin, mode, conversation_gm_thrid, conversation_root,
                                  answered_gm_msgid, answered_message_id, from_name, from_address,
                                  to_list, cc_list, bcc_list, subject, text, in_reply_to,
-                                 reference_list, state, created_at, saved_at, signed, formats)
+                                 reference_list, state, created_at, saved_at, signed, formats,
+                                 untouched)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?17, ?18, ?19)",
+                     ?17, ?17, ?18, ?19, ?20)",
             params![
                 who.actor.to_string(),
                 new.mode.as_str(),
@@ -513,6 +515,7 @@ impl Store {
                 at_now,
                 f.signed,
                 f.formats,
+                who.actor == Actor::User,
             ],
         )
         .map_err(err("writing a draft"))?;
@@ -701,11 +704,12 @@ impl Store {
     }
 
     /// The composer opened or closed on the draft: `open` and `closed`
-    /// only; a draft in another state keeps it.
+    /// only; a draft in another state keeps it. Closed untouched, the
+    /// draft ends here instead (section 4): nothing of it is anywhere else.
     pub fn set_draft_open(&mut self, draft: DraftId, open: bool) -> Result<i64, DraftError> {
-        let (from, to) = match open {
-            true => (DraftState::Closed, DraftState::Open),
-            false => (DraftState::Open, DraftState::Closed),
+        let (from, to, untouched) = match open {
+            true => (DraftState::Closed, DraftState::Open, DraftState::Open),
+            false => (DraftState::Open, DraftState::Closed, DraftState::Discarded),
         };
         let tx = self
             .db
@@ -714,8 +718,9 @@ impl Store {
         row(&tx, draft)?;
         let moved = tx
             .execute(
-                "UPDATE drafts SET state = ?3 WHERE id = ?1 AND state = ?2",
-                params![draft.0, from.as_str(), to.as_str()],
+                "UPDATE drafts SET state = CASE WHEN untouched THEN ?4 ELSE ?3 END
+                 WHERE id = ?1 AND state = ?2",
+                params![draft.0, from.as_str(), to.as_str(), untouched.as_str()],
             )
             .map_err(StoreError::sqlite("opening a draft"))?;
         if moved > 0 {
@@ -737,9 +742,33 @@ impl Store {
         mime_type: &str,
         bytes: &[u8],
     ) -> Result<DraftAttachmentId, DraftError> {
+        self.attach_file(Some(by), draft, name, mime_type, bytes)
+    }
+
+    /// A file the draft opens with (a forward's): kept as [`Store::attach`]
+    /// keeps one, but no change of the user's: the draft stays untouched.
+    pub fn attach_opening(
+        &mut self,
+        draft: DraftId,
+        name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<DraftAttachmentId, DraftError> {
+        self.attach_file(None, draft, name, mime_type, bytes)
+    }
+
+    /// The file kept on the draft: `by`'s change, or the opening's own.
+    fn attach_file(
+        &mut self,
+        by: Option<&Actor>,
+        draft: DraftId,
+        name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<DraftAttachmentId, DraftError> {
         let attaching = |db: &Connection| -> Result<(), DraftError> {
             let row = live(db, draft)?;
-            if let Actor::Agent(_) = by {
+            if let Some(by @ Actor::Agent(_)) = by {
                 agents_own(&row, by)?;
             }
             Ok(())
@@ -760,7 +789,10 @@ impl Store {
         )
         .map_err(StoreError::sqlite("attaching a file"))?;
         let id = DraftAttachmentId(tx.last_insert_rowid());
-        changed(&tx, draft, by)?;
+        match by {
+            Some(by) => changed(&tx, draft, by)?,
+            None => add_draft_change(&tx, ChangeKind::Draft, draft, None)?,
+        }
         tx.commit()
             .map_err(StoreError::sqlite("committing an attachment"))?;
         Ok(id)
@@ -1026,7 +1058,8 @@ impl Store {
 }
 
 /// Writes the draft's fields when they differ; whether they did. The
-/// user's change makes an agent's draft his.
+/// user's change makes an agent's draft his; a recipient, the subject or
+/// the text changed, the draft is no longer untouched (section 4).
 fn write_fields(
     tx: &Transaction<'_>,
     draft: DraftId,
@@ -1039,7 +1072,9 @@ fn write_fields(
              SET to_list = ?2, cc_list = ?3, bcc_list = ?4, subject = ?5, text = ?6,
                  saved_at = ?7, changed_since_base = 1,
                  edited_by_user = edited_by_user OR (?8 AND origin LIKE 'agent:%'),
-                 signed = ?9, formats = ?10
+                 signed = ?9, formats = ?10,
+                 untouched = untouched AND to_list IS ?2 AND cc_list IS ?3 AND bcc_list IS ?4
+                             AND subject IS ?5 AND text IS ?6
              WHERE id = ?1
                AND (to_list IS NOT ?2 OR cc_list IS NOT ?3 OR bcc_list IS NOT ?4
                     OR subject IS NOT ?5 OR text IS NOT ?6 OR signed IS NOT ?9
@@ -1084,13 +1119,25 @@ fn write_from(
 /// An attachment added or removed: the draft changed, by `by`.
 fn changed(tx: &Transaction<'_>, draft: DraftId, by: &Actor) -> Result<(), StoreError> {
     tx.execute(
-        "UPDATE drafts SET saved_at = ?2, changed_since_base = 1,
+        "UPDATE drafts SET saved_at = ?2, changed_since_base = 1, untouched = 0,
                            edited_by_user = edited_by_user OR (?3 AND origin LIKE 'agent:%')
          WHERE id = ?1",
         params![draft.0, now(), *by == Actor::User],
     )
     .map_err(StoreError::sqlite("saving a draft"))?;
     add_draft_change(tx, ChangeKind::Draft, draft, None)
+}
+
+/// The draft is the user's to keep, whatever he wrote in it: he asked to
+/// send it or to discard it, or a version of it goes to the server. Only
+/// an untouched draft ends when its composer closes.
+pub(super) fn touched(tx: &Transaction<'_>, draft: DraftId) -> Result<(), StoreError> {
+    tx.execute(
+        "UPDATE drafts SET untouched = 0 WHERE id = ?1",
+        params![draft.0],
+    )
+    .map(|_| ())
+    .map_err(StoreError::sqlite("keeping a draft"))
 }
 
 /// Whether any of the draft is on the server: a base, or a version there.
@@ -1232,6 +1279,8 @@ fn discard(
     draft: DraftId,
 ) -> Result<(RecordId, bool), StoreError> {
     supersede(tx, draft)?;
+    // Annuler brings back a draft that stays.
+    touched(tx, draft)?;
     set_draft_state(tx, draft, DraftState::Discarded)?;
     let record = insert_draft_record(
         tx,

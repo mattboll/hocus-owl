@@ -385,13 +385,7 @@ pub(crate) async fn draft_open(
             .map_err(|e| problem(&name, e))?;
         for part in new.attachments {
             store
-                .attach(
-                    &Actor::User,
-                    created.draft,
-                    &part.name,
-                    &part.mime_type,
-                    &part.bytes,
-                )
+                .attach_opening(created.draft, &part.name, &part.mime_type, &part.bytes)
                 .map_err(|e| problem(&name, e))?;
         }
         tracing::info!(
@@ -847,8 +841,9 @@ pub(crate) async fn draft_detach(
     answer(detached)
 }
 
-/// `draft_close`: the composer closed, the draft kept. Drafts stay on
-/// this computer: nothing is uploaded.
+/// `draft_close`: the composer closed, the draft kept, or ended when the
+/// user changed nothing of it (writing.md section 4). Its upload is the
+/// uploads' pass's.
 pub(crate) async fn draft_close(
     daemon: &Arc<Daemon>,
     peer: &Peer,

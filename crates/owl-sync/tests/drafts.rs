@@ -437,6 +437,64 @@ async fn a_server_without_move_keeps_drafts_here() {
     assert!(due.is_empty());
 }
 
+/// The drafts the daemon's pass would upload, long after their last save.
+async fn due(lot: &Lot<'_>) -> Vec<DraftId> {
+    lot.storage
+        .run(|s| s.drafts_due(i64::MAX / 2))
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn close(lot: &Lot<'_>, draft: DraftId) {
+    lot.storage
+        .run(move |s| s.set_draft_open(draft, false))
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// #234 (writing.md section 4): a draft opened and never changed is not
+/// uploaded, open or closed, and its close leaves no draft; nothing is
+/// appended for it. A draft's first change is its first upload.
+#[tokio::test]
+async fn an_untouched_draft_is_never_uploaded() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    // A written one first: the account's drafts are known to go there.
+    let written = new_draft(&lot, "début").await;
+    save(&lot, written, "écrit").await;
+    upload(&lot, written, "v1.written@example.com", None).await;
+    lot.sent().await;
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert!(due(&lot).await.is_empty(), "in step with its base");
+
+    let from = lot.bench.proxy.commands().len();
+    let opened = new_draft(&lot, "début").await;
+    assert!(due(&lot).await.is_empty(), "open, untouched");
+    close(&lot, opened).await;
+    assert_eq!(state_of(&lot, opened).await.state, DraftState::Discarded);
+    assert!(due(&lot).await.is_empty(), "closed, untouched");
+    lot.sent().await;
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+
+    let changed = new_draft(&lot, "début").await;
+    assert!(due(&lot).await.is_empty(), "open, untouched");
+    save(&lot, changed, "une réponse").await;
+    close(&lot, changed).await;
+    assert_eq!(state_of(&lot, changed).await.state, DraftState::Closed);
+    assert_eq!(due(&lot).await, [changed]);
+    upload(&lot, changed, "v1.changed@example.com", None).await;
+    lot.sent().await;
+    let commands = lot.commands_since(from);
+    assert_eq!(appends(&commands), 1);
+    nothing_deleted(&commands);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 2);
+    assert!(due(&lot).await.is_empty());
+}
+
 /// The phone replaces `uid` of Drafts by `bytes`: on Gmail, its web
 /// page's way; on a plain server, another client's (a new `\Draft`, the
 /// old one expunged on its own server).

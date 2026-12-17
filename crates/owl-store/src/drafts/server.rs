@@ -356,6 +356,7 @@ impl Store {
             .map_err(err("starting a draft's upload"))?;
         live(&tx, draft)?;
         supersede(&tx, draft)?;
+        super::touched(&tx, draft)?;
         let record =
             insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;
         tx.execute(
@@ -884,8 +885,9 @@ impl Store {
     }
 
     /// The drafts whose upload is due at `at` (seconds, UTC), by section
-    /// 4's rule: changed since their base, nothing of theirs waiting to
-    /// go, and closed, or open and still for [`IDLE`] seconds (a big one,
+    /// 4's rule: changed since their base, and since their opening (an
+    /// untouched one is never uploaded), nothing of theirs waiting to go,
+    /// and closed, or open and still for [`IDLE`] seconds (a big one,
     /// [`BIG_EVERY`] since its last upload). Empty where drafts stay here.
     pub fn drafts_due(&self, at: i64) -> Result<Vec<DraftId>, StoreError> {
         if self.server_drafts()? != Some(true) {
@@ -895,7 +897,8 @@ impl Store {
             .db
             .prepare(
                 "SELECT d.id FROM drafts d
-                 WHERE d.changed_since_base = 1 AND d.state IN ('open', 'closed')
+                 WHERE d.changed_since_base = 1 AND d.untouched = 0
+                   AND d.state IN ('open', 'closed')
                    AND NOT EXISTS (
                        SELECT 1 FROM journal j
                        WHERE j.kind IN ('save_draft', 'create_draft', 'update_draft',

@@ -1002,7 +1002,8 @@ impl Composing {
     }
 
     /// The composer closed, its draft kept: saved now if it changed, then
-    /// closed at the background process.
+    /// closed at the background process, which keeps none the user never
+    /// changed (writing.md section 4).
     fn close(&mut self, cx: &Ctx<'_>) -> Task<Msg> {
         let Some(closing) = self.closing(cx) else {
             return Task::none();
