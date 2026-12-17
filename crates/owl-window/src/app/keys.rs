@@ -190,18 +190,45 @@ pub(super) fn slash_key(event: iced::keyboard::Event) -> Option<Message> {
 }
 
 /// Alt+1…9: the accounts, in the sidebar's order (section 12).
+///
+/// The top row's keys go by their place: a French keyboard types & é "
+/// there without Shift, and the key iced gives is the one typed without
+/// the modifiers. Any other key (the numeric keypad's) goes by the digit
+/// it types.
 pub(super) fn account_key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key};
-    let Event::KeyPressed { key, modifiers, .. } = event else {
+    use iced::keyboard::{
+        Event, Key,
+        key::{Code, Physical},
+    };
+    let Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        ..
+    } = event
+    else {
         return None;
     };
     if !modifiers.alt() || modifiers.control() || modifiers.logo() {
         return None;
     }
-    let Key::Character(c) = key.as_ref() else {
-        return None;
+    let n = match physical_key {
+        Physical::Code(Code::Digit1) => 1,
+        Physical::Code(Code::Digit2) => 2,
+        Physical::Code(Code::Digit3) => 3,
+        Physical::Code(Code::Digit4) => 4,
+        Physical::Code(Code::Digit5) => 5,
+        Physical::Code(Code::Digit6) => 6,
+        Physical::Code(Code::Digit7) => 7,
+        Physical::Code(Code::Digit8) => 8,
+        Physical::Code(Code::Digit9) => 9,
+        // The top row's tenth key is no account, whatever it types.
+        Physical::Code(Code::Digit0) => return None,
+        _ => match key.as_ref() {
+            Key::Character(c) => c.parse::<usize>().ok().filter(|n| (1..=9).contains(n))?,
+            _ => return None,
+        },
     };
-    let n = c.parse::<usize>().ok().filter(|n| (1..=9).contains(n))?;
     Some(Message::Nth(n - 1))
 }
 
@@ -212,10 +239,16 @@ mod tests {
     use super::*;
 
     fn pressed(c: &str, modifiers: Modifiers) -> Event {
+        let nowhere = key::Physical::Unidentified(key::NativeCode::Unidentified);
+        pressed_at(c, nowhere, modifiers)
+    }
+
+    /// The key at `place` pressed, which types `c` on the layout in use.
+    fn pressed_at(c: &str, place: key::Physical, modifiers: Modifiers) -> Event {
         Event::KeyPressed {
             key: Key::Character(c.into()),
             modified_key: Key::Character(c.into()),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            physical_key: place,
             location: Location::Standard,
             modifiers,
             text: None,
@@ -374,5 +407,49 @@ mod tests {
         assert!(account_key(pressed("0", Modifiers::ALT)).is_none());
         assert!(account_key(pressed("3", Modifiers::empty())).is_none());
         assert!(account_key(pressed("3", Modifiers::ALT | Modifiers::CTRL)).is_none());
+    }
+
+    #[test]
+    fn alt_and_the_top_row_choose_an_account_on_any_layout() {
+        use key::{Code, Physical};
+        let top = |c, code, modifiers| account_key(pressed_at(c, Physical::Code(code), modifiers));
+        // A French keyboard: the top row types & é " without Shift, and
+        // iced gives the key as typed without the modifiers.
+        assert!(matches!(
+            top("&", Code::Digit1, Modifiers::ALT),
+            Some(Message::Nth(0))
+        ));
+        assert!(matches!(
+            top("\"", Code::Digit3, Modifiers::ALT),
+            Some(Message::Nth(2))
+        ));
+        assert!(matches!(
+            top("ç", Code::Digit9, Modifiers::ALT),
+            Some(Message::Nth(8))
+        ));
+        assert!(top("à", Code::Digit0, Modifiers::ALT).is_none());
+        assert!(top("&", Code::Digit1, Modifiers::empty()).is_none());
+        assert!(top("&", Code::Digit1, Modifiers::ALT | Modifiers::CTRL).is_none());
+        // A QWERTY one: the same keys, by their place.
+        assert!(matches!(
+            top("1", Code::Digit1, Modifiers::ALT),
+            Some(Message::Nth(0))
+        ));
+        assert!(matches!(
+            top("9", Code::Digit9, Modifiers::ALT),
+            Some(Message::Nth(8))
+        ));
+        assert!(top("0", Code::Digit0, Modifiers::ALT).is_none());
+        // The place wins over the character: a layout whose top row
+        // types its digits in another order.
+        assert!(matches!(
+            top("7", Code::Digit1, Modifiers::ALT),
+            Some(Message::Nth(0))
+        ));
+        // The numeric keypad's digits, as typed.
+        assert!(matches!(
+            top("3", Code::Numpad3, Modifiers::ALT),
+            Some(Message::Nth(2))
+        ));
     }
 }
