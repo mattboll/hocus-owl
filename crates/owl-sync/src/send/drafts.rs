@@ -9,6 +9,10 @@
 //! a successor (a `\Draft` of the same conversation, not one of ours), the
 //! successor becomes the draft, or, changed here too, the conflict is
 //! raised; gone without one, the draft is "supprimé ou envoyé ailleurs".
+//! The base there, or none yet, beside a `\Draft` of the same conversation
+//! written elsewhere (#235): ours with nothing written in it yields (its
+//! versions to `\Trash`, the other the draft, never touched); written, the
+//! conflict is raised.
 //! Once the new version is confirmed, the ones it replaced are moved to
 //! `\Trash` (SYNC-04: never the source before the destination). A discard,
 //! and a send's end, move every version still there to `\Trash`.
@@ -36,6 +40,9 @@ use crate::storage::Storage;
 struct Entry {
     uid: u32,
     draft: bool,
+    /// A version of a draft of ours, this one's or another's
+    /// ([`mark_ours`]): not written elsewhere.
+    ours: bool,
     gm_msgid: Option<u64>,
     gm_thrid: Option<u64>,
     message_id: Option<String>,
@@ -64,12 +71,23 @@ struct Folder<'a> {
     read: &'a Read,
 }
 
+/// Where a draft written elsewhere was found: in the place of ours, gone,
+/// or beside it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Met {
+    InItsPlace,
+    Beside,
+}
+
 /// What the base's reading decided (section 4's table).
 enum Decision {
     /// The base is there, or there is none yet: the version goes.
     Upload,
     /// Gone, and this `\Draft` of the same conversation took its place.
     Successor(u32),
+    /// There, or none yet, and this `\Draft` written elsewhere is in its
+    /// conversation too.
+    Beside(u32),
     /// Gone, and nothing took its place.
     Gone,
 }
@@ -136,10 +154,9 @@ impl<S: Storage> Sender<'_, S> {
             .uid_fetch("1:*", &items, None)
             .await
             .map_err(|e| self.stop(failure(e, None), false))?;
-        Ok(Read {
-            entries: fetched.iter().map(entry).collect(),
-            validity,
-        })
+        let mut entries: Vec<Entry> = fetched.iter().map(entry).collect();
+        mark_ours(self.storage, &mut entries).await?;
+        Ok(Read { entries, validity })
     }
 
     async fn upload(
@@ -186,7 +203,7 @@ impl<S: Storage> Sender<'_, S> {
             self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
                 .await?;
         } else {
-            match decide(&lineage_of(&up), entries, server.gmail) {
+            match decide(&up.lineage, entries, server.gmail) {
                 Decision::Upload => {}
                 Decision::Gone => {
                     self.store_draft(move |s| s.draft_gone(draft, Some(id)))
@@ -195,7 +212,14 @@ impl<S: Storage> Sender<'_, S> {
                     return Ok(());
                 }
                 Decision::Successor(uid) => {
-                    return self.successor(session, folder, &up, record, uid).await;
+                    return self
+                        .elsewhere(session, folder, &up, record, uid, Met::InItsPlace)
+                        .await;
+                }
+                Decision::Beside(uid) => {
+                    return self
+                        .elsewhere(session, folder, &up, record, uid, Met::Beside)
+                        .await;
                 }
             }
             let size = up.bytes.len() as u64;
@@ -332,14 +356,19 @@ impl<S: Storage> Sender<'_, S> {
         Ok((Base::Gmail(GmMsgId(msgid)), thrid))
     }
 
-    /// The successor read whole: taken, or, changed here too, the conflict.
-    async fn successor(
+    /// The draft written elsewhere read whole, and what it does to ours.
+    /// In the place of ours gone, it is taken, or, ours changed here too,
+    /// the conflict is raised. Beside ours, the one with something written
+    /// asks too; with nothing, ours yields: its versions go to the Trash,
+    /// the other becomes the draft, and is not touched.
+    async fn elsewhere(
         &self,
         session: &mut GestureSession,
         folder: Folder<'_>,
         up: &Upload,
         record: &Record,
         uid: u32,
+        met: Met,
     ) -> Result<(), Stop> {
         let id = record.id;
         let draft = up.draft;
@@ -365,7 +394,25 @@ impl<S: Storage> Sender<'_, S> {
             .find(|e| e.uid == uid)
             .and_then(|e| e.message_id.clone())
             .unwrap_or_default();
-        let changed = up.changed_since_base;
+        // Whether the conflict sheet asks, or the other is taken.
+        let asks = match met {
+            Met::InItsPlace => up.lineage.changed_since_base,
+            Met::Beside => !up.lineage.empty,
+        };
+        if met == Met::Beside && !asks {
+            // Before the store takes the other: a record cut here and sent
+            // again finds ours gone and the other in its place, never ours
+            // to append over it.
+            let versions = self.store(move |s| s.server_versions(draft)).await?;
+            let moving: Vec<(Option<u32>, u32)> = versions
+                .iter()
+                .filter_map(|v| {
+                    find(&folder.read.entries, &v.server).map(|uid| (Some(v.number), uid))
+                })
+                .collect();
+            self.to_trash(session, folder.server, draft, &moving)
+                .await?;
+        }
         self.store_draft(move |s| {
             let version = Elsewhere {
                 message_id: &message_id,
@@ -374,7 +421,7 @@ impl<S: Storage> Sender<'_, S> {
                 thread: at.1,
                 fields: &fields,
             };
-            match changed {
+            match asks {
                 false => s.take_successor(draft, Some(id), &version),
                 true => s.draft_conflict(draft, Some(id), &version),
             }
@@ -384,7 +431,8 @@ impl<S: Storage> Sender<'_, S> {
         tracing::info!(
             record = id.0,
             draft = draft.0,
-            changed,
+            asks,
+            beside = met == Met::Beside,
             "a draft changed elsewhere"
         );
         Ok(())
@@ -507,30 +555,23 @@ impl<S: Storage> Sender<'_, S> {
     }
 }
 
-/// What the base's reading needs of an upload.
-fn lineage_of(up: &Upload) -> Lineage {
-    Lineage {
-        base: up.base.clone(),
-        thread: up.thread,
-        changed_since_base: up.changed_since_base,
-        in_reply_to: up.in_reply_to.clone(),
-        known: up.known.clone(),
+/// Marks the messages read of Drafts that are versions of a draft of
+/// ours: the store knows each by its Message-ID.
+async fn mark_ours<S: Storage>(storage: &S, entries: &mut [Entry]) -> Result<(), CopyError> {
+    let ids: Vec<String> = entries
+        .iter()
+        .filter_map(|e| e.message_id.clone())
+        .collect();
+    let ours = storage.run(move |s| s.versions_among(&ids)).await??;
+    for e in entries {
+        e.ours = e.message_id.as_ref().is_some_and(|id| ours.contains(id));
     }
+    Ok(())
 }
 
-/// Section 4's table: the base there (or none yet), a successor, or gone.
+/// Section 4's table: the base there (or none yet), alone or beside a
+/// draft written elsewhere; or gone, with a successor or without.
 fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
-    let Some(base) = &up.base else {
-        return Decision::Upload;
-    };
-    if find(entries, base).is_some() {
-        return Decision::Upload;
-    }
-    let ours = |e: &Entry| {
-        e.message_id
-            .as_ref()
-            .is_some_and(|id| up.known.iter().any(|k| k == id))
-    };
     let same_conversation = |e: &Entry| {
         if gmail {
             return up.thread.is_some() && e.gm_thrid == up.thread;
@@ -545,12 +586,21 @@ fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
             }
         }
     };
-    entries
+    let there = up
+        .base
+        .as_ref()
+        .is_none_or(|base| find(entries, base).is_some());
+    let other = entries
         .iter()
-        .filter(|e| e.draft && !ours(e) && same_conversation(e))
+        .filter(|e| e.draft && !e.ours && same_conversation(e))
         .map(|e| e.uid)
-        .max()
-        .map_or(Decision::Gone, Decision::Successor)
+        .max();
+    match (there, other) {
+        (true, None) => Decision::Upload,
+        (true, Some(uid)) => Decision::Beside(uid),
+        (false, Some(uid)) => Decision::Successor(uid),
+        (false, None) => Decision::Gone,
+    }
 }
 
 /// The UID in Drafts of a version, by Gmail's id or its place.
@@ -578,6 +628,7 @@ fn entry(f: &Fetched) -> Entry {
     Entry {
         uid: f.uid,
         draft: flag("\\Draft"),
+        ours: false,
         flagged: flag("\\Flagged"),
         labels: f
             .gm_labels
@@ -738,9 +789,13 @@ pub async fn check_draft_base<S: Storage>(
             .iter()
             .map(entry)
             .collect();
+        mark_ours(storage, &mut entries).await?;
     }
     let decision = decide(&lineage, &entries, gmail);
-    if matches!(decision, Decision::Upload) {
+    // A draft written elsewhere beside the base is the upload record's to
+    // read (the store makes one due, `drafts_due`): ours yielding moves
+    // its versions, which this session, read-only, never does.
+    if matches!(decision, Decision::Upload | Decision::Beside(_)) {
         return Ok(Watched::There);
     }
     if sending {
@@ -830,5 +885,61 @@ mod tests {
         );
         assert_eq!(msg_ids(&field(header, "In-Reply-To")), ["v1@example.com"]);
         assert!(msg_ids(&field(header, "Subject")).is_empty());
+    }
+
+    fn draft(uid: u32, msgid: u64, thrid: u64, message_id: &str) -> Entry {
+        Entry {
+            uid,
+            draft: true,
+            ours: message_id.starts_with('v'),
+            gm_msgid: Some(msgid),
+            gm_thrid: Some(thrid),
+            message_id: Some(message_id.to_owned()),
+            ..Entry::default()
+        }
+    }
+
+    /// Section 4's table, on Gmail: a draft written elsewhere in the
+    /// conversation is the successor when the base is gone, and beside it
+    /// when the base is there or there is none yet (#235); another
+    /// conversation's, and a version of ours, this draft's or another's,
+    /// are neither.
+    #[test]
+    fn a_draft_written_elsewhere_is_a_successor_or_beside() {
+        let ours = draft(1, 11, 7, "v1@example.com");
+        let another_of_ours = draft(4, 14, 7, "v1.another@example.com");
+        let phone = draft(2, 12, 7, "phone@example.com");
+        let other = draft(3, 13, 8, "other@example.com");
+        let lineage = |base: Option<u64>| Lineage {
+            base: base.map(|b| Base::Gmail(GmMsgId(b))),
+            thread: Some(7),
+            changed_since_base: false,
+            in_reply_to: None,
+            known: vec!["v1@example.com".to_owned()],
+            empty: false,
+        };
+        let decided = |base: Option<u64>, entries: &[Entry]| decide(&lineage(base), entries, true);
+        let all = [ours.clone(), phone.clone(), other.clone()];
+        assert!(matches!(decided(Some(11), &all), Decision::Beside(2)));
+        assert!(matches!(decided(None, &all), Decision::Beside(2)));
+        assert!(matches!(
+            decided(
+                Some(11),
+                &[ours.clone(), other.clone(), another_of_ours.clone()]
+            ),
+            Decision::Upload
+        ));
+        assert!(matches!(
+            decided(None, std::slice::from_ref(&other)),
+            Decision::Upload
+        ));
+        assert!(matches!(
+            decided(Some(10), &[phone, other.clone()]),
+            Decision::Successor(2)
+        ));
+        assert!(matches!(
+            decided(Some(10), &[ours, other, another_of_ours]),
+            Decision::Gone
+        ));
     }
 }
