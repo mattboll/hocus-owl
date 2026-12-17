@@ -73,12 +73,21 @@ pub struct Lineage {
     pub empty: bool,
 }
 
-/// A version the server holds, or held: where it is, to move it.
+/// A version of a draft, as the sender looks for it in Drafts: where the
+/// store knows it there, and what proves a message a copy of it where the
+/// store does not (an `APPEND` whose answer was lost, #236).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerVersion {
     pub number: u32,
     pub message_id: String,
-    pub server: Base,
+    /// Its bytes' count: with its Message-ID, what the copy links a version
+    /// by (section 4, "Drafts and the copy").
+    pub size: u64,
+    /// Built here: its Message-ID is ours alone. One taken from elsewhere
+    /// is known by its place only.
+    pub here: bool,
+    /// Where the server holds it, once it said.
+    pub server: Option<Base>,
     pub state: VersionState,
 }
 
@@ -184,6 +193,30 @@ fn server_of(
         mailbox: mailbox?,
         validity: UidValidity(validity),
         uid,
+    }))
+}
+
+/// A [`ServerVersion`]'s columns, as [`server_version`] reads them.
+const VERSION: &str =
+    "number, message_id, size, written, gm_msgid, mailbox, uidvalidity, uid, state";
+/// How many they are: the index of what a query selects after them.
+const VERSION_COLUMNS: usize = 9;
+
+/// A row of [`VERSION`]; `None` when its state is not one we know.
+fn server_version(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<ServerVersion>> {
+    let size: i64 = r.get(2)?;
+    let written: String = r.get(3)?;
+    let state: String = r.get(8)?;
+    let Some(state) = VersionState::parse(&state) else {
+        return Ok(None);
+    };
+    Ok(Some(ServerVersion {
+        number: r.get(0)?,
+        message_id: r.get(1)?,
+        size: u64::try_from(size).unwrap_or_default(),
+        here: written == "here",
+        server: server_of(r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?),
+        state,
     }))
 }
 
@@ -504,44 +537,53 @@ impl Store {
         }))
     }
 
-    /// The draft's versions with a server identity not yet in the Trash:
-    /// the base, the ones replaced, the ones taken from elsewhere.
+    /// The draft's versions the sender looks for in Drafts: the ones the
+    /// server holds (the base, the ones replaced, the ones taken from
+    /// elsewhere), and every one built here, whatever became of it: a copy
+    /// of it may be there unknown to the store, its `APPEND`'s answer lost.
     pub fn server_versions(&self, draft: DraftId) -> Result<Vec<ServerVersion>, StoreError> {
         let mut statement = self
             .db
-            .prepare(
-                "SELECT number, message_id, gm_msgid, mailbox, uidvalidity, uid, state
-                 FROM draft_versions
-                 WHERE draft = ?1 AND state IN ('on_server', 'replaced')
-                 ORDER BY number",
-            )
+            .prepare(&format!(
+                "SELECT {VERSION} FROM draft_versions
+                 WHERE draft = ?1 AND (state IN ('on_server', 'replaced') OR written = 'here')
+                 ORDER BY number"
+            ))
             .map_err(StoreError::sqlite(
                 "reading a draft's versions on the server",
             ))?;
         let rows = statement
-            .query_map(params![draft.0], |r| {
-                Ok((
-                    r.get::<_, u32>(0)?,
-                    r.get::<_, String>(1)?,
-                    server_of(r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?),
-                    r.get::<_, String>(6)?,
-                ))
-            })
+            .query_map(params![draft.0], server_version)
             .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
             .map_err(StoreError::sqlite(
                 "reading a draft's versions on the server",
             ))?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(number, message_id, server, state)| {
-                Some(ServerVersion {
-                    number,
-                    message_id,
-                    server: server?,
-                    state: VersionState::parse(&state)?,
-                })
-            })
-            .collect())
+        Ok(rows.into_iter().flatten().collect())
+    }
+
+    /// The version of an upload "to verify" whose draft ended meanwhile
+    /// (sent, discarded), and its draft: the record still looks for its
+    /// copy, which nothing else knows of (#236). `None` for any other
+    /// record: a live draft's goes as any upload, and one waiting for an
+    /// answer (a conflict, gone elsewhere) moves nothing.
+    pub fn ended_upload(
+        &self,
+        record: RecordId,
+    ) -> Result<Option<(DraftId, ServerVersion)>, StoreError> {
+        let found = self
+            .db
+            .query_row(
+                &format!(
+                    "SELECT {VERSION}, draft FROM draft_versions
+                     WHERE record = ?1 AND written = 'here' AND state = 'local'
+                       AND draft IN (SELECT id FROM drafts WHERE state IN ('sent', 'discarded'))"
+                ),
+                params![record.0],
+                |r| Ok((r.get(VERSION_COLUMNS).map(DraftId)?, server_version(r)?)),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading an ended draft's upload"))?;
+        Ok(found.and_then(|(draft, version)| Some((draft, version?))))
     }
 
     /// Those of `ids` (Message-IDs, without angle brackets) that are a
@@ -990,7 +1032,8 @@ impl Store {
 
 /// A send's end (section 4, "Drafts and the copy"; SYNC-12): the draft's
 /// versions on the server go to the Trash, a `discard_draft` of origin
-/// `send`, not undoable, waiting at once. `None` when none is there.
+/// `send`, not undoable, waiting at once. `None` when none is there, known
+/// or not (`copy_unknown`, #236).
 pub(super) fn end_of_send(
     tx: &Transaction<'_>,
     draft: DraftId,
@@ -1004,7 +1047,7 @@ pub(super) fn end_of_send(
             |r| r.get(0),
         )
         .map_err(StoreError::sqlite("reading a draft's versions"))?;
-    if !there {
+    if !there && !super::copy_unknown(tx, draft)? {
         return Ok(None);
     }
     supersede(tx, draft)?;

@@ -1293,8 +1293,9 @@ fn discard(
     // A draft never on the server has nothing to move to its Trash: its
     // record is done at once, so it never waits, nor holds back the records
     // after it (#112). Annuler still brings the draft back. An upload on
-    // its way may still land there: the record then waits behind it.
-    let local = !on_server(tx, draft)? && !upload_out(tx, draft)?;
+    // its way may still land there, and one that went unanswered may have
+    // left its copy (#236): the record then waits, for the sender to look.
+    let local = !on_server(tx, draft)? && !upload_out(tx, draft)? && !copy_unknown(tx, draft)?;
     if local {
         set_state(tx, record, RecordState::Done)?;
         add_draft_change(tx, ChangeKind::Draft, draft, Some(record))?;
@@ -1313,6 +1314,21 @@ fn upload_out(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
         |r| r.get(0),
     )
     .map_err(StoreError::sqlite("reading a draft's uploads"))
+}
+
+/// Whether a copy of the draft may be in Drafts unknown to the store: a
+/// version built here that the server never confirmed, though its upload
+/// went (an `APPEND` whose answer was lost, its record ended since; #236).
+/// One whose upload was cancelled before it went left nothing there.
+fn copy_unknown(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM draft_versions v JOIN journal j ON j.id = v.record
+                        WHERE v.draft = ?1 AND v.written = 'here' AND v.state = 'local'
+                          AND j.state IN ('sending', 'checking', 'done', 'refused'))",
+        params![draft.0],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading a draft's unconfirmed uploads"))
 }
 
 /// The draft ends here: discarded, its uploads still waiting cancelled.

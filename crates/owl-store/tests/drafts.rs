@@ -1194,6 +1194,56 @@ fn a_draft_s_upload_is_due_when_still_or_closed() {
     assert_eq!(store.drafts_due(saved).unwrap(), [draft]);
 }
 
+/// #236: a copy of a draft may be on the server unknown to the store: a
+/// version built here, never confirmed, whose upload went. A send's end
+/// and Supprimer then leave a record for the sender to look, and the
+/// upload's own record, its draft ended, is told what to look for. An
+/// upload cancelled before it went left nothing there: nothing waits.
+#[test]
+fn an_unconfirmed_upload_makes_the_draft_s_end_look_on_the_server() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let user = Who::user();
+    let tidy = rights(AgentsDo::Tidy);
+    let bytes = b"Subject: x\r\n\r\nx\r\n";
+    let state_of = |store: &Store, record| store.record_of(record).unwrap().unwrap().state;
+
+    let never_sent = new_message(&mut store);
+    store
+        .record_version(&user, never_sent, "<w1@example.org>", bytes, 1)
+        .unwrap();
+    assert_eq!(store.record_sent_draft(never_sent).unwrap(), None);
+    let discarded = store.discard_draft(&user, never_sent, &tidy).unwrap();
+    assert_eq!(state_of(&store, discarded.record), RecordState::Done);
+    assert!(store.waiting().unwrap().is_empty());
+
+    // The APPEND sent, its answer lost.
+    let draft = new_message(&mut store);
+    let (upload, number) = store
+        .record_version(&user, draft, "<v1@example.org>", bytes, 1)
+        .unwrap();
+    store.begin(upload.record).unwrap().unwrap();
+    assert_eq!(store.sending_cut().unwrap(), 1);
+    assert_eq!(state_of(&store, upload.record), RecordState::Checking);
+    assert_eq!(store.ended_upload(upload.record).unwrap(), None, "live");
+    // Its record ended without finding where it is.
+    mark_done(&bench, upload.record);
+    let discarded = store.discard_draft(&user, draft, &tidy).unwrap();
+    assert_ne!(state_of(&store, discarded.record), RecordState::Done);
+    let (of, version) = store.ended_upload(upload.record).unwrap().unwrap();
+    assert_eq!(of, draft);
+    assert_eq!(
+        (version.number, version.message_id.as_str(), version.size),
+        (number, "v1@example.org", bytes.len() as u64)
+    );
+    assert!(version.here && version.server.is_none());
+    assert_eq!(store.server_versions(draft).unwrap(), [version]);
+    // Its copy found and moved: nothing more to look for.
+    store.version_trashed(draft, number).unwrap();
+    assert_eq!(store.ended_upload(upload.record).unwrap(), None);
+    assert_eq!(store.record_sent_draft(draft).unwrap(), None);
+}
+
 /// The user's draft as the composer opens it, with what the opening puts
 /// there and nothing of his.
 fn opened(store: &mut Store, draft: &NewDraft) -> DraftId {

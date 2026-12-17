@@ -418,7 +418,25 @@ SYNC-14) leaves the record `checking`: at the next connection, `UID
 SEARCH X-GM-RAW "rfc822msgid:<marker>"` (Gmail; elsewhere `UID SEARCH
 HEADER Message-ID <marker>` in Drafts) finds it once (done), never (sent
 again: one attempt more), or twice (the extra one moved to `\Trash`).
-Never a second APPEND while the first may be in flight.
+Never a second APPEND while the first may be in flight. A record left
+`checking` whose draft ended meanwhile (sent, discarded) still looks for
+its copy, which goes to `\Trash` (#236; before, it ended without
+looking, and the copy stayed in Drafts, unseen here).
+
+**No stray copy of ours** (#236): at each upload, at Supprimer and at a
+send's end, every message of Drafts that is a version of the draft, but
+the one kept, is moved to `\Trash`. A version is found where the store
+knows it on the server, and, built here, wherever a message of Drafts
+carries its Message-ID and has its size (what the copy links a version
+by, below): a copy the store never knew, its APPEND's answer lost and its
+record ended since, leaves too. A message under one of our Message-IDs
+with another size is not provably ours, and a version taken from
+elsewhere is known by its place only: neither is touched on that account.
+A send's end and Supprimer leave their record, for the sender to look,
+whenever a version built here went and was never confirmed. A record
+`checking` whose draft is being sent, or waits for an answer (a conflict,
+gone elsewhere), moves nothing: the send's end, Supprimer or the next
+upload finds its copy.
 
 **On a plain server** the same, with its `\Drafts` and `\Trash`
 mailboxes (special-use flags only; SYNC-80, CONT-46). A server without
