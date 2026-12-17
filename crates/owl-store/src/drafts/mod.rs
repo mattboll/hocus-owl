@@ -546,13 +546,16 @@ impl Store {
 
     /// The user's `draft_save`: the whole draft, committed before the
     /// answer. Nothing changed, nothing is written; a change makes an
-    /// agent's draft the user's.
+    /// agent's draft the user's. A draft that ended when its composer
+    /// closed on it untouched is open again first: a composer still on it
+    /// (the closing was not its own) loses nothing typed since.
     pub fn save_draft(&mut self, draft: DraftId, fields: &DraftFields) -> Result<i64, DraftError> {
         check_text(fields)?;
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's save"))?;
+        revive(&tx, draft)?;
         live(&tx, draft)?;
         if write_fields(&tx, draft, fields, true)? {
             add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
@@ -705,7 +708,8 @@ impl Store {
 
     /// The composer opened or closed on the draft: `open` and `closed`
     /// only; a draft in another state keeps it. Closed untouched, the
-    /// draft ends here instead (section 4): nothing of it is anywhere else.
+    /// draft ends here instead (section 4): nothing of it is anywhere
+    /// else, and opened again it is as it was, open and untouched.
     pub fn set_draft_open(&mut self, draft: DraftId, open: bool) -> Result<i64, DraftError> {
         let tx = self
             .db
@@ -1353,6 +1357,26 @@ fn set_open(tx: &Transaction<'_>, draft: DraftId, open: bool) -> Result<(), Draf
         )
         .map_err(StoreError::sqlite("opening a draft"))?;
     if moved > 0 {
+        add_draft_change(tx, ChangeKind::Draft, draft, None)?;
+    }
+    if open {
+        revive(tx, draft)?;
+    }
+    Ok(())
+}
+
+/// A draft that ended because its composer closed on it untouched, open
+/// again as it was. Only such a one is `discarded` and untouched (Supprimer
+/// makes a draft the user's to keep), and nothing of it went anywhere.
+fn revive(tx: &Transaction<'_>, draft: DraftId) -> Result<(), StoreError> {
+    let back = tx
+        .execute(
+            "UPDATE drafts SET state = 'open'
+             WHERE id = ?1 AND state = 'discarded' AND untouched",
+            params![draft.0],
+        )
+        .map_err(StoreError::sqlite("opening an ended draft again"))?;
+    if back > 0 {
         add_draft_change(tx, ChangeKind::Draft, draft, None)?;
     }
     Ok(())

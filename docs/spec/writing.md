@@ -382,9 +382,25 @@ one never changed ends, the others are kept and go to the server as any
 closed draft. A draft another connection's composer is on stays open. A
 store that opens has no composer on any draft: the drafts a run before
 left open (the daemon killed with a composer open) are closed the same
-way as it opens, before any client is answered. A window that outlived
-the daemon is not asked [?]: its composer's draft, closed here, still
-takes its saves, but one never changed has ended and refuses them.
+way as it opens, before any client is answered.
+
+**Nothing typed is lost to that closing.** A window may outlive what
+closed its draft (its link cut and back, the daemon started again under
+it, not for an upgrade, which closes first): its composer is still on the
+draft. Two things hold it, either enough alone:
+
+- **The window takes its draft back when its link is back**: `draft_open`
+  with the draft named, before any other request of it, then a save of
+  what was typed meanwhile. The draft is open again and that connection's;
+  what the composer holds stays, the answer's fields are not read.
+- **A draft that ended untouched comes back for the composer still on
+  it**: opened again, it is open and untouched as it was; saved (a save
+  that came first), it is open with what the save holds, kept and due as
+  any draft the user changed. Only such a draft is `discarded` and
+  untouched (Supprimer makes a draft the user's to keep, above), nothing
+  of it went anywhere, and a draft the user discarded is never brought
+  back so. A connection that saves an open draft holds it as one that
+  opened it: it is closed with that connection too.
 
 **Attachments** go through the daemon too: the window passes the
 file's path (the portal's document path), the daemon copies its bytes

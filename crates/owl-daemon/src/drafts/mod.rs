@@ -459,8 +459,13 @@ fn user_rights(name: &str) -> Rights<'_> {
     }
 }
 
-/// A draft opened again in the composer: one the user may still change.
+/// A draft opened again in the composer: one the user may still change,
+/// or one that ended untouched under a composer still on it (the store
+/// has it open again; section 4).
 fn open_again(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftAnswer, Problem> {
+    store
+        .set_draft_open(draft, true)
+        .map_err(|e| problem(name, e))?;
     let found = kept(store, name, draft)?;
     if !found.state.live() {
         return Err(problem(
@@ -471,11 +476,8 @@ fn open_again(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftAnsw
             },
         ));
     }
-    store
-        .set_draft_open(draft, true)
-        .map_err(|e| problem(name, e))?;
     tracing::info!(draft = draft.0, "draft opened again");
-    Ok(draft_answer(kept(store, name, draft)?, false))
+    Ok(draft_answer(found, false))
 }
 
 /// The conversation's draft of ours the user may change, the newest.
@@ -658,11 +660,18 @@ pub(crate) async fn draft_save(
         signed: fields.signed,
         formats: fields.formats,
     };
+    let (held, by, of) = (Arc::clone(&daemon.held), peer.clone(), id.clone());
     let saved = on_store(&account, move |store| {
         store
             .save_draft(draft, &fields)
             .map_err(|e| problem(&name, e))?;
-        Ok(saved(&kept(store, &name, draft)?))
+        let now = saved(&kept(store, &name, draft)?);
+        // Who saves an open draft has its composer on it: a window whose
+        // link came back saves before it says so, or instead (held).
+        if now.state == DraftState::Open {
+            held.hold(&by, &of, draft);
+        }
+        Ok(now)
     })
     .await?;
     answer(saved)

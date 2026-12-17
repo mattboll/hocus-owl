@@ -4,7 +4,9 @@
 //! due for upload as any closed draft), the one he never changed ended; a
 //! connection that ends closes only what no other composer is on; and a
 //! background process started again closes the drafts the run before left
-//! open, when it was the one killed.
+//! open, when it was the one killed. A window that outlived it loses
+//! nothing typed since: its saves are taken, the draft that ended untouched
+//! back with their text, and its drafts opened again are its own again.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -201,5 +203,113 @@ async fn a_background_process_started_again_closes_the_drafts_left_open() {
     until(&bench, &daemon, kept, DraftState::Closed).await;
     until(&bench, &daemon, empty, DraftState::Discarded).await;
     assert_eq!(draft_state(&bench, closed), "closed");
+    daemon.stop().await;
+}
+
+/// A draft as the store keeps it: its state, whether the user never
+/// changed it, its text.
+fn kept_as(bench: &Bench, draft: DraftId) -> (String, bool, String) {
+    let db = rusqlite::Connection::open_with_flags(
+        bench.store_dir("travail").join(owl_store::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row(
+        "SELECT state, untouched, text FROM drafts WHERE id = ?1",
+        [draft.0],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .unwrap()
+}
+
+/// Two drafts open in a composer, one written ("À relire."), one never
+/// changed, when the background process is killed; and the one started
+/// again, which closed the first and ended the second.
+async fn started_again_under_a_composer(bench: &mut Bench) -> (Daemon, DraftId, DraftId) {
+    let mut daemon = travail(bench).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+    let written = written(&window, &account).await;
+    let empty = untouched(&window, &account).await;
+    daemon.signal(Signal::KILL);
+    daemon.ended().await;
+    drop(window);
+    let daemon = bench.start().await;
+    until(bench, &daemon, written, DraftState::Closed).await;
+    until(bench, &daemon, empty, DraftState::Discarded).await;
+    (daemon, written, empty)
+}
+
+/// The window outlived the background process and saves before it says
+/// anything else: nothing typed since is refused.
+#[tokio::test]
+async fn a_save_after_the_background_process_came_back_is_kept_and_due() {
+    let mut bench = Bench::new();
+    let (daemon, written, empty) = started_again_under_a_composer(&mut bench).await;
+    let account = id("travail");
+    // The window's link, back two seconds later.
+    let window = daemon.connect(Origin::Window, None).await;
+
+    // The draft that ended untouched exists again, with what was typed.
+    let saved = window
+        .draft_save(
+            account.clone(),
+            empty,
+            fields(BOB, "Le plan", "Tapé depuis."),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("refused: {e:?}\n{}", daemon.log()));
+    assert_eq!(saved.state, DraftState::Open);
+    assert_eq!(
+        kept_as(&bench, empty),
+        ("open".to_owned(), false, "Tapé depuis.".to_owned())
+    );
+    // The one already written goes on as before: closed here, its save
+    // taken.
+    let saved = window
+        .draft_save(account.clone(), written, fields(BOB, "Le plan", "Relu."))
+        .await
+        .unwrap();
+    assert_eq!(saved.state, DraftState::Closed);
+    assert_eq!(
+        kept_as(&bench, written),
+        ("closed".to_owned(), false, "Relu.".to_owned())
+    );
+
+    // The window dies in its turn: the draft it saved open is closed with
+    // its connection, so both are closed and changed, due as any.
+    drop(window);
+    until(&bench, &daemon, empty, DraftState::Closed).await;
+    assert_eq!(
+        kept_as(&bench, empty),
+        ("closed".to_owned(), false, "Tapé depuis.".to_owned())
+    );
+    daemon.stop().await;
+}
+
+/// What the window does when its link is back: its composer's draft
+/// opened again, named. Open and its own again, whether it was closed or
+/// had ended untouched.
+#[tokio::test]
+async fn a_draft_opened_again_after_the_background_process_came_back_is_the_window_s() {
+    let mut bench = Bench::new();
+    let (daemon, written, empty) = started_again_under_a_composer(&mut bench).await;
+    let account = id("travail");
+    let window = daemon.connect(Origin::Window, None).await;
+    assert_eq!(again(&window, &account, written).await, "À relire.");
+    assert_eq!(again(&window, &account, empty).await, "");
+    assert_eq!(
+        kept_as(&bench, written),
+        ("open".to_owned(), false, "À relire.".to_owned())
+    );
+    assert_eq!(
+        kept_as(&bench, empty),
+        ("open".to_owned(), true, String::new())
+    );
+
+    // Its composer closes, or it dies: as for any draft it opened.
+    drop(window);
+    until(&bench, &daemon, written, DraftState::Closed).await;
+    until(&bench, &daemon, empty, DraftState::Discarded).await;
     daemon.stop().await;
 }
