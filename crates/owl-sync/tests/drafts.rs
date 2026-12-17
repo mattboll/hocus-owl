@@ -3,7 +3,8 @@
 //! leaves one draft of ours in Drafts and the replaced ones in the Trash,
 //! with no `\Deleted`, `EXPUNGE` nor `CLOSE` anywhere (SYNC-12, CONT-37);
 //! an `APPEND` whose answer was lost is found by its marker, never sent
-//! twice (SYNC-14); the phone's version taken, or the conflict raised and
+//! twice (SYNC-14), and its copy leaves Drafts though its draft was sent or
+//! discarded meanwhile (#236); the phone's version taken, or the conflict raised and
 //! answered three ways (SYNC-13, S16); Supprimer and its undo; a server
 //! without MOVE keeps drafts here.
 
@@ -219,6 +220,224 @@ async fn sync_14_an_append_not_taken_goes_once_more() {
     assert_eq!(appends(&lot.commands_since(from)), 1);
     assert_eq!(lot.record_of(record).await.state, RecordState::Done);
     assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+}
+
+/// A draft's first upload left "to verify": the APPEND done, its answer
+/// lost. The store knows no version on the server; Drafts holds one.
+async fn left_to_verify(lot: &Lot<'_>, id: &str) -> (DraftId, RecordId) {
+    lot.copy().await;
+    let draft = new_draft(lot, "début").await;
+    let record = upload(lot, draft, id, None).await;
+    lot.bench.proxy.cut_after_answer("APPEND");
+    assert!(lot.send().await.is_err());
+    assert_eq!(lot.record_of(record).await.state, RecordState::Checking);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert!(state_of(lot, draft).await.base.is_none());
+    (draft, record)
+}
+
+/// Envoyer: the draft's entry queued, the draft `sending`.
+async fn queued(lot: &Lot<'_>, draft: DraftId, id: &'static str) -> owl_types::OutboxId {
+    let entry = lot
+        .storage
+        .run(move |s| {
+            let bytes = version(id, None, "début");
+            s.enqueue(
+                draft,
+                &owl_store::NewSend {
+                    fields: &fields("début"),
+                    message_id: id,
+                    bytes: &bytes,
+                    with_bcc: None,
+                    from: ME,
+                    recipients: &["jean@example.com".to_owned()],
+                    sent_copy: owl_types::SentCopy::ServerSaves,
+                },
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .0;
+    outbox(lot, entry, &[owl_types::OutboxState::Queued]).await;
+    assert_eq!(state_of(lot, draft).await.state, DraftState::Sending);
+    entry
+}
+
+async fn outbox(lot: &Lot<'_>, entry: owl_types::OutboxId, through: &[owl_types::OutboxState]) {
+    for &to in through {
+        lot.storage
+            .run(move |s| s.outbox_move(entry, to, None))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+/// #236: an upload "to verify", then Envoyer. The record finds its draft
+/// sent and still looks for its copy, which goes to the Trash; or, looked
+/// at while the send could still be cancelled, it moves nothing, and the
+/// send's end finds the copy by its Message-ID. Nothing appended again,
+/// nothing left in Drafts.
+async fn verify_then_send(kind: Kind, looked_while_sending: bool) {
+    use owl_types::OutboxState::{Accepted, Sent, Submitting};
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let (draft, record) = left_to_verify(&lot, "v1.sent@example.com").await;
+    let from = lot.bench.proxy.commands().len();
+    let entry = queued(&lot, draft, "sent.sent@example.com").await;
+    if looked_while_sending {
+        lot.sent().await;
+        assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+        assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    }
+    outbox(&lot, entry, &[Submitting, Accepted, Sent]).await;
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Sent);
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+#[tokio::test]
+async fn an_upload_to_verify_then_a_send_leaves_no_copy_on_gmail() {
+    verify_then_send(Kind::Gmail, false).await;
+}
+
+#[tokio::test]
+async fn an_upload_to_verify_then_a_send_leaves_no_copy_on_a_plain_server() {
+    verify_then_send(Kind::Plain, false).await;
+}
+
+#[tokio::test]
+async fn an_upload_verified_while_its_draft_is_sent_leaves_no_copy() {
+    verify_then_send(Kind::Gmail, true).await;
+}
+
+/// #236: an upload "to verify", then Supprimer: the discard waits behind
+/// it; the record finds its draft discarded and still looks for its copy,
+/// which goes to the Trash.
+async fn verify_then_discard(kind: Kind) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let (draft, record) = left_to_verify(&lot, "v1.dropped@example.com").await;
+    let from = lot.bench.proxy.commands().len();
+    let discard = lot
+        .storage
+        .run(move |s| s.discard_draft(&Who::user(), draft, &user_rights()))
+        .await
+        .unwrap()
+        .unwrap()
+        .record;
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    assert_eq!(lot.record_of(discard).await.state, RecordState::Done);
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+#[tokio::test]
+async fn an_upload_to_verify_then_a_discard_leaves_no_copy_on_gmail() {
+    verify_then_discard(Kind::Gmail).await;
+}
+
+#[tokio::test]
+async fn an_upload_to_verify_then_a_discard_leaves_no_copy_on_a_plain_server() {
+    verify_then_discard(Kind::Plain).await;
+}
+
+/// #236: a draft ended with no record after it ("Le laisser", of a draft
+/// said gone elsewhere) while its upload was "to verify": the upload's own
+/// record still looks for its copy, and moves it.
+#[tokio::test]
+async fn an_upload_to_verify_of_a_draft_left_moves_its_own_copy() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    let (draft, record) = left_to_verify(&lot, "v1.left@example.com").await;
+    let from = lot.bench.proxy.commands().len();
+    lot.storage
+        .run(move |s| {
+            s.draft_gone(draft, None)?;
+            s.resolve_gone(draft, owl_store::Gone::Leave)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Discarded);
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    assert_eq!(appends(&lot.commands_since(from)), 0);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+/// A copy the store never knew on the server: its upload verified while
+/// its draft was being sent, the send cancelled since. The draft is live
+/// again, with nothing known there.
+async fn unknown_copy(lot: &Lot<'_>, id: &str) -> DraftId {
+    let (draft, record) = left_to_verify(lot, id).await;
+    let entry = queued(lot, draft, "sent.unknown@example.com").await;
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    outbox(lot, entry, &[owl_types::OutboxState::Cancelled]).await;
+    let back = state_of(lot, draft).await;
+    assert_eq!(back.state, DraftState::Closed);
+    assert!(back.base.is_none());
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    draft
+}
+
+/// #236: the next upload moves every other copy of the draft's versions
+/// to the Trash, the one the store never knew there too, by its
+/// Message-ID: one draft in Drafts.
+#[tokio::test]
+async fn an_upload_moves_a_copy_the_store_never_knew() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    let draft = unknown_copy(&lot, "v1.unknown@example.com").await;
+    let unknown = lot.bench.dovecot.uids("Drafts");
+    save(&lot, draft, "suite").await;
+    let record = upload(
+        &lot,
+        draft,
+        "v2.unknown@example.com",
+        Some("v1.unknown@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    let kept = lot.bench.dovecot.uids("Drafts");
+    assert_eq!(kept.len(), 1);
+    assert_ne!(kept, unknown);
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+/// #236: Supprimer on a draft whose only copy on the server the store
+/// never knew: its record is not done at once, and moves the copy.
+#[tokio::test]
+async fn a_discard_moves_a_copy_the_store_never_knew() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    let draft = unknown_copy(&lot, "v1.unseen@example.com").await;
+    let discard = lot
+        .storage
+        .run(move |s| s.discard_draft(&Who::user(), draft, &user_rights()))
+        .await
+        .unwrap()
+        .unwrap()
+        .record;
+    assert_ne!(lot.record_of(discard).await.state, RecordState::Done);
+    lot.sent().await;
+    assert_eq!(lot.record_of(discard).await.state, RecordState::Done);
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    nothing_deleted(&lot.bench.proxy.commands());
 }
 
 /// A draft uploaded once, then replaced by "the phone" (Gmail's web page's

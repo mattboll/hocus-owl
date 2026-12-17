@@ -16,6 +16,10 @@
 //! Once the new version is confirmed, the ones it replaced are moved to
 //! `\Trash` (SYNC-04: never the source before the destination). A discard,
 //! and a send's end, move every version still there to `\Trash`.
+//! A version is looked for where the store knows it, and, built here, by
+//! its Message-ID and size wherever the store does not ([`leaving`], #236):
+//! an `APPEND` whose answer was lost leaves no stray copy behind, and an
+//! upload "to verify" whose draft ended meanwhile still looks for its own.
 //!
 //! Nothing is ever expunged or flagged `\Deleted`: drafts go on the server
 //! only where it moves (MOVE), says where (UIDPLUS), and announces a
@@ -27,9 +31,9 @@ use std::num::NonZeroU32;
 use owl_imap::{Delta, Fetched, Flag, GestureSession, Item, Kind, Label, ReadSession};
 use owl_store::{
     Base, DraftError, DraftFields, Elsewhere, KeptHere, Lineage, Person, Record, RecordState,
-    Upload,
+    ServerVersion, Upload,
 };
-use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity};
+use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity, VersionState};
 
 use super::{Sender, Server, Stop, failure};
 use crate::copy::CopyError;
@@ -46,6 +50,8 @@ struct Entry {
     gm_msgid: Option<u64>,
     gm_thrid: Option<u64>,
     message_id: Option<String>,
+    /// `RFC822.SIZE`, where the reading asked for it.
+    size: Option<u64>,
     in_reply_to: Option<String>,
     references: Vec<String>,
     /// `\Flagged`: a star.
@@ -77,6 +83,15 @@ struct Folder<'a> {
 enum Met {
     InItsPlace,
     Beside,
+}
+
+/// Which of the versions the store knows on the server leave with a record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leave {
+    /// After an upload: the ones the new version replaced.
+    Replaced,
+    /// A discard, a send's end, ours yielding: every one.
+    All,
 }
 
 /// What the base's reading decided (section 4's table).
@@ -140,6 +155,8 @@ impl<S: Storage> Sender<'_, S> {
         }
         let mut items = vec![
             Item::Flags,
+            // With its Message-ID, what proves a message a version of ours.
+            Item::Size,
             Item::HeaderFields(vec![
                 "Message-ID".to_owned(),
                 "In-Reply-To".to_owned(),
@@ -168,6 +185,9 @@ impl<S: Storage> Sender<'_, S> {
     ) -> Result<(), Stop> {
         let id = record.id;
         let Some(up) = self.store_draft(move |s| s.draft_upload(id)).await? else {
+            if record.state == RecordState::Checking {
+                self.ended(session, server, record, drafts).await?;
+            }
             self.store(move |s| s.draft_record_done(id)).await?;
             return Ok(());
         };
@@ -279,14 +299,11 @@ impl<S: Storage> Sender<'_, S> {
                 .await?;
             self.step_done(id, &mut step, Vec::new()).await?;
         }
-        // The versions it replaced, then any second copy of it: to the
-        // Trash, once it is there.
+        // The versions it replaced, then any other copy of ours, of it or
+        // of an older one: to the Trash, once it is there.
         let versions = self.store(move |s| s.server_versions(draft)).await?;
-        let mut moving: Vec<(Option<u32>, u32)> = versions
-            .iter()
-            .filter(|v| v.state == owl_types::VersionState::Replaced)
-            .filter_map(|v| find(entries, &v.server).map(|uid| (Some(v.number), uid)))
-            .collect();
+        let mut moving = leaving(entries, &versions, Leave::Replaced, Some(kept));
+        extra.retain(|uid| moving.iter().all(|(_, m)| m != uid));
         moving.extend(extra.into_iter().map(|uid| (None, uid)));
         self.carry_marks(session, entries, kept, &moving).await?;
         self.to_trash(session, server, draft, &moving).await?;
@@ -404,12 +421,7 @@ impl<S: Storage> Sender<'_, S> {
             // again finds ours gone and the other in its place, never ours
             // to append over it.
             let versions = self.store(move |s| s.server_versions(draft)).await?;
-            let moving: Vec<(Option<u32>, u32)> = versions
-                .iter()
-                .filter_map(|v| {
-                    find(&folder.read.entries, &v.server).map(|uid| (Some(v.number), uid))
-                })
-                .collect();
+            let moving = leaving(&folder.read.entries, &versions, Leave::All, None);
             self.to_trash(session, folder.server, draft, &moving)
                 .await?;
         }
@@ -438,6 +450,34 @@ impl<S: Storage> Sender<'_, S> {
         Ok(())
     }
 
+    /// An upload "to verify" whose draft ended meanwhile (sent, discarded):
+    /// its `APPEND` may have landed, and the store knows no version there
+    /// to tell of it. Its copy, known as any version built here is
+    /// ([`leaving`]), goes to the Trash as the draft's other versions do
+    /// (#236).
+    async fn ended(
+        &self,
+        session: &mut GestureSession,
+        server: &Server,
+        record: &Record,
+        drafts: &str,
+    ) -> Result<(), Stop> {
+        let id = record.id;
+        let Some((draft, version)) = self.store(move |s| s.ended_upload(id)).await? else {
+            return Ok(());
+        };
+        let read = self.read_drafts(session, server, drafts).await?;
+        let moving = leaving(&read.entries, &[version], Leave::All, None);
+        self.to_trash(session, server, draft, &moving).await?;
+        tracing::info!(
+            record = id.0,
+            draft = draft.0,
+            copies = moving.len(),
+            "an ended draft's upload looked for"
+        );
+        Ok(())
+    }
+
     /// Supprimer, or a send's end: every version still in Drafts to the
     /// Trash.
     async fn discard(
@@ -455,10 +495,7 @@ impl<S: Storage> Sender<'_, S> {
         let versions = self.store(move |s| s.server_versions(draft)).await?;
         if !versions.is_empty() {
             let read = self.read_drafts(session, server, drafts).await?;
-            let moving: Vec<(Option<u32>, u32)> = versions
-                .iter()
-                .filter_map(|v| find(&read.entries, &v.server).map(|uid| (Some(v.number), uid)))
-                .collect();
+            let moving = leaving(&read.entries, &versions, Leave::All, None);
             self.to_trash(session, server, draft, &moving).await?;
         }
         self.store(move |s| s.draft_record_done(id)).await?;
@@ -603,6 +640,51 @@ fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
     }
 }
 
+/// The messages of Drafts that are versions of a draft (`versions`, the
+/// store's), to move to the Trash, each with the number of the version the
+/// store then keeps trashed. A version is found where the store knows it
+/// (`which` of these leave), and, built here, by its Message-ID and size,
+/// as the copy links it (section 4): wherever it is, the store told or not
+/// (#236). A message under one of our Message-IDs with another size is not
+/// provably ours, and one written elsewhere is known by its place only:
+/// neither is touched. `kept`, the version just confirmed, stays.
+fn leaving(
+    entries: &[Entry],
+    versions: &[ServerVersion],
+    which: Leave,
+    kept: Option<u32>,
+) -> Vec<(Option<u32>, u32)> {
+    let known = versions
+        .iter()
+        .filter(|v| match which {
+            Leave::Replaced => v.state == VersionState::Replaced,
+            Leave::All => matches!(v.state, VersionState::OnServer | VersionState::Replaced),
+        })
+        .filter_map(|v| Some((Some(v.number), find(entries, v.server.as_ref()?)?)));
+    let copy_of = |e: &Entry, v: &ServerVersion| {
+        v.here && e.message_id.as_deref() == Some(v.message_id.as_str()) && e.size == Some(v.size)
+    };
+    let copies = entries
+        .iter()
+        .filter(|e| versions.iter().any(|v| copy_of(e, v)))
+        .map(|e| {
+            // The version the server never confirmed is the one now
+            // trashed; a second copy of one the store follows changes
+            // nothing there.
+            let unconfirmed = versions
+                .iter()
+                .find(|v| copy_of(e, v) && v.state == VersionState::Local);
+            (unconfirmed.map(|v| v.number), e.uid)
+        });
+    let mut moving: Vec<(Option<u32>, u32)> = Vec::new();
+    for (number, uid) in known.chain(copies) {
+        if Some(uid) != kept && moving.iter().all(|(_, m)| *m != uid) {
+            moving.push((number, uid));
+        }
+    }
+    moving
+}
+
 /// The UID in Drafts of a version, by Gmail's id or its place.
 fn find(entries: &[Entry], server: &Base) -> Option<u32> {
     match server {
@@ -640,6 +722,7 @@ fn entry(f: &Fetched) -> Entry {
         gm_msgid: f.gm_msgid,
         gm_thrid: f.gm_thrid,
         message_id: ids("Message-ID").into_iter().next(),
+        size: f.size.map(u64::from),
         in_reply_to: ids("In-Reply-To").into_iter().next(),
         references: ids("References"),
     }
@@ -941,5 +1024,81 @@ mod tests {
             decided(Some(10), &[ours, other, another_of_ours]),
             Decision::Gone
         ));
+    }
+
+    fn built(number: u32, message_id: &str, state: VersionState, gm: Option<u64>) -> ServerVersion {
+        ServerVersion {
+            number,
+            message_id: message_id.to_owned(),
+            size: 100,
+            here: true,
+            server: gm.map(|gm| Base::Gmail(GmMsgId(gm))),
+            state,
+        }
+    }
+
+    fn sized(entry: Entry, size: u64) -> Entry {
+        Entry {
+            size: Some(size),
+            ..entry
+        }
+    }
+
+    /// #236: every copy of a version built here leaves, known to the store
+    /// or not, but the one kept; a message under one of our Message-IDs
+    /// with another size, a version of another draft and a draft written
+    /// elsewhere are never touched.
+    #[test]
+    fn every_copy_of_our_versions_leaves_but_the_one_kept() {
+        let versions = [
+            built(1, "v1@example.com", VersionState::Replaced, Some(11)),
+            // Its APPEND's answer lost, its record ended since.
+            built(2, "v2@example.com", VersionState::Local, None),
+            built(3, "v3@example.com", VersionState::OnServer, Some(13)),
+            // Taken from the phone, then replaced: known by its place only.
+            ServerVersion {
+                here: false,
+                ..built(4, "phone@example.com", VersionState::Replaced, Some(14))
+            },
+        ];
+        let entries = [
+            sized(draft(1, 11, 7, "v1@example.com"), 100),
+            sized(draft(2, 12, 7, "v2@example.com"), 100),
+            sized(draft(3, 13, 7, "v3@example.com"), 100),
+            sized(draft(4, 14, 7, "phone@example.com"), 100),
+            // A second copy of the version kept.
+            sized(draft(5, 15, 7, "v3@example.com"), 100),
+            // Rewritten elsewhere under our Message-ID: not provably ours.
+            sized(draft(6, 16, 7, "v2@example.com"), 140),
+            sized(draft(7, 17, 7, "v1.another@example.com"), 100),
+            // Written elsewhere, of the same Message-ID as the one taken.
+            sized(draft(8, 18, 7, "phone@example.com"), 100),
+        ];
+        assert_eq!(
+            leaving(&entries, &versions, Leave::Replaced, Some(3)),
+            [(Some(1), 1), (Some(4), 4), (Some(2), 2), (None, 5)]
+        );
+        assert_eq!(
+            leaving(&entries, &versions, Leave::All, None),
+            [
+                (Some(1), 1),
+                (Some(3), 3),
+                (Some(4), 4),
+                (Some(2), 2),
+                (None, 5)
+            ]
+        );
+        // What the store knows on the server alone, as before: no size read.
+        let unsized_: Vec<Entry> = entries
+            .iter()
+            .map(|e| Entry {
+                size: None,
+                ..e.clone()
+            })
+            .collect();
+        assert_eq!(
+            leaving(&unsized_, &versions, Leave::All, None),
+            [(Some(1), 1), (Some(3), 3), (Some(4), 4)]
+        );
     }
 }
