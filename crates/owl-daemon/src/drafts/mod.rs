@@ -460,7 +460,7 @@ fn user_rights(name: &str) -> Rights<'_> {
 }
 
 /// A draft opened again in the composer: one the user may still change,
-/// or one that ended untouched under a composer still on it (the store
+/// or one that ended empty under a composer still on it (the store
 /// has it open again; section 4).
 fn open_again(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftAnswer, Problem> {
     store
@@ -860,9 +860,9 @@ pub(crate) async fn draft_detach(
     answer(detached)
 }
 
-/// `draft_close`: the composer closed, the draft kept, or ended when the
-/// user changed nothing of it (writing.md section 4). Its upload is the
-/// uploads' pass's.
+/// `draft_close`: the composer closed, the draft kept, or ended when it
+/// is empty, a version of it on the server then going to the Trash
+/// (writing.md section 4). Its upload is the uploads' pass's.
 pub(crate) async fn draft_close(
     daemon: &Arc<Daemon>,
     peer: &Peer,
@@ -878,8 +878,8 @@ pub(crate) async fn draft_close(
 }
 
 /// The composer closed on the draft, by `draft_close` or with its
-/// connection ([`held`]): kept, or ended when the user changed nothing of
-/// it. The draft as it is then.
+/// connection ([`held`]): kept, or ended when it is empty. The draft as
+/// it is then.
 fn close(store: &mut Store, name: &str, draft: DraftId) -> Result<DraftSavedAnswer, Problem> {
     store
         .set_draft_open(draft, false)

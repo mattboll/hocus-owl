@@ -110,7 +110,7 @@ impl Store {
         write_fields(&tx, draft, send.fields, true)?;
         supersede(&tx, draft)?;
         // A send cancelled leaves a draft that stays.
-        super::touched(&tx, draft)?;
+        super::stays(&tx, draft)?;
         super::set_draft_state(&tx, draft, DraftState::Sending)?;
         tx.execute(
             "INSERT INTO outbox (draft, message_id, blob, blob_with_bcc, size, envelope_from,

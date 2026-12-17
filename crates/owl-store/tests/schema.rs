@@ -1301,16 +1301,18 @@ fn a_v13_store_migrates_to_v14_and_a_copy_may_be_appending() {
 
 /// Migration 0019 (#234) on a v18 store with drafts, one open and one
 /// closed: every row kept, and none of them untouched: a draft written
-/// before is kept and uploaded as it was.
+/// before, with something in it (0022), is kept and uploaded as it was.
 #[test]
 fn a_v18_store_migrates_to_v19_and_its_drafts_are_not_untouched() {
     let bench = Bench::new();
     let mut sql = v1_store(&bench);
     assert_eq!(migrate(&mut sql, &MIGRATIONS[..18]).unwrap(), 18);
     sql.execute_batch(
-        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state)
-             VALUES (4, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'open'),
-                    (5, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'closed');",
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state, text)
+             VALUES (4, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'open',
+                     'Bonjour'),
+                    (5, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'closed',
+                     '');",
     )
     .unwrap();
     let before = dump(&sql);
@@ -1422,6 +1424,112 @@ fn a_v20_store_migrates_to_v21_and_its_uploads_count_as_before() {
         .unwrap();
     assert_eq!(taken, 0);
     assert_eq!(store.uploaded_since(1_700_000_000).unwrap(), 300);
+}
+
+/// Migration 0022 (#274) on a v21 store with drafts: every row kept. One
+/// never changed (0019's `untouched`) is as its opening made it, its file
+/// the opening's, and ended, it comes back for its composer; one the user
+/// had changed follows the rule from now on, only a blank field of it
+/// empty; one he discarded, and an agent's, stay.
+#[test]
+fn a_v21_store_migrates_to_v22_and_its_drafts_follow_the_empty_rule() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..21]).unwrap(), 21);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state,
+                             to_list, subject, text, untouched)
+             VALUES (4, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'open',
+                     '[{\"name\":null,\"address\":\"ada2@example.com\"}]', 'Re: Bug', '> lu', 1),
+                    (5, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'discarded',
+                     '[]', '', '', 1),
+                    (6, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'open',
+                     '[]', 'Re: Bug', '', 0),
+                    (7, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'open',
+                     '[]', '', ' ', 0),
+                    (8, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'discarded',
+                     '[]', '', '', 0),
+                    (9, 'agent:secretary', 'new', 'bob@example.org', 1700000000, 1700000000,
+                     'open', '[]', '', '', 0);
+         INSERT INTO draft_attachments (id, draft, blob, name, type, size, position)
+             VALUES (1, 4, 'b1', 'joint.txt', 'text/plain', 9, 0),
+                    (2, 9, 'b2', 'plan.txt', 'text/plain', 7, 0);",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v21 row changed");
+    let column = |sql: &rusqlite::Connection, query: &str| -> Vec<String> {
+        sql.prepare(query)
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        column(&sql, "SELECT at_close FROM drafts ORDER BY id"),
+        [
+            "ends_empty",
+            "ended",
+            "ends_empty",
+            "ends_empty",
+            "stays",
+            "stays"
+        ]
+    );
+    assert_eq!(
+        column(
+            &sql,
+            "SELECT coalesce(opening_to || opening_cc || opening_bcc || opening_subject
+                             || opening_text, 'unknown')
+             FROM drafts ORDER BY id"
+        ),
+        [
+            "[{\"name\":null,\"address\":\"ada2@example.com\"}][][]Re: Bug> lu",
+            "[][][]",
+            "unknown",
+            "unknown",
+            "unknown",
+            "unknown"
+        ]
+    );
+    assert_eq!(
+        column(
+            &sql,
+            "SELECT CAST(opening AS TEXT) FROM draft_attachments ORDER BY id"
+        ),
+        ["1", "0"]
+    );
+
+    // The one that ended never changed comes back for its composer.
+    store.set_draft_open(owl_types::DraftId(5), true).unwrap();
+    assert_eq!(store.close_open_drafts().unwrap(), 5);
+    assert_eq!(
+        column(&sql, "SELECT state FROM drafts ORDER BY id"),
+        [
+            "discarded",
+            "discarded",
+            "closed",
+            "discarded",
+            "discarded",
+            "closed"
+        ],
+        "a subject whose opening is not known is the user's"
+    );
 }
 
 #[test]

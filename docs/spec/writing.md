@@ -359,27 +359,53 @@ a crash of the daemon, nothing committed** (needs §6.2). The draft's
 text is limited to 512 KiB (the link's lines stop at 1 MiB): beyond,
 the composer says "Trop long pour un mail : 512 Ko de texte au plus".
 
-**A draft the user never changed** (#234) is neither kept nor uploaded.
-Opening the composer makes the draft with what the opening puts there (a
-reply's recipients, subject and quote; a forward's files; a `mailto:`
-link's fields), and it stays **untouched** (`drafts.untouched`, migration
-0019) until the user's first change: a recipient, the subject, the text, a
-file attached or taken off. Untouched, it is never uploaded, and when its
-composer closes it ends here: no draft is left, in Brouillons, on its
-conversation or on the server (an empty reply beside the one written
-elsewhere was the duplicate this removes). De, the signature left out and
-the format alone are not such a change. Envoyer and Supprimer are the
-user's too: a send cancelled or a discard undone brings back a draft that
-stays. An agent's draft is never untouched, nor one written before
-migration 0019.
+**An empty draft is never kept** (#234, #274), whether or not something
+was typed in it: it is not uploaded, and when its composer closes it ends
+here: no draft is left, in Brouillons, on its conversation or on the server
+(an empty reply beside the one written elsewhere was the duplicate this
+removes). **Empty is about what the user put**, not about what the opening
+put. Opening the composer makes the draft with a reply's recipients and
+subject, its quote, a forward's files, a `mailto:` link's fields; the store
+keeps them beside the draft as its opening's (migration 0022: the fields
+in `drafts.opening_*`, the files marked in `draft_attachments.opening`).
+A draft is empty when all of this holds:
+
+- every recipient (À, Cc, Cci) is one the opening put;
+- the subject is blank, or still as the opening put it;
+- the text is blank (nothing but spaces and line breaks), or still as the
+  opening put it;
+- every file on it is the opening's.
+
+So a draft opened and never changed is empty, and so is one typed in then
+erased, a reply back to its opening state, and a reply or a forward from
+which the user only took something off (a recipient, the quote, a file).
+What he added or rewrote is his: one recipient more, another subject, a
+quote cut short. De, the signature left out and the format are not read.
+
+**If a version of an empty draft already reached the server** (typed,
+uploaded, then erased), the closing takes it to the Trash as a discarded
+draft's goes (below, "Discarding"): its uploads still waiting are
+cancelled, and a `discard_draft` record of the user's is written, waiting
+at once, before anything is sent; `UID MOVE`, never `\Deleted` nor
+`EXPUNGE`. Annuler does not pick it (the user did not ask it; the version
+is in the Trash). Without anything on the server, nor an upload on its
+way, no record is written.
+
+**Not concerned** (`drafts.at_close` says which, `stays`): a draft an
+agent wrote, even empty, even after the user edited it; and a draft the
+user asked to send or to discard: Envoyer and Supprimer are his, and a
+send cancelled or a discard undone brings back a draft that stays,
+whatever it holds. A draft written before migration 0022 follows the rule
+from then on; where its opening is not known (the user had changed it),
+only a blank field is empty.
 
 **A draft is open for its composer's life, no longer** (#238): from
 `draft_open` to `draft_close`, a send or a discard. A window that dies
 (killed, crashed, its link cut) says none of them, so the daemon keeps, in
 memory, which connection's composer is on which draft, and **when a
-connection ends, closes the drafts it held as `draft_close` does**: the
-one never changed ends, the others are kept and go to the server as any
-closed draft. A draft another connection's composer is on stays open. A
+connection ends, closes the drafts it held as `draft_close` does**: an
+empty one ends, the others are kept and go to the server as any closed
+draft. A draft another connection's composer is on stays open. A
 store that opens has no composer on any draft: the drafts a run before
 left open (the daemon killed with a composer open) are closed the same
 way as it opens, before any client is answered.
@@ -393,13 +419,14 @@ draft. Two things hold it, either enough alone:
   with the draft named, before any other request of it, then a save of
   what was typed meanwhile. The draft is open again and that connection's;
   what the composer holds stays, the answer's fields are not read.
-- **A draft that ended untouched comes back for the composer still on
-  it**: opened again, it is open and untouched as it was; saved (a save
-  that came first), it is open with what the save holds, kept and due as
-  any draft the user changed. Only such a draft is `discarded` and
-  untouched (Supprimer makes a draft the user's to keep, above), nothing
-  of it went anywhere, and a draft the user discarded is never brought
-  back so. A connection that saves an open draft holds it as one that
+- **A draft that ended empty comes back for the composer still on it**
+  (`at_close` is `ended` for it alone): opened again, it is open and
+  empty as it was; saved (a save that came first), it is open with what
+  the save holds, kept and due as any draft that is not empty. The record
+  that takes its version to the Trash is cancelled if it still waits, and
+  the version stays the draft's; gone or on its way, the version is in the
+  Trash and the draft's next upload is a new draft. A draft the user
+  discarded is never brought back so. A connection that saves an open draft holds it as one that
   opened it: it is closed with that connection too.
 
 **Attachments** go through the daemon too: the window passes the
@@ -413,8 +440,8 @@ draft keeps it if the file moves or changes. The name is kept as shown
 
 **When** (confirmed): **30 seconds after the last change,
 and when the composer closes**, never at every keystroke (SYNC-12,
-CONT-37); the first upload waits for the user's first change (an
-untouched draft, above). A draft whose message exceeds 1 MB (attachments, mostly)
+CONT-37); an empty draft is not uploaded (above), whatever was typed in
+it before. A draft whose message exceeds 1 MB (attachments, mostly)
 goes only when the composer closes and at most every 10 minutes while
 it is open: IMAP sends the whole message each time, and Gmail allows
 500 MB of upload a day (SYNC-50). Uploads of the day are counted from

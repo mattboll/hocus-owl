@@ -315,7 +315,9 @@ fn newest_beside() -> String {
     )
 }
 
-fn base_to(
+/// The draft's base: where its version `number` is on the server, or none
+/// (its next upload is a new draft), and whether it changed since.
+pub(super) fn base_to(
     tx: &Transaction<'_>,
     draft: DraftId,
     number: Option<u32>,
@@ -408,7 +410,6 @@ impl Store {
             .map_err(err("starting a draft's upload"))?;
         live(&tx, draft)?;
         supersede(&tx, draft)?;
-        super::touched(&tx, draft)?;
         let record =
             insert_draft_record(&tx, who, GestureKind::SaveDraft, draft, None, Undoable::No)?;
         tx.execute(
@@ -987,8 +988,8 @@ impl Store {
     }
 
     /// The drafts whose upload is due at `at` (seconds, UTC), by section
-    /// 4's rule: changed since their base, and since their opening (an
-    /// untouched one is never uploaded), nothing of theirs waiting to go,
+    /// 4's rule: changed since their base, and not empty (an empty one
+    /// is never uploaded), nothing of theirs waiting to go,
     /// and closed, or open and still for [`IDLE`] seconds (a big one,
     /// [`BIG_EVERY`] since its last upload). And, at once and once (#235),
     /// a draft on the server in whose conversation the copy brought a
@@ -1011,7 +1012,8 @@ impl Store {
                                         'discard_draft')
                          AND j.state IN ('recorded', 'waiting', 'sending', 'checking')
                          AND json_extract(j.args, '$.draft') = d.id)
-                   AND ((d.changed_since_base = 1 AND d.untouched = 0
+                   AND ((d.changed_since_base = 1
+                         AND d.id NOT IN (SELECT id FROM drafts WHERE {empty})
                          AND (d.state = 'closed'
                               OR (d.saved_at <= ?1 - ?2
                                   AND (length(CAST(d.text AS BLOB)) + coalesce(
@@ -1019,9 +1021,10 @@ impl Store {
                                            WHERE a.draft = d.id), 0) <= ?3
                                        OR d.uploaded_at IS NULL OR d.uploaded_at <= ?1 - ?4))))
                         OR ((d.base_gm_msgid IS NOT NULL OR d.base_uid IS NOT NULL)
-                            AND {} > d.beside_read))
+                            AND {beside} > d.beside_read))
                  ORDER BY d.id",
-                newest_beside()
+                empty = super::EMPTY,
+                beside = newest_beside()
             ))
             .map_err(StoreError::sqlite("finding the drafts to upload"))?;
         statement
