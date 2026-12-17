@@ -16,7 +16,7 @@ use crate::later::{self, From, Picker};
 use crate::list;
 use crate::search;
 use crate::states::AccountState;
-use crate::triage::{self, Act, Key, Msg, Prepared, Toast};
+use crate::triage::{self, Act, Key, Msg, Prepared, Toast, Tools};
 
 /// What triage keeps between messages.
 #[derive(Debug, Default)]
@@ -392,8 +392,33 @@ impl Window {
         offers.is_some_and(what)
     }
 
-    /// "Corbeille", `#`: its sheet asks first, for what is checked. (In
-    /// the Trash, `#` is "Remettre": [`Window::triage_key`].)
+    /// `#` out of the Trash (section 11): what is checked goes once its
+    /// sheet asked; with nothing checked, the conversation open goes at
+    /// once, where its bar offers "Corbeille" ([`Tools`]).
+    fn trash_key(&mut self) -> Task<Message> {
+        if self.checked_count() > 0 {
+            return self.ask_trash();
+        }
+        let offered = self.opened().is_some_and(|(account, opened)| {
+            // Its row as the reader shows it: the one its bar was drawn
+            // from, never another's while this one loads.
+            let row = self
+                .reader
+                .shown()
+                .filter(|s| s.conversation == opened.conversation)
+                .and_then(|s| s.read.as_ref())
+                .and_then(|r| r.row.as_ref());
+            row.is_some_and(|row| Tools::of(row, self.offers(&account)).trash)
+        });
+        if offered {
+            self.act_on_open(Act::Trash)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// "Corbeille" over the rows checked: its sheet asks first. (In the
+    /// Trash, `#` is "Remettre": [`Window::triage_key`].)
     pub(super) fn ask_trash(&mut self) -> Task<Message> {
         let n = self.checked_count();
         if n == 0 || !self.offered(From::Batch, |o| o.trash) {
@@ -506,7 +531,7 @@ impl Window {
                 };
                 self.on_later(later::Msg::Open(from))
             }
-            Key::Trash => self.ask_trash(),
+            Key::Trash => self.trash_key(),
             Key::Spam => self.spam_key(),
         }
     }

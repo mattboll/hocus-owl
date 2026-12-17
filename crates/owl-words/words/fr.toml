@@ -771,7 +771,7 @@ mark_read = "lu"
 mark_unread = "non lu"
 later = "plus tard"
 later_at = "plus tard, le jour et l’heure : ← → ↑ ↓ le jour, l’heure au clavier, ↵"
-trash = "corbeille, après confirmation ; dans Corbeille, remettre"
+trash = "corbeille ; cochées, après confirmation ; dans Corbeille, remettre"
 spam = "signaler comme spam, ou pas un spam dans Spam"
 check_all = "tout cocher"
 uncheck_all = "tout décocher"
@@ -848,6 +848,7 @@ unlabel = { one = "un libellé retiré de {n} conversation", other = "un libell�
 important = { one = "{n} conversation marquée importante", other = "{n} conversations marquées importantes" }
 unimportant = { one = "{n} conversation pas importante", other = "{n} conversations pas importantes" }
 unimportant_one = "« {subject} » : pas important"
+trash_one = "« {subject} » mise à la corbeille"
 trash = { one = "{n} conversation à la corbeille", other = "{n} conversations à la corbeille" }
 untrash = { one = "{n} conversation sortie de la corbeille", other = "{n} conversations sorties de la corbeille" }
 spam_one = "« {subject} » signalée comme spam"

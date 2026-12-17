@@ -43,7 +43,8 @@ pub enum Act {
     /// "Plus tard", `b`: back at `until` (seconds since the epoch), as the
     /// picker chose.
     Later { until: i64 },
-    /// "Corbeille", `#`, once its sheet asked.
+    /// "Corbeille", `#`: the conversation open at once, those checked
+    /// once its sheet asked (section 11).
     Trash,
     /// "Remettre", `#` in the Trash: out of it, where it was.
     Untrash,
@@ -170,8 +171,10 @@ pub struct Tools {
     pub later: bool,
     /// "Lu" and "Non lu".
     pub marks: bool,
-    /// "Signaler comme spam" (the reader's bar only: a row's hover stays
-    /// three buttons, spam.md section 5).
+    /// "Corbeille", with no sheet (section 11), and "Signaler comme spam"
+    /// (spam.md, section 5): the reader's bar only, a row's hover stays
+    /// three buttons.
+    pub trash: bool,
     pub report: bool,
 }
 
@@ -184,6 +187,7 @@ impl Tools {
                 moving: Some(Act::Untrash),
                 later: false,
                 marks: false,
+                trash: false,
                 report: false,
             };
         }
@@ -198,8 +202,19 @@ impl Tools {
             moving: offers.allows(moving).then_some(moving),
             later: !row.spam && offers.later,
             marks: true,
+            trash: !row.spam && offers.trash,
             report: !row.spam && offers.spam,
         }
+    }
+
+    /// The reader's bar after "Plus tard", in its order (the mockup's
+    /// S53): what moves it, "Non lu", "Corbeille", "Spam".
+    pub fn bar(self) -> impl Iterator<Item = Act> {
+        self.moving
+            .into_iter()
+            .chain(self.marks.then_some(Act::Unread))
+            .chain(self.trash.then_some(Act::Trash))
+            .chain(self.report.then_some(Act::Spam))
     }
 }
 
@@ -293,8 +308,8 @@ pub enum Key {
     Undo,
     /// `b`: the Plus tard picker.
     Later,
-    /// `#`: the Trash's sheet, for what is checked; in the Trash,
-    /// "Remettre".
+    /// `#`: the conversation open to the Trash, or its sheet for what is
+    /// checked; in the Trash, "Remettre".
     Trash,
     /// `!`: report as spam; in Spam, not spam.
     Spam,
@@ -467,6 +482,7 @@ pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>, clock: &Clock) 
                 words::later_n(lang, words::LaterN { n: n_, when })
             }
         }
+        (Act::Trash, 1, Some(subject)) => words::trash_one(lang, quoted(subject)),
         (Act::Trash, ..) => words::trash(lang, n_),
         (Act::Untrash, 1, _) => words::UNTRASH_ONE.get(lang).to_owned(),
         (Act::Untrash, ..) => words::untrash(lang, n_),

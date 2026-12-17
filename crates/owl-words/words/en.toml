@@ -808,7 +808,7 @@ mark_read = "read"
 mark_unread = "unread"
 later = "for later"
 later_at = "later, at a day and an hour: ← → ↑ ↓ the day, type the hour, ↵"
-trash = "trash, once confirmed; in Trash, put back"
+trash = "trash; checked ones, once confirmed; in Trash, put back"
 spam = "report as spam, or not spam in Spam"
 check_all = "check all"
 uncheck_all = "uncheck all"
@@ -885,6 +885,7 @@ unlabel = { one = "a label off {n} conversation", other = "a label off {n} conve
 important = { one = "{n} conversation marked important", other = "{n} conversations marked important" }
 unimportant = { one = "{n} conversation not important", other = "{n} conversations not important" }
 unimportant_one = "“{subject}”: not important"
+trash_one = "“{subject}” moved to the trash"
 trash = { one = "{n} conversation in the trash", other = "{n} conversations in the trash" }
 untrash = { one = "{n} conversation out of the trash", other = "{n} conversations out of the trash" }
 spam_one = "“{subject}” reported as spam"
