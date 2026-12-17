@@ -758,11 +758,15 @@ svg{flex:none}
 .sc.s12{border-color:var(--deskacc);color:var(--text)}
 .sc.s12::after{content:"";position:absolute;top:-4px;right:-4px;width:9px;height:9px;clip-path:polygon(0 0,100% 0,50% 100%);background:var(--deskacc)}
 .sleg i.s12{border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%)}
-/* #239: an account's row and its gear, two controls side by side (a button cannot hold a button) */
+/* #239: an account's row and its gear, two controls side by side (a button cannot hold a button). The gear shows on the
+   open account's row, under the pointer and with the keyboard's focus; elsewhere the row keeps its full width (opacity,
+   not display: Tab still reaches a gear that does not show yet). */
 .roomw{position:relative;flex:none}
-.roomw .room{padding-right:40px}
-.rgear{all:unset;cursor:pointer;position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--dim)}
-.roomw:hover .rgear,.room[aria-current="true"]+.rgear{color:var(--text2)}
+/* a button does not stretch in a block: without this a short row ends before its marks' place */
+.roomw .room{width:100%;box-sizing:border-box}
+.roomw:hover .room,.roomw:has(:focus-visible) .room,.roomw .room[aria-current="true"]{padding-right:40px}
+.rgear{all:unset;cursor:pointer;position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text2);opacity:0}
+.roomw:hover .rgear,.roomw:has(:focus-visible) .rgear,.room[aria-current="true"]+.rgear{opacity:1}
 .rgear:hover{background:var(--sel);color:var(--text)}
 .rgear:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
 /* #245: the sheet's two parts, and the block of what holds for every account */
@@ -1322,7 +1326,7 @@ button.mknote:hover{background:rgba(183,156,255,.18)}
       <button type="button" data-view="s9" title="Le Sprint 8, plus l'ouverture du Sprint 9 : son nom, Hocus Owl, partout ; un serveur de courrier autre que Gmail, qui envoie ; Gmail par un mot de passe d'application hors de GNOME ; le mouvement et le mouvement réduit">Au Sprint 9</button>
       <button type="button" data-view="s10" title="Le Sprint 9, plus l'écriture du Sprint 10, proposée : ta signature reprise de Gmail, avec son logo ; tes autres adresses chez Google, au choix dans De ; la mise en forme (gras, italique, souligné, couleur, listes, liens, citations)">Au Sprint 10</button>
       <button type="button" data-view="s11" title="Le Sprint 10, plus la douceur du Sprint 11, proposée : une boîte vide qui le dit par un dessin ; double et triple clic dans le lecteur ; une longue conversation ouverte sur le mail à lire ; la citation d'une réponse repliée ou retirée ; la chouette, en petit">Au Sprint 11</button>
-      <button type="button" data-view="s12" title="Le Sprint 11, plus les gestes de tous les jours du Sprint 12, proposés : la roue de chaque compte, sur sa ligne ; la Corbeille dans les places du compte et dans la barre du lecteur ; les réglages en deux parties, puis « Tous les comptes » ; clair ou sombre, au choix ; g puis une touche pour aller à un endroit">Au Sprint 12</button>
+      <button type="button" data-view="s12" title="Le Sprint 11, plus les gestes de tous les jours du Sprint 12, décidés : la roue d'un compte, sur sa ligne ; la Corbeille dans les places du compte et dans la barre du lecteur ; les réglages en trois parties, puis « Tous les comptes » ; clair ou sombre, au choix ; g puis une touche pour aller à un endroit">Au Sprint 12</button>
       <button type="button" data-view="full" title="Avec le tri, l'écriture et les notifications des sprints suivants">Complète (v1)</button>
     </div>
     <div class="seg" id="varSeg" role="group" aria-label="La boîte">
@@ -1915,7 +1919,8 @@ function roomHTML(id) {
   const room = `<button type="button" class="room${demand ? ' demand' : ''}" data-act="acct" data-id="${id}" aria-current="${S.acct === id}" title="${esc(a.name)} · ${esc(a.addr)}${I && I.title ? ' · ' + esc(I.title) : ''} (Alt+${S.accounts.indexOf(id) + 1})">
     <span class="tile" style="background:${a.color}">${a.name[0]}</span>
     <span class="rl"><b>${esc(a.name)}</b><span>${line}</span></span><span class="rr">${rr}</span></button>`;
-  // Sprint 12 (#239, proposed): each account's settings open from its own row, after its marks; Tab reaches the gear after the row.
+  // Sprint 12 (#239, decided 2026-12-17): an account's settings open from its own row, after its marks; the gear shows on the
+  // open account, under the pointer and with the keyboard's focus (the CSS); Tab reaches the gear after the row.
   return R12() ? `<div class="roomw">${room}<button type="button" class="rgear" data-act="acctset" data-id="${id}" title="Régler ${esc(a.name)}" aria-label="Régler ${esc(a.name)}">${ic.gear(16)}</button></div>` : room;
 }
 function placeHTML(f, icon, name, count, cls = '') {
@@ -3460,7 +3465,7 @@ const SPRN = { 5: 'la lecture', 6: 'le tri', 7: 'l\'écriture', 8: 'l\'usage quo
 // sign-in) left Sprint 9 on 2026-11-27: app passwords outside GNOME's accounts (opening.md §2).
 const DROPPED = { 11: 'Abandonné le 25 novembre 2026 : le « ne pas déranger » du bureau', 38: 'Retiré du Sprint 9 le 27 novembre 2026 : plus tard' };
 // Proposed after Sprint 8, for the maintainer's approval (window-reading.md §6): shown in the Sprint 8 view.
-const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé', 50: '#223, décidé', 51: 'Sprint 12 · #239, proposé', 52: 'Sprint 12 · #240, proposé', 53: 'Sprint 12 · #241, proposé', 54: 'Sprint 12 · #245, proposé', 55: 'Sprint 12 · #247, proposé', 56: 'Sprint 12 · #243, proposé' };
+const PROPOSED = { 35: 'Proposé après le Sprint 8 · #173 et #174, à valider', 40: 'Sprint 9 · #181, décidé', 41: 'Sprint 9 · #182, décidé', 42: 'Sprint 10 · #102, proposé', 43: 'Sprint 10 · #103, proposé', 44: 'Sprint 10 · #104, proposé', 45: 'Sprint 11 · #159, proposé', 46: 'Sprint 11 · #201, proposé', 47: 'Sprint 11 · #202, proposé', 48: 'Sprint 11 · #203, proposé', 49: 'Sprint 11 · #82, proposé', 50: '#223, décidé', 51: 'Sprint 12 · #239, décidé', 52: 'Sprint 12 · #240, décidé', 53: 'Sprint 12 · #241, décidé', 54: 'Sprint 12 · #245, décidé', 55: 'Sprint 12 · #247, décidé', 56: 'Sprint 12 · #243, décidé' };
 const sprOf = n => { if (DROPPED[n]) return 'later'; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? 's5p' : 's5') : s[0] === 6 ? 's6' : s[0] === 7 ? 's7' : s[0] === 8 ? 's8' : s[0] === 9 ? 's9' : s[0] === 10 ? 's10' : s[0] === 11 ? 's11' : s[0] === 12 ? 's12' : 'later'; };
 const sprLabel = n => { if (DROPPED[n]) return DROPPED[n]; if (PROPOSED[n]) return PROPOSED[n]; const s = SPR[n]; return s[0] === 5 ? (s.length > 1 ? `Sprint 5 en partie · le reste au Sprint ${s[1]}, ${SPRN[s[1]]}` : 'Sprint 5 · la lecture') : s[0] === 6 ? 'Sprint 6 · le tri' : s[0] === 7 ? 'Sprint 7 · l\'écriture' : s[0] === 8 ? 'Sprint 8 · l\'usage quotidien' : s[0] === 9 ? 'Sprint 9 · l\'ouverture' : `Plus tard · Sprint ${s[0]}, ${SPRN[s[0]]}`; };
 function setView(v) { S.view = v; if (!SPAM() && S.folder === 'spam') S.folder = 'inbox'; if (!R12() && S.folder === 'trash') S.folder = 'inbox'; if (!R12() && S.modal && S.modal.type === 'acctset') S.modal.part = null; if (NW()) { if ((R5() ? ['later', 'drafts', 'outbox'] : ['drafts', 'outbox']).includes(S.folder)) S.folder = 'inbox'; if (S.comp) closeComposer(); if (R5()) S.checked.clear(); } renderAll(); renderModal(); renderLook(); }
@@ -4509,35 +4514,35 @@ sc(50, 'Le spam', '#223, décidé. « Spam » est la dernière place du compte, 
 // ---------- Sprint 12, proposed: the everyday gestures the audit of 2026-12-17 found missing ----------
 const set12 = (id, part) => { S.modal = { type: 'acctset', id, part }; renderModal(); };
 const look12 = k => { if (!S.modal || S.modal.type !== 'acctset') S.modal = { type: 'acctset', id: 'work' }; ACT.look12({ dataset: { k } }); };
-sc(51, 'Régler un compte, depuis sa ligne', '#239, proposé. Chaque compte porte sa roue au bout de sa ligne, après ses marques (le nombre, le point, la cloche barrée, l\'anneau de la copie) : elle ouvre ses réglages sans ouvrir le compte. La ligne « Régler … » sous les comptes n\'existe plus. Au clavier, Tab va de la ligne du compte à sa roue ; un lecteur d\'écran dit « Régler Perso ».',
+sc(51, 'Régler un compte, depuis sa ligne', '#239, décidé. La roue d\'un compte est au bout de sa ligne, après ses marques (le nombre, le point, la cloche barrée, l\'anneau de la copie) : sur le compte ouvert, sur la ligne sous le pointeur et sur celle qui a le clavier. Les autres lignes gardent toute leur largeur. Elle ouvre les réglages du compte sans l\'ouvrir. La ligne « Régler … » sous les comptes n\'existe plus. Au clavier, Tab va de la ligne du compte à sa roue ; un lecteur d\'écran dit « Régler Perso ».',
   () => { S.acct = 'work'; S.folder = 'inbox'; },
   [['Régler Perso, sans l\'ouvrir', () => set12('perso')],
    ['Régler Léo, à la demande', () => set12('leo')],
    ['Fermer', () => { S.modal = null; renderModal(); }],
    ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')]]);
-sc(52, 'La Corbeille', '#240, proposé. « Corbeille » est dans les places du compte, avant « Spam », sans nombre. La même liste que les autres, sans ligne sous son titre ni bandeau. Sur un mail : « Remettre » (le survol, la barre du lecteur, la barre des cochés, ou #) le rend à l\'endroit d\'où il vient ; Annuler et z le défont. Rien ici ne supprime ni ne vide. Un serveur sans corbeille : pas de « Corbeille ».',
+sc(52, 'La Corbeille', '#240, décidé. « Corbeille » est dans les places du compte, avant « Spam », sans nombre. La même liste que les autres, sans ligne sous son titre ni bandeau. Sur un mail : « Remettre » (le survol, la barre du lecteur, la barre des cochés, ou #) le rend à l\'endroit d\'où il vient ; Annuler et z le défont. Rien ici ne supprime ni ne vide. Un serveur sans corbeille : pas de « Corbeille ».',
   () => { S.acct = 'work'; S.folder = 'trash'; openConv('t1', { keep: true }); },
   [['La Corbeille', () => { S.folder = 'trash'; S.checked.clear(); openConv('t1', { keep: true }); renderAll(); }],
    ['Remettre', () => { S.folder = 'trash'; renderAll(); untrash(['t1']); }],
    ['Cocher deux mails', () => { S.folder = 'trash'; S.sel = null; ['t2', 't3'].forEach(id => S.checked.add(id)); renderAll(); }],
    ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')]]);
-sc(53, 'Corbeille, depuis le lecteur', '#241, proposé. « Corbeille » est dans la barre du lecteur, entre « Non lu » et « Spam ». La conversation ouverte part sans feuille, par le bouton ou par # : le toast et z l\'annulent, comme pour le spam, et la suivante s\'ouvre. Des conversations cochées : la feuille demande toujours, avec leur nombre.',
+sc(53, 'Corbeille, depuis le lecteur', '#241, décidé. « Corbeille » est dans la barre du lecteur, entre « Non lu » et « Spam ». La conversation ouverte part sans feuille, par le bouton ou par # : le toast et z l\'annulent, comme pour le spam, et la suivante s\'ouvre. Des conversations cochées : la feuille demande toujours, avec leur nombre.',
   () => { S.acct = 'work'; S.folder = 'inbox'; openConv('w9', { keep: true }); },
   [['Un mail de la boîte', () => { S.folder = 'inbox'; S.checked.clear(); openConv('w9', { keep: true }); renderAll(); }],
    ['Corbeille', () => { S.folder = 'inbox'; renderAll(); if (!cv('w9').trash) { S.sel = 'w9'; trashNow(['w9']); } }],
    ['Cocher deux mails : la feuille', () => { S.folder = 'inbox'; S.sel = null; ['w7', 'w12'].forEach(id => S.checked.add(id)); renderAll(); ACT.trashask(); }],
    ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')]]);
-sc(54, 'Les réglages, en trois parties', '#245, proposé. La même feuille, plus courte : « Le compte » (son nom, sa couleur, ce qu\'il fait, le retirer), « Écrire » (tes adresses, ton nom affiché, ta signature), « Les agents » (ce qu\'ils lisent, ce qu\'ils font, ce qui est mis à part). La connexion reste en tête. Dessous, toujours là : « Tous les comptes », avec « Tout couper » et l\'apparence. Rien n\'est perdu.',
+sc(54, 'Les réglages, en trois parties', '#245, décidé. La même feuille, plus courte : « Le compte » (son nom, sa couleur, ce qu\'il fait, le retirer), « Écrire » (tes adresses, ton nom affiché, ta signature), « Les agents » (ce qu\'ils lisent, ce qu\'ils font, ce qui est mis à part). La connexion reste en tête. Dessous, toujours là : « Tous les comptes », avec « Tout couper » et l\'apparence. Rien n\'est perdu.',
   () => { S.acct = 'work'; S.modal = { type: 'acctset', id: 'work' }; },
   [['Le compte', () => set12('work', 'acct')], ['Écrire', () => set12('work', 'write')], ['Les agents', () => set12('work', 'agents')],
    ['Tout couper', () => { if (!S.modal) set12('work', 'agents'); if (S.agentsOn) ACT.killsw(); }],
    ['Club, un autre serveur', () => { s37open(); set12('asso', 'acct'); }],
    ['En clair', () => setTheme('light')], ['En sombre', () => setTheme('dark')]]);
-sc(55, 'Clair ou sombre, au choix', '#247, proposé. Dans « Tous les comptes », au pied des réglages : « Apparence », avec « Comme le bureau » (le choix de départ), « Clair », « Sombre ». La fenêtre et le lecteur suivent tout de suite. Le bureau sombre et la fenêtre claire deviennent possibles.',
+sc(55, 'Clair ou sombre, au choix', '#247, décidé. Dans « Tous les comptes », au pied des réglages : « Apparence », avec « Comme le bureau » (le choix de départ), « Clair », « Sombre ». La fenêtre et le lecteur suivent tout de suite. Le bureau sombre et la fenêtre claire deviennent possibles.',
   () => { S.acct = 'work'; S.modal = { type: 'acctset', id: 'work' }; },
   [['Clair', () => look12('light')], ['Sombre', () => look12('dark')], ['Comme le bureau', () => look12('desk')],
    ['Fermer, voir la fenêtre', () => { S.modal = null; renderModal(); }]]);
-sc(56, 'Aller à un endroit', '#243, proposé. g, puis la touche de l\'endroit : celles de Gmail quand il a l\'endroit (i, b, d, t, a) ; pour la Corbeille et le Spam, la touche de leur geste (# et !). La feuille des raccourcis les donne sous « Aller ». Elle dit aussi ce que # devient : sans feuille pour la conversation ouverte, « Remettre » dans la Corbeille.',
+sc(56, 'Aller à un endroit', '#243, décidé. g, puis la touche de l\'endroit : celles de Gmail quand il a l\'endroit (i, b, d, t, a) ; pour la Corbeille et le Spam, la touche de leur geste (# et !). La feuille des raccourcis les donne sous « Aller ». Elle dit aussi ce que # devient : sans feuille pour la conversation ouverte, « Remettre » dans la Corbeille.',
   () => { S.acct = 'work'; S.folder = 'inbox'; S.modal = { type: 'keys' }; },
   [['Les raccourcis', () => { S.modal = { type: 'keys' }; renderModal(); }],
    ['g puis # : la Corbeille', () => { S.modal = null; renderModal(); ACT.folder({ dataset: { f: 'trash' } }); }],
