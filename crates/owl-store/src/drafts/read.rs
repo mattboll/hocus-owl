@@ -39,7 +39,7 @@ const ANSWERED: &str = "CASE
 
 /// A `\Draft` message written elsewhere (the phone, the web page), not one
 /// of our versions, still on the server and out of its Trash.
-const ELSEWHERE: &str = "m.draft = 1 AND m.draft_id IS NULL AND m.state = 'present'
+pub(super) const ELSEWHERE: &str = "m.draft = 1 AND m.draft_id IS NULL AND m.state = 'present'
     AND NOT EXISTS (SELECT 1 FROM locations l JOIN mailboxes b ON b.id = l.mailbox
                     WHERE l.message = m.id AND b.special_use = '\\Trash')";
 

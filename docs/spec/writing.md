@@ -446,7 +446,9 @@ send, the sender reads the base:
 
 | On the server | Changed here since? | What happens |
 |---|---|---|
-| the base, unchanged | — | upload (or send) as above |
+| the base, unchanged, alone in its conversation | — | upload (or send) as above |
+| the base (or none yet: a first upload), and beside it **a draft written elsewhere**: a `\Draft` in the same conversation, not one of ours | nothing written here (no text, no file) | **ours yields** (#235): its versions are moved to `\Trash`, the other becomes the draft as a successor does; nothing uploaded, the other never touched |
+| the same | something written here | **nothing is uploaded**; the conflict sheet asks (below) |
 | gone, and a **successor**: a `\Draft` in the same conversation (`X-GM-THRID`; elsewhere the same `In-Reply-To`, or for a new message the same `References` root), newer, not one of ours | no | **the successor becomes the draft**: its text and fields replace ours, here and in an open composer ("Repris tel que modifié ailleurs, 8:49"); nothing uploaded |
 | the same | yes | **nothing is uploaded or sent**; the conflict sheet asks (below) |
 | gone, no successor | — | nothing is uploaded or sent; the composer and the row say "Ce brouillon a été supprimé ou envoyé ailleurs", with "Le garder en brouillon" (a new upload) and "Le laisser" (the draft ends here; its versions stay in the store) |
@@ -460,6 +462,23 @@ versions), **Garder les deux** (ours is uploaded as a second draft with
 a new Message-ID, the other kept). Nothing is sent or overwritten
 before a choice. Flags and labels the other version carried (a star)
 are carried to the kept one (SYNC-13).
+
+**A draft written elsewhere beside ours** (#235; before, both stayed,
+here and on Gmail: an empty reply of ours beside the one written on the
+phone). "Not one of ours" is a version of none of our drafts, which the
+store knows by its Message-ID: two drafts of ours in one conversation
+stay two, and neither is the other's successor. It is read where the
+base is: by an upload's record. So that a draft in step, closed or open,
+is read too, the copy bringing a draft written elsewhere into the
+conversation of a draft of ours on the server makes ours due at once,
+once (`drafts.beside_read`, migration 0020): its record reads Drafts and
+appends nothing. The minute's reading of an open draft and the check
+before a send leave it to that record: they move nothing, and a send
+goes. Yielding, ours goes to the Trash **before** the store takes the
+other, so that a record cut there and sent again finds ours gone and a
+successor, never ours to append in its place. When the conflict is
+answered "Garder l'autre version", ours is still in Drafts: it goes to
+the Trash with the draft's next upload, its send or Supprimer.
 
 The phone's identity rules are what spike 7 saw on Gmail's web page (a
 new `X-GM-MSGID`, the same `X-GM-THRID`); the phone app's own offline

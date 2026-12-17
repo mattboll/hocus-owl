@@ -2,8 +2,11 @@
 //! seconds, each account's drafts whose upload is due (30 seconds after
 //! the last change, on close; a draft over 1 MB at most every 10 minutes
 //! while open) are built into a version and recorded; the gestures' sender
-//! appends it. Past 300 MB uploaded in 24 hours, drafts wait here, and the
-//! foot says why. Nothing is recorded where drafts stay here.
+//! appends it. A draft on the server beside which the copy brought one
+//! written elsewhere is due too, once (#235): its record reads Drafts, and
+//! ours yields or the conflict is raised. Past 300 MB uploaded in 24 hours,
+//! drafts wait here, and the foot says why. Nothing is recorded where
+//! drafts stay here.
 
 use std::sync::Arc;
 use std::time::Duration;

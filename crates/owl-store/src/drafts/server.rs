@@ -14,6 +14,7 @@ use owl_types::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use super::read::ELSEWHERE;
 use super::{
     Base, DraftError, DraftFields, DraftRecorded, OnServer, VersionRow, insert_version, json, live,
     row, set_draft_state, supersede,
@@ -46,29 +47,30 @@ pub struct Upload {
     /// Without angle brackets: the record's upload marker.
     pub message_id: String,
     pub bytes: Vec<u8>,
-    /// The server version this one replaces.
+    /// The server version this one replaces, and what tells what the
+    /// sender finds in its place or beside it.
+    pub lineage: Lineage,
+}
+
+/// What the base's reading needs of a draft: before an upload, and with
+/// no version to upload, the check while it is open or idle and the one
+/// before a send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lineage {
+    /// The server version the draft was last in step with.
     pub base: Option<Base>,
     /// The base's Gmail conversation, else the draft's.
     pub thread: Option<u64>,
     pub changed_since_base: bool,
     /// A reply's `In-Reply-To`, fixed at creation.
     pub in_reply_to: Option<String>,
-    /// Every version's Message-ID, ours or taken: none of them is a
-    /// successor.
+    /// Every version's Message-ID, ours or taken: a new message's
+    /// conversation is what names one of them.
     pub known: Vec<String>,
-}
-
-/// What the base's reading needs of a draft, with no version to upload:
-/// the check while it is open or idle, and the one before a send.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Lineage {
-    pub base: Option<Base>,
-    /// The base's Gmail conversation, else the draft's.
-    pub thread: Option<u64>,
-    pub changed_since_base: bool,
-    pub in_reply_to: Option<String>,
-    /// Every version's Message-ID, ours or taken.
-    pub known: Vec<String>,
+    /// Nothing written in it: no text, no file. Beside a draft written
+    /// elsewhere in its conversation, such a draft yields; a written one
+    /// raises the conflict (section 4, #235).
+    pub empty: bool,
 }
 
 /// A version the server holds, or held: where it is, to move it.
@@ -213,20 +215,31 @@ fn other_version(db: &Connection, draft: DraftId) -> Result<Option<(u32, String)
     .map_err(StoreError::sqlite("reading a draft's other version"))
 }
 
-/// The draft's base set to version `number`'s server identity.
+/// The Gmail conversation of the draft `d`'s base, else the one it
+/// answers ([`Lineage::thread`]).
+const THREAD: &str = "coalesce(
+    (SELECT v.gm_thrid FROM draft_versions v
+     WHERE v.draft = d.id AND v.gm_msgid = d.base_gm_msgid AND v.gm_thrid IS NOT NULL LIMIT 1),
+    d.conversation_gm_thrid)";
+
 /// In `db`: a draft's base, and what tells a successor from ours.
 fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
     let err = StoreError::sqlite;
-    let (base, changed, in_reply_to, conversation): (
+    let (base, changed, in_reply_to, thread, empty): (
         Option<Base>,
         bool,
         Option<String>,
         Option<i64>,
+        bool,
     ) = db
         .query_row(
-            "SELECT base_gm_msgid, base_mailbox, base_uidvalidity, base_uid,
-                    changed_since_base, in_reply_to, conversation_gm_thrid
-             FROM drafts WHERE id = ?1",
+            &format!(
+                "SELECT base_gm_msgid, base_mailbox, base_uidvalidity, base_uid,
+                        changed_since_base, in_reply_to, {THREAD},
+                        trim(text, char(9, 10, 13, 32)) = '' AND NOT EXISTS (
+                            SELECT 1 FROM draft_attachments a WHERE a.draft = d.id)
+                 FROM drafts d WHERE d.id = ?1"
+            ),
             params![draft.0],
             |r| {
                 Ok((
@@ -234,33 +247,39 @@ fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
+                    r.get(7)?,
                 ))
             },
         )
         .map_err(err("reading a draft's base"))?;
-    let base_thread: Option<i64> = match &base {
-        Some(Base::Gmail(gm)) => db
-            .query_row(
-                "SELECT gm_thrid FROM draft_versions
-                 WHERE draft = ?1 AND gm_msgid = ?2 AND gm_thrid IS NOT NULL LIMIT 1",
-                params![draft.0, gm.0 as i64],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err("reading a base's conversation"))?,
-        _ => None,
-    };
     let known: Vec<String> = db
         .prepare("SELECT DISTINCT message_id FROM draft_versions WHERE draft = ?1")
         .and_then(|mut s| s.query_map(params![draft.0], |r| r.get(0))?.collect())
         .map_err(err("reading a draft's versions"))?;
     Ok(Lineage {
         base,
-        thread: base_thread.or(conversation).map(|t| t as u64),
+        thread: thread.map(|t| t as u64),
         changed_since_base: changed,
         in_reply_to,
         known,
+        empty,
     })
+}
+
+/// The newest draft written elsewhere the copy holds (`messages.id`) that
+/// the sender would find beside the draft `d`, on the server, when it
+/// reads Drafts: in [`Lineage::thread`] on Gmail, elsewhere answering the
+/// same message; and by its Message-ID no version of a draft of ours,
+/// whatever the copy made of it. NULL without one.
+fn newest_beside() -> String {
+    format!(
+        "(SELECT max(m.id) FROM messages m
+          WHERE {ELSEWHERE}
+            AND NOT EXISTS (SELECT 1 FROM draft_versions v
+                            WHERE v.message_id = trim(m.message_id, '<> '))
+            AND CASE WHEN d.base_gm_msgid IS NOT NULL THEN m.gm_thrid = {THREAD}
+                     ELSE trim(m.in_reply_to, '<> ') = d.in_reply_to END)"
+    )
 }
 
 fn base_to(
@@ -378,8 +397,16 @@ impl Store {
             },
             "keeping a draft's version",
         )?;
+        // The record's reading of Drafts sees every draft written elsewhere
+        // the copy holds: none of them makes this one due again.
         tx.execute(
-            "UPDATE drafts SET kept_here = NULL WHERE id = ?1",
+            &format!(
+                "UPDATE drafts AS d
+                 SET kept_here = NULL,
+                     beside_read = max(d.beside_read, coalesce({}, 0))
+                 WHERE d.id = ?1",
+                newest_beside()
+            ),
             params![draft.0],
         )
         .map_err(err("keeping a draft's version"))?;
@@ -473,11 +500,7 @@ impl Store {
             number,
             message_id,
             bytes,
-            base: lineage.base,
-            thread: lineage.thread,
-            changed_since_base: lineage.changed_since_base,
-            in_reply_to: lineage.in_reply_to,
-            known: lineage.known,
+            lineage,
         }))
     }
 
@@ -519,6 +542,27 @@ impl Store {
                 })
             })
             .collect())
+    }
+
+    /// Those of `ids` (Message-IDs, without angle brackets) that are a
+    /// version of a draft of ours, whichever: what the sender finds in
+    /// Drafts under one of them was not written elsewhere, even beside
+    /// another draft of the same conversation.
+    pub fn versions_among(&self, ids: &[String]) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM draft_versions WHERE message_id = ?1)")
+            .map_err(StoreError::sqlite("finding our versions"))?;
+        let mut ours = Vec::new();
+        for id in ids {
+            if statement
+                .query_row(params![id], |r| r.get::<_, bool>(0))
+                .map_err(StoreError::sqlite("finding our versions"))?
+            {
+                ours.push(id.clone());
+            }
+        }
+        Ok(ours)
     }
 
     /// The draft a record names.
@@ -888,31 +932,39 @@ impl Store {
     /// 4's rule: changed since their base, and since their opening (an
     /// untouched one is never uploaded), nothing of theirs waiting to go,
     /// and closed, or open and still for [`IDLE`] seconds (a big one,
-    /// [`BIG_EVERY`] since its last upload). Empty where drafts stay here.
+    /// [`BIG_EVERY`] since its last upload). And, at once and once (#235),
+    /// a draft on the server in whose conversation the copy brought a
+    /// draft written elsewhere: its record reads Drafts, where ours yields
+    /// or the conflict is raised (should the sender find none beside it,
+    /// gone since, the version goes as any upload: once, whence the mark).
+    /// Empty where drafts stay here.
     pub fn drafts_due(&self, at: i64) -> Result<Vec<DraftId>, StoreError> {
         if self.server_drafts()? != Some(true) {
             return Ok(Vec::new());
         }
         let mut statement = self
             .db
-            .prepare(
+            .prepare(&format!(
                 "SELECT d.id FROM drafts d
-                 WHERE d.changed_since_base = 1 AND d.untouched = 0
-                   AND d.state IN ('open', 'closed')
+                 WHERE d.state IN ('open', 'closed')
                    AND NOT EXISTS (
                        SELECT 1 FROM journal j
                        WHERE j.kind IN ('save_draft', 'create_draft', 'update_draft',
                                         'discard_draft')
                          AND j.state IN ('recorded', 'waiting', 'sending', 'checking')
                          AND json_extract(j.args, '$.draft') = d.id)
-                   AND (d.state = 'closed'
-                        OR (d.saved_at <= ?1 - ?2
-                            AND (length(CAST(d.text AS BLOB)) + coalesce(
-                                    (SELECT sum(size) FROM draft_attachments a
-                                     WHERE a.draft = d.id), 0) <= ?3
-                                 OR d.uploaded_at IS NULL OR d.uploaded_at <= ?1 - ?4)))
+                   AND ((d.changed_since_base = 1 AND d.untouched = 0
+                         AND (d.state = 'closed'
+                              OR (d.saved_at <= ?1 - ?2
+                                  AND (length(CAST(d.text AS BLOB)) + coalesce(
+                                          (SELECT sum(size) FROM draft_attachments a
+                                           WHERE a.draft = d.id), 0) <= ?3
+                                       OR d.uploaded_at IS NULL OR d.uploaded_at <= ?1 - ?4))))
+                        OR ((d.base_gm_msgid IS NOT NULL OR d.base_uid IS NOT NULL)
+                            AND {} > d.beside_read))
                  ORDER BY d.id",
-            )
+                newest_beside()
+            ))
             .map_err(StoreError::sqlite("finding the drafts to upload"))?;
         statement
             .query_map(params![at, IDLE, BIG as i64, BIG_EVERY], |r| {

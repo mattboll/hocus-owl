@@ -246,12 +246,31 @@ pub(super) fn replace(
     message: &[u8],
 ) -> Result<u32, String> {
     let _hold = layer.hold();
+    let new_uid = join(layer, doveadm, uid, message)?;
+    doveadm.expunge("Drafts", uid)?;
+    Ok(new_uid)
+}
+
+/// "The phone" writes `message` as a draft of its own in the conversation
+/// of the draft `uid` of Drafts, which stays. The new one's UID.
+pub(super) fn beside(
+    layer: &Layer,
+    doveadm: &Doveadm,
+    uid: u32,
+    message: &[u8],
+) -> Result<u32, String> {
+    let _hold = layer.hold();
+    join(layer, doveadm, uid, message)
+}
+
+/// `message` saved into Drafts, `\Draft \Seen`, in the thread of the draft
+/// `uid`; the layer held by the caller.
+fn join(layer: &Layer, doveadm: &Doveadm, uid: u32, message: &[u8]) -> Result<u32, String> {
     let old = gmail_msgid(&doveadm.guid("Drafts", uid)?);
     let new_uid = doveadm.save("Drafts", message)?;
     doveadm.flag("Drafts", new_uid, "\\Draft \\Seen")?;
     let new = gmail_msgid(&doveadm.guid("Drafts", new_uid)?);
     layer.with_gmail(|s| s.join(new, old));
-    doveadm.expunge("Drafts", uid)?;
     Ok(new_uid)
 }
 
