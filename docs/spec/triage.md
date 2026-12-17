@@ -113,7 +113,14 @@ without).
   once, `j` and `k` included, as Gmail does (confirmed): a `Lu`
   record of origin `window`, marked as not undoable (z skips it; "Non
   lu" is its inverse), without a toast. Opening also ends "kept at the
-  top" and "revenu".
+  top" and "revenu". One exception (the maintainer, 2026-12-17): the
+  conversation the window opens by itself after a gesture (the next one
+  down, section 6) is not read by being shown. It is marked read once
+  the user acts in it (a scroll or a click in it, one of the reader's
+  keys, an answer) or stays on it 5 seconds, counted on the monotonic
+  clock while the window has the keyboard; until then it stays unread,
+  so that the last gesture of a run does not take a mail never read out
+  of bold (S14, S27). "Non lu" on it keeps it unread while it is shown.
 - **Non lu keeps the conversation at the top** of the inbox until it is
   opened or archived: a local mark only (the phone shows it unread at
   its date). It is S14's "two-minute snooze"; the mockup's "Dans 2
@@ -280,7 +287,8 @@ itself a record, which Annuler never picks (no redo).
   brut and Pas pour les agents. The Trash is in the batch bar only, as
   in the mockup.
 - **After a gesture on the open conversation**, the reader opens the
-  next one down the list (the previous at its end), as the mockup does.
+  next one down the list (the previous at its end), as the mockup does;
+  that one stays unread until it is the user's (section 2).
 - **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`4` in the
   picker; in its chooser, the arrows, the hour's digits and `↵`:
   section 8, #129), `#`, `z`, `* a` (tout cocher), `* n` (tout décocher). They
@@ -731,7 +739,7 @@ The maintainer's answers of 2026-11-22.
 7. **No "Ce qui attend"** in Sprint 6: the inbox stays by date.
 8. **No "La veille du concert"**: "Choisir une date…" covers S13.
 9. **"Lire et ranger" always reads and archives**, in the window and through MCP's `archive`; archiving without reading is not offered.
-10. **Opening a conversation marks it read** at once, `j`/`k` included; `z` does not undo an opening.
+10. **Opening a conversation marks it read** at once, `j`/`k` included; `z` does not undo an opening. The one the window opens by itself after a gesture is read only once the user acts in it or stays on it 5 seconds (2026-12-17).
 11. **"Non lu" keeps the conversation at the top** until it is opened or archived; the picker has no "Dans 2 minutes".
 12. **No importance rules**: "Toujours important" and "Jamais important" are dropped ("complexité inutile, géré avec l'assistant"). Important = written to you directly, or an agent's `Marqué important`, which "Pas important" removes.
 

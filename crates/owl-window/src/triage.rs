@@ -22,6 +22,11 @@ pub const TOAST: Duration = Duration::from_secs(10);
 /// motion): it goes once its time is over.
 pub const TICK: Duration = Duration::from_millis(250);
 
+/// How long he stays on a conversation the window opened by itself after
+/// a gesture before it is marked read as one he opened (section 2), the
+/// window having the keyboard.
+pub const STAY: Duration = Duration::from_secs(5);
+
 /// A gesture the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -178,7 +183,8 @@ pub enum Msg {
     Undone(Vec<(AccountId, Result<UndoAnswer, Problem>)>),
     /// The toast's ✕.
     Close,
-    /// The countdown moves.
+    /// Time went by: the countdown moves, and he stays on the
+    /// conversation the window opened by itself.
     Tick(Instant),
     /// Shift held or not: a box pressed with it checks a range.
     Shift(bool),

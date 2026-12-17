@@ -32,7 +32,8 @@ pub fn mail_id(message: LocalId) -> Id {
 }
 
 /// `content`, the conversation's scrollable, held on `opening` while the
-/// page opens on it; `on_settled` once the page is his.
+/// page opens on it; `on_settled` once the page is his; `on_touched` at
+/// each press or turn of the wheel in it, when asked for.
 pub struct Anchor<'a, Message, Theme, Renderer> {
     content: Element<'a, Message, Theme, Renderer>,
     scrollable: Id,
@@ -41,6 +42,7 @@ pub struct Anchor<'a, Message, Theme, Renderer> {
     opening: Option<LocalId>,
     mails: HashMap<Id, LocalId>,
     on_settled: Message,
+    on_touched: Option<Message>,
 }
 
 pub fn anchor<'a, Message, Theme, Renderer>(
@@ -57,6 +59,7 @@ pub fn anchor<'a, Message, Theme, Renderer>(
         opening: None,
         mails: mails.into_iter().map(|m| (mail_id(m), m)).collect(),
         on_settled,
+        on_touched: None,
     }
 }
 
@@ -64,6 +67,13 @@ impl<Message, Theme, Renderer> Anchor<'_, Message, Theme, Renderer> {
     /// The mail the page opens on, while it does.
     pub fn opening(mut self, opening: Option<LocalId>) -> Self {
         self.opening = opening;
+        self
+    }
+
+    /// What to say when he presses or scrolls in the conversation: asked
+    /// for while the window opened it by itself (triage.md, section 2).
+    pub fn on_touched(mut self, on_touched: Option<Message>) -> Self {
+        self.on_touched = on_touched;
         self
     }
 }
@@ -372,10 +382,16 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let over = cursor.is_over(layout.bounds());
-        let his = match event {
+        let touched = matches!(
+            event,
             Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. })
-            | Event::Touch(touch::Event::FingerPressed { .. }) => over,
+                | Event::Touch(touch::Event::FingerPressed { .. })
+        ) && cursor.is_over(layout.bounds());
+        if touched && let Some(on_touched) = &self.on_touched {
+            shell.publish(on_touched.clone());
+        }
+        let his = match event {
+            _ if touched => true,
             Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => !matches!(
                 key,
                 keyboard::Key::Named(

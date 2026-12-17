@@ -5,15 +5,16 @@
 //! toast, a search of three pages all checked, a refused record shown and
 //! sent again, a gesture waiting offline and the network's return.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use owl_link::{Event, GestureEvent, RecordState, Request};
 use owl_store::{EntryKind, Outcome, Pace, Rights, TargetResult, Who};
 use owl_types::{Actor, AgentName, AgentsDo, ConversationId, Gesture, GestureKind};
 use owl_window::link::LinkEvent;
 use owl_window::list::{self, Spot};
-use owl_window::triage::{Key, Msg};
-use owl_window::{Message, Window, search};
+use owl_window::triage::{Key, Msg, STAY};
+use owl_window::ui::motion::Pace as Hand;
+use owl_window::{Message, Window, reader, search};
 
 use crate::common::{
     self, AGENT_RECORD, Bench, FakeDaemon, Linked, Screen, id, linked, press, put_mail, run,
@@ -222,36 +223,185 @@ async fn each_control_sends_its_request_and_z_undoes_each_gesture() {
     );
 }
 
-/// After "Lire et ranger" on the conversation open, the list read again
-/// without it opens the next one down.
-#[tokio::test]
-async fn the_next_conversation_opens_after_a_gesture() {
-    let bench = Bench::new();
-    let (mut window, _fake, _link) = world(&bench).await;
-    let rows = conversations(&window);
+/// `conversation` opened by its row, then "Ranger": the background
+/// process recorded it (the store says so) and the list is read again.
+async fn range_open(window: &mut Window, bench: &Bench, conversation: ConversationId) {
     update(
-        &mut window,
-        Message::List(list::Message::Press(Spot::Conversation(rows[1]))),
+        window,
+        Message::List(list::Message::Press(Spot::Conversation(conversation))),
     )
     .await;
-    press(&mut window, "Ranger").await;
-    // The background process recorded it: the store says so.
+    press(window, "Ranger").await;
     let mut store = bench.writer("travail");
     store
         .record(
             &Who::user(),
-            &Gesture::on(GestureKind::Archive, vec![rows[1]]),
+            &Gesture::on(GestureKind::Archive, vec![conversation]),
             &rights(),
             &mut Pace::new(),
             Instant::now(),
         )
         .unwrap();
-    changed(&mut window).await;
+    changed(window).await;
+}
+
+/// After "Ranger" on the conversation open, the list read again without
+/// it opens the next one down.
+#[tokio::test]
+async fn the_next_conversation_opens_after_a_gesture() {
+    let bench = Bench::new();
+    let (mut window, _fake, _link) = world(&bench).await;
+    let rows = conversations(&window);
+    range_open(&mut window, &bench, rows[1]).await;
     assert!(!conversations(&window).contains(&rows[1]));
     assert_eq!(
         window.list().opened().map(|o| o.conversation),
         Some(rows[2])
     );
+}
+
+/// How many times the window said `conversation` opened.
+fn openings(fake: &FakeDaemon, conversation: ConversationId) -> usize {
+    asked(fake)
+        .iter()
+        .filter(|(name, on)| name == "opened" && on == &[conversation])
+        .count()
+}
+
+/// A conversation ranged, the one under it unread: the window, on a
+/// clock moved by hand and with the keyboard, opens that one by itself,
+/// and the reader has read it from the store.
+async fn opened_by_itself(window: &mut Window, bench: &Bench) -> (ConversationId, Hand) {
+    let clock = Hand::manual();
+    window.set_pace(clock.clone());
+    update(window, Message::Focused(true)).await;
+    let rows = conversations(window);
+    let unread = |c: &ConversationId| window.list().row_of(*c).is_some_and(|r| r.unread);
+    let at = (1..rows.len())
+        .find(|i| unread(&rows[*i]))
+        .expect("an unread conversation under another");
+    let (ranged, next) = (rows[at - 1], rows[at]);
+    range_open(window, bench, ranged).await;
+    assert_eq!(window.list().opened().map(|o| o.conversation), Some(next));
+    let shown = window.reader().shown().expect("a conversation shown");
+    assert_eq!(shown.conversation, next);
+    let read = shown.read.as_ref().and_then(|r| r.row.as_ref());
+    assert!(read.is_some_and(|row| row.unread), "read from the store");
+    (next, clock)
+}
+
+/// `by` went by on the window's clock, and it is told.
+async fn after(window: &mut Window, clock: &Hand, by: Duration) {
+    clock.advance(by);
+    update(window, Message::Triage(Msg::Tick(clock.now()))).await;
+}
+
+const SHORT: Duration = Duration::from_millis(1);
+
+/// The conversation the window opened by itself after a gesture is not
+/// read by being shown (triage.md, section 2; S14, S27), nor by `k` to
+/// another; one of the reader's keys in it marks it read, once.
+#[tokio::test]
+async fn the_conversation_opened_after_a_gesture_is_read_by_a_key_in_it() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) = world(&bench).await;
+    let (next, clock) = opened_by_itself(&mut window, &bench).await;
+    after(&mut window, &clock, STAY - SHORT).await;
+    assert_eq!(openings(&fake, next), 0, "shown, not his yet");
+    let scroll = Message::Reader(reader::Msg::Key(reader::Key::Scroll(40.0)));
+    update(&mut window, scroll.clone()).await;
+    update(&mut window, scroll).await;
+    assert_eq!(openings(&fake, next), 1);
+}
+
+/// He goes to another conversation without acting in it: it is left
+/// unread; opened by him later, it is read as any other.
+#[tokio::test]
+async fn the_conversation_opened_after_a_gesture_and_left_stays_unread() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) = world(&bench).await;
+    let (next, clock) = opened_by_itself(&mut window, &bench).await;
+    let other = *conversations(&window)
+        .iter()
+        .find(|c| **c != next)
+        .expect("another conversation");
+    let press = |c| Message::List(list::Message::Press(Spot::Conversation(c)));
+    update(&mut window, press(other)).await;
+    after(&mut window, &clock, STAY).await;
+    assert_eq!(openings(&fake, next), 0, "left unread");
+    update(&mut window, press(next)).await;
+    assert_eq!(openings(&fake, next), 1, "his: he opened it");
+}
+
+/// The wheel turned over it, as a press in it, marks it read.
+#[tokio::test]
+async fn the_conversation_opened_after_a_gesture_is_read_by_a_scroll_in_it() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) = world(&bench).await;
+    let (next, _clock) = opened_by_itself(&mut window, &bench).await;
+    // What the page says of the wheel turned at a point.
+    let wheel = |window: &Window, at: iced::Point| -> Vec<Message> {
+        let mut ui = common::simulator(window, (1280.0, 800.0));
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -40.0 },
+        })]);
+        ui.into_messages()
+            .filter(|m| matches!(m, Message::Reader(reader::Msg::Touched)))
+            .collect()
+    };
+    let (list, page) = (
+        iced::Point::new(400.0, 500.0),
+        iced::Point::new(1000.0, 500.0),
+    );
+    assert!(wheel(&window, list).is_empty(), "over the list: not in it");
+    let touched = wheel(&window, page);
+    assert_eq!(touched.len(), 1, "the page says his scroll");
+    for message in touched {
+        update(&mut window, message).await;
+    }
+    assert_eq!(openings(&fake, next), 1);
+    assert!(wheel(&window, page).is_empty(), "his now: no more said");
+}
+
+/// He stays on it: read after `STAY` with the keyboard; the time the
+/// window is without the keyboard is not spent on it.
+#[tokio::test]
+async fn the_conversation_opened_after_a_gesture_is_read_once_he_stayed_on_it() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) = world(&bench).await;
+    let (next, clock) = opened_by_itself(&mut window, &bench).await;
+    after(&mut window, &clock, STAY - SHORT).await;
+    assert_eq!(openings(&fake, next), 0);
+    update(&mut window, Message::Focused(false)).await;
+    after(&mut window, &clock, STAY * 3).await;
+    assert_eq!(openings(&fake, next), 0, "he is elsewhere");
+    update(&mut window, Message::Focused(true)).await;
+    after(&mut window, &clock, STAY - SHORT).await;
+    assert_eq!(openings(&fake, next), 0, "counted from his return");
+    after(&mut window, &clock, SHORT).await;
+    after(&mut window, &clock, STAY).await;
+    assert_eq!(openings(&fake, next), 1, "read, once");
+}
+
+/// "Non lu" on it: it stays unread while it is shown, however long.
+#[tokio::test]
+async fn non_lu_on_the_conversation_opened_after_a_gesture_keeps_it_unread() {
+    let bench = Bench::new();
+    let (mut window, fake, _link) = world(&bench).await;
+    let (next, clock) = opened_by_itself(&mut window, &bench).await;
+    key(&mut window, Key::Unread).await;
+    assert_eq!(
+        asked(&fake).last(),
+        Some(&("mark_unread".to_owned(), vec![next]))
+    );
+    after(&mut window, &clock, STAY).await;
+    update(
+        &mut window,
+        Message::Reader(reader::Msg::Key(reader::Key::Scroll(40.0))),
+    )
+    .await;
+    assert_eq!(openings(&fake, next), 0);
 }
 
 /// "Lire et ranger" on a fold opened moves the list's items under it up:

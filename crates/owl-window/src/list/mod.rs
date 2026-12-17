@@ -328,6 +328,10 @@ pub struct List {
     /// A gesture of this window takes these out of the list: when the
     /// open one is among them, the next one down opens, at this item.
     leaving: Option<(HashSet<ConversationId>, usize)>,
+    /// The conversation the list opened by itself, the open one gone by
+    /// a gesture: not his until he acts in it or stays on it (triage.md,
+    /// section 2).
+    unasked: Option<ConversationId>,
     motion: Motion,
     moves: Moves,
     /// The listing shown is this list's, read since it was shown: a new
@@ -365,6 +369,7 @@ impl List {
             width: view::WIDTH,
             checked: Checks::default(),
             leaving: None,
+            unasked: None,
             motion: Motion::default(),
             moves: Moves::default(),
             read_once: false,
@@ -484,6 +489,19 @@ impl List {
         self.opened
     }
 
+    /// The conversation open, when the list opened it by itself after a
+    /// gesture and it is not his yet.
+    pub fn unasked(&self) -> Option<ConversationId> {
+        self.opened
+            .map(|o| o.conversation)
+            .filter(|c| self.unasked == Some(*c))
+    }
+
+    /// He acted in the conversation open, or stayed on it.
+    pub fn his(&mut self) {
+        self.unasked = None;
+    }
+
     pub fn cursor(&self) -> Option<&Spot> {
         self.cursor.as_ref()
     }
@@ -548,6 +566,7 @@ impl List {
     /// A conversation opened from elsewhere than the list's rows (a reply's
     /// draft in Brouillons): the reader shows it, the cursor stays.
     pub fn open_elsewhere(&mut self, opened: Opened) {
+        self.unasked = None;
         self.opened = Some(opened);
     }
 
@@ -555,6 +574,7 @@ impl List {
     /// click): the reader shows it, and the cursor goes to its row when the
     /// list shows one.
     pub fn open_from_outside(&mut self, opened: Opened) -> Task<Message> {
+        self.unasked = None;
         self.opened = Some(opened);
         let row = self.items.iter().position(|item| {
             match item {
@@ -898,6 +918,7 @@ impl List {
         self.at = next;
         self.cursor = next.and_then(|i| self.spot_of(i));
         self.open_cursor();
+        self.unasked = self.opened.map(|o| o.conversation);
     }
 
     /// The first item on screen that is a row, a fold or a mail, and how
@@ -1290,9 +1311,10 @@ impl List {
         )
     }
 
-    /// The cursor's conversation in the reader; a fold opens no
-    /// conversation.
+    /// The cursor's conversation in the reader, as he opens it; a fold
+    /// opens no conversation.
     fn open_cursor(&mut self) {
+        self.unasked = None;
         self.opened = match (
             self.cursor.as_ref(),
             self.at.and_then(|at| self.items.get(at)),

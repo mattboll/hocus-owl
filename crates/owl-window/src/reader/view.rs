@@ -44,6 +44,9 @@ pub struct Cx<'a> {
     /// The desktop's reduced motion: a still spinner, no carry after a
     /// flick.
     pub still: bool,
+    /// The window opened the conversation by itself after a gesture, and
+    /// it is not his yet: his first press or scroll in it is said.
+    pub unasked: bool,
 }
 
 impl Cx<'_> {
@@ -177,7 +180,8 @@ impl Reader {
             shown.mails.iter().map(|m| m.read.id),
             Msg::Settled,
         )
-        .opening(shown.to_read.filter(|_| shown.opening));
+        .opening(shown.to_read.filter(|_| shown.opening))
+        .on_touched(cx.unasked.then_some(Msg::Touched));
         let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
         if let Some(status) = self.status(cx) {
             layers = layers.push(

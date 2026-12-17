@@ -528,8 +528,10 @@ impl Window {
             );
         }
         // The toast goes once its time is over; frames move its
-        // countdown, but with reduced motion, where it is still.
-        if self.triage.toast.is_some() && self.still() {
+        // countdown, but with reduced motion, where it is still. The time
+        // he stays on a conversation the window opened by itself is
+        // counted so too.
+        if (self.triage.toast.is_some() && self.still()) || self.stays() {
             all.push(
                 iced::time::every(crate::triage::TICK)
                     .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
@@ -684,7 +686,13 @@ impl Window {
             Message::Sending(msg) => self.on_sending(msg),
             // A sheet open takes the keyboard.
             Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
-            Message::Write(write) => self.write(write),
+            Message::Write(write) => {
+                // An answer to the conversation shown: he acts in it.
+                if write != Write::New {
+                    self.his();
+                }
+                self.write(write)
+            }
             Message::LinkSeen => {
                 self.bad_link = false;
                 Task::none()
@@ -752,6 +760,11 @@ impl Window {
             }
             Message::Triage(msg) => self.on_triage(msg),
             Message::Reader(msg) => {
+                // A press or a scroll in the conversation, a key of the
+                // reader's: he acts in it.
+                if matches!(msg, reader::Msg::Touched | reader::Msg::Key(_)) {
+                    self.his();
+                }
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
             }
@@ -766,6 +779,7 @@ impl Window {
             }
             Message::Focused(on) => {
                 self.focused = on;
+                self.staying_focused(on);
                 self.on_a11y(A11yMsg::Focused(on))
             }
             Message::Close => self.close("its frame's close"),
@@ -1254,6 +1268,7 @@ impl Window {
                 .shown()
                 .and_then(|shown| self.sending.going_in(&shown.account, shown.conversation)),
             still: self.still(),
+            unasked: self.unasked().is_some(),
         }
     }
 
