@@ -20,6 +20,9 @@
 //! its Message-ID and size wherever the store does not ([`leaving`], #236):
 //! an `APPEND` whose answer was lost leaves no stray copy behind, and an
 //! upload "to verify" whose draft ended meanwhile still looks for its own.
+//! An `APPEND` answered whose place the server then does not say (Gmail
+//! without its id for it) is "to verify" too, never refused, and its bytes
+//! count in the day's uploads from that answer ([`to_verify`], #237).
 //!
 //! Nothing is ever expunged or flagged `\Deleted`: drafts go on the server
 //! only where it moves (MOVE), says where (UIDPLUS), and announces a
@@ -191,7 +194,7 @@ impl<S: Storage> Sender<'_, S> {
             self.store(move |s| s.draft_record_done(id)).await?;
             return Ok(());
         };
-        let draft = up.draft;
+        let (draft, number) = (up.draft, up.number);
         let read = self.read_drafts(session, server, drafts).await?;
         let folder = Folder {
             server,
@@ -218,10 +221,8 @@ impl<S: Storage> Sender<'_, S> {
         if let Some((&first, rest)) = mine.split_first() {
             kept = first;
             extra.extend_from_slice(rest);
-            let at = self.identity(session, folder, first).await?;
-            let number = up.number;
-            self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
-                .await?;
+            self.store(move |s| s.version_taken(draft, number)).await?;
+            self.confirmed(session, folder, &up, first).await?;
         } else {
             match decide(&up.lineage, entries, server.gmail) {
                 Decision::Upload => {}
@@ -268,15 +269,18 @@ impl<S: Storage> Sender<'_, S> {
                 }
                 Err(e) => return Err(self.stop(failure(e, None), true)),
             };
+            // The server took it: its bytes count in the day's uploads
+            // from this answer, whatever it then says of where it is.
+            self.store(move |s| s.version_taken(draft, number)).await?;
             let uid = match appended.uid {
                 Some((_, uid)) => uid,
                 None => {
                     let found = session
                         .find_by_marker(&up.message_id)
                         .await
-                        .map_err(|e| self.stop(failure(e, None), true))?;
+                        .map_err(|e| to_verify(draft, self.stop(failure(e, None), true)))?;
                     let Some(&uid) = found.first() else {
-                        return Err(Stop::Uncertain(crate::copy::CopyError::Unusable(
+                        return Err(Stop::Uncertain(CopyError::Unusable(
                             "a draft appended that Drafts does not show",
                         )));
                     };
@@ -293,10 +297,7 @@ impl<S: Storage> Sender<'_, S> {
                 read: &unread,
                 ..folder
             };
-            let at = self.identity(session, fresh, uid).await?;
-            let number = up.number;
-            self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
-                .await?;
+            self.confirmed(session, fresh, &up, uid).await?;
             self.step_done(id, &mut step, Vec::new()).await?;
         }
         // The versions it replaced, then any other copy of ours, of it or
@@ -316,6 +317,27 @@ impl<S: Storage> Sender<'_, S> {
             draft = draft.0,
             "a draft's version on the server"
         );
+        Ok(())
+    }
+
+    /// The upload's version is in Drafts at `uid` (its `APPEND` answered
+    /// OK, or found by its Message-ID): the store keeps where, and it is
+    /// the draft's base. A server that does not say where (Gmail without
+    /// its id for it) leaves the record "to verify" ([`to_verify`]).
+    async fn confirmed(
+        &self,
+        session: &mut GestureSession,
+        folder: Folder<'_>,
+        up: &Upload,
+        uid: u32,
+    ) -> Result<(), Stop> {
+        let (draft, number) = (up.draft, up.number);
+        let at = self
+            .identity(session, folder, uid)
+            .await
+            .map_err(|stop| to_verify(draft, stop))?;
+        self.store_draft(move |s| s.version_appended(draft, number, &at.0, at.1))
+            .await?;
         Ok(())
     }
 
@@ -589,6 +611,27 @@ impl<S: Storage> Sender<'_, S> {
             Ok(Err(e)) => Err(Stop::Refuse(e.to_string())),
             Err(e) => Err(Stop::Store(e.into())),
         }
+    }
+}
+
+/// How an upload stops once the server holds its version (its `APPEND`
+/// answered OK, or found by its Message-ID), for what the server then left
+/// unsaid: never refused, but "to verify", for the next connection to find
+/// the version by its Message-ID. Refused, its draft would be due again and
+/// appended once more at each pass, a copy each time (#237).
+fn to_verify(draft: DraftId, stop: Stop) -> Stop {
+    match stop {
+        Stop::Refuse(why) => {
+            tracing::warn!(
+                draft = draft.0,
+                why,
+                "the server holds a draft's version and did not say where: to verify"
+            );
+            Stop::Uncertain(CopyError::Unusable(
+                "a draft appended whose place the server did not say",
+            ))
+        }
+        stop => stop,
     }
 }
 

@@ -389,8 +389,9 @@ untouched draft, above). A draft whose message exceeds 1 MB (attachments, mostly
 goes only when the composer closes and at most every 10 minutes while
 it is open: IMAP sends the whole message each time, and Gmail allows
 500 MB of upload a day (SYNC-50). Uploads of the day are counted from
-the journal; past 300 MB in 24 hours, drafts wait here, said in the
-foot ("Gardé ici ; ira sur Gmail demain").
+the versions the server took, each from its APPEND's answer, whether or
+not the server then said where it is (#237); past 300 MB in 24 hours,
+drafts wait here, said in the foot ("Gardé ici ; ira sur Gmail demain").
 
 **How, on Gmail** (spike 7, decision 0002), each upload is one journal
 record (`save_draft`, the user's or the agent's, not undoable: the
@@ -422,6 +423,14 @@ Never a second APPEND while the first may be in flight. A record left
 `checking` whose draft ended meanwhile (sent, discarded) still looks for
 its copy, which goes to `\Trash` (#236; before, it ended without
 looking, and the copy stayed in Drafts, unseen here).
+
+**An APPEND answered without its id** (#237: no `APPENDUID` and nothing
+under the marker yet, or Gmail not saying the version's `X-GM-MSGID`)
+leaves the record `checking` as well, never refused: the server holds the
+version, and a refused record would leave its draft due again, appended
+once more at each pass. The next connection finds it by its marker, as
+above. Three such rounds end the record, as any other (SYNC-14); the copy
+left then leaves Drafts with the next upload (below).
 
 **No stray copy of ours** (#236): at each upload, at Supprimer and at a
 send's end, every message of Drafts that is a version of the draft, but

@@ -612,6 +612,20 @@ impl Store {
         draft_of_record(&self.db, record)
     }
 
+    /// The server took version `number`: its `APPEND` answered OK, or its
+    /// copy found in Drafts. Its bytes count in the day's uploads from now
+    /// on ([`Store::uploaded_since`]), though the server has not said where
+    /// it is yet, and may never (#237).
+    pub fn version_taken(&mut self, draft: DraftId, number: u32) -> Result<(), StoreError> {
+        self.db
+            .execute(
+                "UPDATE draft_versions SET appended = 1 WHERE draft = ?1 AND number = ?2",
+                params![draft.0, number],
+            )
+            .map(|_| ())
+            .map_err(StoreError::sqlite("keeping a version taken"))
+    }
+
     /// Version `number` appended: on the server, its conversation kept;
     /// the draft's base now ([`Store::version_on_server`]).
     pub fn version_appended(
@@ -956,13 +970,15 @@ impl Store {
     }
 
     /// Bytes of our versions uploaded since `since` (seconds, UTC): the
-    /// day's count against [`DAY_BYTES`].
+    /// day's count against [`DAY_BYTES`]. A version counts once the server
+    /// took it ([`Store::version_taken`]), and wherever the store knows it
+    /// there: a copy found later, its `APPEND`'s answer lost.
     pub fn uploaded_since(&self, since: i64) -> Result<u64, StoreError> {
         self.db
             .query_row(
                 "SELECT coalesce(sum(size), 0) FROM draft_versions
                  WHERE written = 'here' AND saved_at >= ?1
-                   AND state IN ('on_server', 'replaced', 'trashed')",
+                   AND (appended = 1 OR state IN ('on_server', 'replaced', 'trashed'))",
                 params![since],
                 |r| r.get::<_, i64>(0),
             )

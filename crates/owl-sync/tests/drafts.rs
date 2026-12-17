@@ -4,7 +4,8 @@
 //! with no `\Deleted`, `EXPUNGE` nor `CLOSE` anywhere (SYNC-12, CONT-37);
 //! an `APPEND` whose answer was lost is found by its marker, never sent
 //! twice (SYNC-14), and its copy leaves Drafts though its draft was sent or
-//! discarded meanwhile (#236); the phone's version taken, or the conflict raised and
+//! discarded meanwhile (#236); one answered without Gmail's id is found the
+//! same way, its bytes counted at once (#237); the phone's version taken, or the conflict raised and
 //! answered three ways (SYNC-13, S16); Supprimer and its undo; a server
 //! without MOVE keeps drafts here.
 
@@ -220,6 +221,57 @@ async fn sync_14_an_append_not_taken_goes_once_more() {
     assert_eq!(appends(&lot.commands_since(from)), 1);
     assert_eq!(lot.record_of(record).await.state, RecordState::Done);
     assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+}
+
+/// #237: the APPEND answered, and Gmail does not say its id for the
+/// version: "to verify", not refused (its draft would be due again, and
+/// appended again), and its bytes in the day's count at once. The next
+/// connection finds it by its Message-ID: no second APPEND, one draft.
+#[tokio::test]
+async fn an_append_whose_id_gmail_did_not_say_is_verified_never_sent_again() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    let record = upload(&lot, draft, "v1.noid@example.com", None).await;
+    let size = version("v1.noid@example.com", None, "texte").len() as u64;
+    let uploaded = || async {
+        lot.storage
+            .run(|s| s.uploaded_since(0))
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(uploaded().await, 0);
+    lot.bench.proxy.hide_in_answers("UID FETCH", "X-GM-MSGID");
+    assert!(lot.send().await.is_err());
+    assert_eq!(appends(&lot.bench.proxy.commands()), 1);
+    assert_eq!(lot.record_of(record).await.state, RecordState::Checking);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert!(state_of(&lot, draft).await.base.is_none());
+    assert_eq!(uploaded().await, size, "counted from the APPEND's answer");
+    assert!(
+        due(&lot).await.is_empty(),
+        "no upload beside the one to verify"
+    );
+
+    lot.bench.proxy.show_all();
+    let from = lot.bench.proxy.commands().len();
+    lot.sent().await;
+    let after = lot.commands_since(from);
+    assert_eq!(appends(&after), 0, "{:?}", changing(&after));
+    assert!(
+        after
+            .iter()
+            .any(|c| c.line.contains("rfc822msgid:<v1.noid@example.com>")),
+        "searched by its marker"
+    );
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert!(state_of(&lot, draft).await.base.is_some());
+    assert_eq!(uploaded().await, size, "once");
+    assert!(due(&lot).await.is_empty());
+    nothing_deleted(&lot.bench.proxy.commands());
 }
 
 /// A draft's first upload left "to verify": the APPEND done, its answer

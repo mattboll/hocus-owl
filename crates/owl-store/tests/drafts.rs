@@ -1244,6 +1244,33 @@ fn an_unconfirmed_upload_makes_the_draft_s_end_look_on_the_server() {
     assert_eq!(store.record_sent_draft(draft).unwrap(), None);
 }
 
+/// #237 (writing.md section 4): a version counts in the day's uploads once
+/// the server took it, though it has not said where it is; built only, it
+/// does not; its place known later, it counts once.
+#[test]
+fn a_version_the_server_took_counts_in_the_day_s_uploads() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    let bytes = b"Subject: x\r\n\r\nx\r\n";
+    let size = bytes.len() as u64;
+    let draft = new_message(&mut store);
+    let (_, number) = store
+        .record_version(&Who::user(), draft, "<v1@example.org>", bytes, 1)
+        .unwrap();
+    assert_eq!(store.uploaded_since(0).unwrap(), 0, "built, not gone");
+    store.version_taken(draft, number).unwrap();
+    assert_eq!(store.uploaded_since(0).unwrap(), size);
+    assert_eq!(
+        store.uploaded_since(i64::MAX / 2).unwrap(),
+        0,
+        "not today's"
+    );
+    store
+        .version_appended(draft, number, &Base::Gmail(owl_types::GmMsgId(77)), None)
+        .unwrap();
+    assert_eq!(store.uploaded_since(0).unwrap(), size, "once");
+}
+
 /// The user's draft as the composer opens it, with what the opening puts
 /// there and nothing of his.
 fn opened(store: &mut Store, draft: &NewDraft) -> DraftId {
