@@ -380,6 +380,226 @@ async fn sync_13_a_conflict_answered_keep_both() {
     conflict(Keep::Both).await;
 }
 
+/// "The phone" writes a draft of its own beside ours, the one in Drafts,
+/// which stays there (#235). The UIDs in Drafts: ours, the phone's.
+fn phone_writes_beside(lot: &Lot<'_>) -> (u32, u32) {
+    let uids = lot.bench.dovecot.uids("Drafts");
+    assert_eq!(uids.len(), 1);
+    let phone = version("own.phone@example.com", None, "Écrit sur le téléphone");
+    let beside = lot
+        .bench
+        .proxy
+        .gmail_layer()
+        .draft_beside(&lot.bench.dovecot, uids[0], &phone);
+    assert_eq!(lot.bench.dovecot.uids("Drafts"), [uids[0], beside]);
+    (uids[0], beside)
+}
+
+/// #235 (writing.md section 4): a reply of ours with nothing written in
+/// it, on the server, and the phone writes its own draft in the same
+/// conversation. Once the copy brought it, ours is due, once; its record
+/// appends nothing: our version is moved to the Trash, the phone's becomes
+/// the draft, and no command names it.
+#[tokio::test]
+async fn a_draft_with_nothing_written_yields_to_the_one_written_beside_it() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.seed(72, 1);
+    lot.copy().await;
+    let draft = reply(&lot, "").await;
+    upload(
+        &lot,
+        draft,
+        "v1.beside@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert!(due(&lot).await.is_empty(), "in step");
+
+    let (ours, phone) = phone_writes_beside(&lot);
+    assert!(due(&lot).await.is_empty(), "not copied yet");
+    lot.catch_up().await;
+    assert_eq!(due(&lot).await, [draft], "a draft written beside it");
+
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v2.beside@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    assert!(due(&lot).await.is_empty(), "its record waits");
+    lot.sent().await;
+    let after = lot.commands_since(from);
+    assert_eq!(appends(&after), 0);
+    let changes = changing(&after);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert!(
+        changes[0].starts_with(&format!("UID MOVE {ours} ")),
+        "ours to the Trash, the phone's not touched: {changes:?}"
+    );
+    assert_eq!(lot.bench.dovecot.uids("Drafts"), [phone]);
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
+    let kept = state_of(&lot, draft).await;
+    assert_eq!(kept.fields.text, "Écrit sur le téléphone");
+    assert!(!kept.changed_since_base);
+    assert!(elsewhere(&lot, draft).await.is_some_and(|o| o.taken));
+    // One draft in the list, and nothing due again, copied or not.
+    assert!(due(&lot).await.is_empty());
+    lot.catch_up().await;
+    assert!(due(&lot).await.is_empty());
+    let listed = lot.storage.run(|s| s.drafts()).await.unwrap().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+/// #235: two drafts of ours in one conversation, one of them with nothing
+/// written, are not written elsewhere: each is uploaded, none yields, no
+/// conflict, and the copy bringing them back makes none due.
+#[tokio::test]
+async fn two_drafts_of_ours_in_a_conversation_are_left_alone() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.seed(72, 1);
+    lot.copy().await;
+    let (empty, written) = (reply(&lot, "").await, reply(&lot, "Écrit ici").await);
+    upload(
+        &lot,
+        empty,
+        "v1.empty@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    upload(
+        &lot,
+        written,
+        "v1.written@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(appends(&lot.bench.proxy.commands()), 2);
+    lot.catch_up().await;
+    assert!(due(&lot).await.is_empty());
+    // Each uploaded again beside the other: in step, appended.
+    upload(
+        &lot,
+        empty,
+        "v2.empty@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    upload(
+        &lot,
+        written,
+        "v2.written@example.com",
+        Some("m1.s72@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(appends(&lot.bench.proxy.commands()), 4);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 2);
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 2);
+    for draft in [empty, written] {
+        let kept = state_of(&lot, draft).await;
+        assert_eq!(kept.state, DraftState::Open);
+        assert_eq!(elsewhere(&lot, draft).await, None);
+    }
+    assert_eq!(state_of(&lot, empty).await.fields.text, "");
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+/// A reply of ours to the mail 1 of seed 72, copied before, with `text`.
+async fn reply(lot: &Lot<'_>, text: &str) -> DraftId {
+    let (conversation, answered) = (lot.conversation(72, 1), lot.local(72, 1));
+    let fields = fields(text);
+    lot.storage
+        .run(move |s| {
+            s.create_draft(
+                &Who::user(),
+                &NewDraft {
+                    mode: DraftMode::Reply,
+                    conversation: Some(conversation),
+                    answered: Some(answered),
+                    from: Person {
+                        name: Some("Moi".to_owned()),
+                        address: ME.to_owned(),
+                    },
+                    fields,
+                    in_reply_to: Some("m1.s72@example.com".to_owned()),
+                    references: vec!["m1.s72@example.com".to_owned()],
+                },
+                &user_rights(),
+                &mut Pace::new(),
+                Instant::now(),
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .draft
+}
+
+/// #235: ours written, and the phone writes its own draft in the same
+/// conversation: nothing appended nor moved, the conflict raised with both
+/// texts; "Garder celle-ci" uploads ours and moves both others to the
+/// Trash.
+#[tokio::test]
+async fn a_written_draft_beside_one_written_elsewhere_raises_the_conflict() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Gmail);
+    lot.copy().await;
+    let draft = new_draft(&lot, "Écrit ici").await;
+    upload(&lot, draft, "v1.written@example.com", None).await;
+    lot.sent().await;
+    phone_writes_beside(&lot);
+
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v2.written@example.com",
+        Some("v1.written@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    let after = lot.commands_since(from);
+    assert_eq!(appends(&after), 0);
+    assert!(changing(&after).is_empty(), "{after:?}");
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 2);
+    let kept = state_of(&lot, draft).await;
+    assert_eq!(kept.state, DraftState::Conflict);
+    assert_eq!(kept.fields.text, "Écrit ici");
+    let shown = elsewhere(&lot, draft).await.expect("the other side");
+    assert!(!shown.taken);
+    assert_eq!(shown.fields.text, "Écrit sur le téléphone");
+
+    lot.storage
+        .run(move |s| s.resolve_conflict(draft, Keep::Mine))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(due(&lot).await, [draft]);
+    let from = lot.bench.proxy.commands().len();
+    upload(
+        &lot,
+        draft,
+        "v3.written@example.com",
+        Some("v1.written@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(appends(&lot.commands_since(from)), 1);
+    assert_eq!(lot.bench.dovecot.uids("Drafts").len(), 1);
+    assert_eq!(lot.bench.dovecot.uids("Trash").len(), 2);
+    assert_eq!(state_of(&lot, draft).await.fields.text, "Écrit ici");
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
 /// Supprimer: the versions to the Trash; Annuler after: the draft back
 /// here and uploaded once, as a new draft.
 #[tokio::test]

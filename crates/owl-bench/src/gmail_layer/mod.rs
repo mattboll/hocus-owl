@@ -305,6 +305,15 @@ impl GmailControl<'_> {
             .unwrap_or_else(|e| panic!("the phone could not replace draft {uid}: {e}"))
     }
 
+    /// "The phone" writes `message` as a draft of its own beside the draft
+    /// `uid` of Drafts: a new message, `\Draft \Seen`, with a new
+    /// `X-GM-MSGID` in the same thread, the old one left there. Its UID in
+    /// Drafts.
+    pub fn draft_beside(&self, dovecot: &Dovecot<'_>, uid: u32, message: &[u8]) -> u32 {
+        drafts::beside(&self.proxy.layer(), &dovecot.doveadm_handle(), uid, message)
+            .unwrap_or_else(|e| panic!("the phone could not write beside draft {uid}: {e}"))
+    }
+
     /// All Mail left out of `LIST` and `STATUS`, and unknown by its name,
     /// as when the user unticks "Show in IMAP" (SYNC-30).
     pub fn hide_all_mail(&self, hide: bool) {

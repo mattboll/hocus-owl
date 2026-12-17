@@ -1345,6 +1345,45 @@ fn a_v18_store_migrates_to_v19_and_its_drafts_are_not_untouched() {
     assert_eq!(states, ["closed", "closed"]);
 }
 
+/// Migration 0020 (#235) on a v19 store with a draft on the server: every
+/// row kept, and no draft written elsewhere read for it yet.
+#[test]
+fn a_v19_store_migrates_to_v20_and_no_draft_beside_was_read() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..19]).unwrap(), 19);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state,
+                             base_gm_msgid, changed_since_base)
+             VALUES (4, 'user', 'reply', 'bob@example.org', 1700000000, 1700000000, 'closed',
+                     77, 0);",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let mut store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v19 row changed");
+    let read: i64 = sql
+        .query_row("SELECT sum(beside_read) FROM drafts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(read, 0);
+    // In step and alone in its conversation: not due.
+    store.set_server_drafts(true).unwrap();
+    assert!(store.drafts_due(i64::MAX / 2).unwrap().is_empty());
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();
