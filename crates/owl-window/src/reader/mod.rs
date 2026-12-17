@@ -360,6 +360,9 @@ pub enum Msg {
     /// The page is his: he scrolled, clicked or typed, or it settled on
     /// the mail to read.
     Settled,
+    /// He pressed or scrolled in a conversation the window opened by
+    /// itself: the window marks it read (triage.md, section 2).
+    Touched,
     /// "Réessayer" on a mail the reader could not draw.
     Retry(LocalId),
     OpenInGmail,
@@ -1003,7 +1006,9 @@ impl Reader {
             }
             Msg::Done => Task::none(),
             // The window's.
-            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } | Msg::Compose(_) => Task::none(),
+            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } | Msg::Compose(_) | Msg::Touched => {
+                Task::none()
+            }
         }
     }
 
