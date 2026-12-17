@@ -47,7 +47,7 @@ pub enum Icon {
     /// An account that never tells.
     BellOff,
     Play,
-    /// A box with its lid: "Lire et ranger".
+    /// A box with its lid: "Ranger".
     Archive,
     /// Plus tard; a gesture waiting.
     Clock,

@@ -80,7 +80,7 @@ pub enum Msg {
     OpenServers(AccountId),
     /// `?`: the keyboard sheet.
     OpenKeys,
-    /// "Annuler", "Plus tard", Escape, a click outside.
+    /// "Annuler", "Pas maintenant", Escape, a click outside.
     Close,
     Add(add::Msg),
     Reconnect(reconnect::Msg),

@@ -185,7 +185,7 @@ impl List {
         let archive = Node::new(
             format!("{key}:archive"),
             Role::Button,
-            triage::READ_AND_ARCHIVE.get(lang),
+            triage::ARCHIVE.get(lang),
         );
         let archive = acts.click(archive, Message::ArchiveFold(fold.source.clone()));
         let mut node = Node::new(key, Role::Row, name)
@@ -312,7 +312,7 @@ pub(crate) fn row_tools<M: Clone>(
     } else if row.inbox {
         (
             Act::Archive,
-            triage::READ_AND_ARCHIVE,
+            triage::ARCHIVE,
             "archive",
             Some(shortcut::ARCHIVE),
         )
@@ -320,16 +320,11 @@ pub(crate) fn row_tools<M: Clone>(
         (Act::ToInbox, triage::TO_INBOX, "to-inbox", None)
     };
     let second = if row.unread {
-        (
-            Act::Read,
-            triage::MARK_READ,
-            "read",
-            Some(shortcut::read(lang)),
-        )
+        (Act::Read, triage::READ, "read", Some(shortcut::read(lang)))
     } else {
         (
             Act::Unread,
-            triage::KEEP_UNREAD,
+            triage::UNREAD,
             "unread",
             Some(shortcut::unread(lang)),
         )
@@ -390,7 +385,7 @@ pub(crate) fn batch_bar<M: Clone>(
         Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox", None),
         _ => (
             Act::Archive,
-            triage::READ_AND_ARCHIVE,
+            triage::ARCHIVE,
             "archive",
             Some(shortcut::ARCHIVE),
         ),

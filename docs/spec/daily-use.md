@@ -137,14 +137,14 @@ and body are said there.
   `Plus tard/<tomorrow>` once it passes midnight (a click at 21:30 comes
   back tomorrow 0:30), as the picker's chooser does (triage.md section
   8).
-- **"Ranger"** (`archive`): "Lire et ranger" (triage.md, confirmed
+- **"Ranger"** (`archive`): the window's "Ranger" (triage.md, confirmed
   choice 9: it reads and archives).
 - Both are **the user's own gestures**, as if made in the window: one
   journal record each, written by the background process's writer
   before anything is sent, sent by the sender, waiting offline as any
   gesture (triage.md sections 2–4). They act on the messages the
   notification showed, never "the conversation now": a message arrived
-  since stays in the inbox (as a fold's "Lire et ranger", triage.md
+  since stays in the inbox (as a fold's "Ranger", triage.md
   section 7).
 - **Their undo.** The server closes the notification when its button is
   pressed; hocus-owl then sends a short one: "Revient à 11:52" (or
@@ -1146,8 +1146,8 @@ release build of sprint/7).
 
 - **Every control that shows no words** gets a tip with its words from
   the catalogue and, when it has one, its key, drawn as the kit's key
-  hint: "Transférer `f`", "Lire et ranger `e`", "Plus tard `b`",
-  "Marquer lu `⇧I`", "Non lu, garder en haut `⇧U`", "Remettre dans la
+  hint: "Transférer `f`", "Ranger `e`", "Plus tard `b`",
+  "Lu `⇧I`", "Non lu `⇧U`", "Remettre dans la
   boîte", "Revenir à la liste `u`", "Ajouter un compte", "Retirer Claire
   Dumas" (a chip's ✕), "Retirer devis-v3.pdf" (a file's ✕), "Effacer la
   recherche `Échap`", "Fermer `Échap`" (a sheet's ✕), "Cocher `x`".

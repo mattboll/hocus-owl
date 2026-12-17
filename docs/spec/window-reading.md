@@ -41,7 +41,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 |---|---|
 | S1, S2, S3 | "Ajouter un compte" (the desktop's accounts or an IMAP server), "Avant de copier", the copy panel; accounts apart; on-demand accounts caught up when opened |
 | S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's: [daily-use](daily-use.md) section 4) |
-| S8, in part | Automated mail folded by source, counted, opened, every mail read ("Lire et ranger" and the detail an agent adds are Sprint 6's) |
+| S8, in part | Automated mail folded by source, counted, opened, every mail read ("Ranger" and the detail an agent adds are Sprint 6's) |
 | S21, S22, S23 | Search with chips, scope and years; offline reading and search |
 | S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the two checks |
 | S32, S33 | Account settings, agents' read rights, set apart by rule, sender, domain or hand, the kill switch, removing an account |
@@ -431,7 +431,7 @@ language, results and paging, the user's audience).
 Three steps in one sheet (decision 0006; the mockup puts the desktop's
 accounts and any IMAP server on equal footing).
 
-1. **Which account.** "Un compte des comptes en ligne de ton bureau":
+1. **Which account.** "Un compte des comptes en ligne de GNOME":
    GNOME's accounts with mail (`desktop_accounts`), address and "Gmail"
    or "Google Workspace", those added greyed. "Ton compte n'y est pas ?
    L'ajouter aux comptes en ligne" starts GNOME's Settings there
@@ -476,7 +476,7 @@ est reconnecté"; the copy resumes where it was.
   reconnecter". **Nom**, **Couleur** (the window follows at once), **"Ce
   compte"** (the three modes).
 - **"Ce que les agents (MCP) peuvent lire dans <compte>"**: "Tout",
-  "Tout, sauf ce qui est mis à part", "Rien" (a new account's). "Ce
+  "Tout, sauf ce qui n'est pas pour les agents", "Rien" (a new account's). "Ce
   qu'ils peuvent faire" is absent, not greyed, until Sprint 6 brings
   agents' gestures (the maintainer's answer).
 - With "Tout, sauf…": "Les mots de passe, codes et clés" and "Ce qui est
@@ -680,7 +680,7 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 
 | What | When |
 |---|---|
-| Triage, checkboxes, "Lire et ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
+| Triage, checkboxes, "Ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
 | The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7; `mailto:` Sprint 8 ([daily-use](daily-use.md) section 6) |
 | Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8: [daily-use](daily-use.md) section 1; quiet hours dropped (2026-11-25) |
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |

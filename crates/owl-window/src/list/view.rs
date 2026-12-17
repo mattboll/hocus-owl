@@ -409,7 +409,7 @@ impl List {
         .on_press(Message::Press(spot));
         let piece = if cx.offers.archive {
             piece.archive(
-                triage::READ_AND_ARCHIVE.get(cx.lang),
+                triage::ARCHIVE.get(cx.lang),
                 Message::ArchiveFold(fold.source.clone()),
             )
         } else {
@@ -552,7 +552,7 @@ pub(crate) fn fold_line(fold: &owl_store::Fold) -> String {
 
 /// The first gesture of the batch bar for `rows` checked: "Remettre"
 /// when all are in the trash, "Remettre dans la boîte" when none is in
-/// the inbox, else "Lire et ranger".
+/// the inbox, else "Ranger".
 pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
     if rows.is_empty() {
         Act::Archive
@@ -567,7 +567,7 @@ pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
     }
 }
 
-/// A row's actions on hover (section 6): "Lire et ranger", or "Remettre
+/// A row's actions on hover (section 6): "Ranger", or "Remettre
 /// dans la boîte" out of the inbox, or "Remettre" out of the trash; Plus
 /// tard (its picker), but in the trash; "Lu", or "Non lu" once read. Each
 /// says its words and key on hover (daily-use.md, section 9).
@@ -589,7 +589,7 @@ pub(crate) fn with_actions<Message>(
     } else if !row.inbox {
         r.action(Icon::Inbox, said(triage::TO_INBOX), act(Act::ToInbox))
     } else if offers.archive {
-        let hint = said(triage::READ_AND_ARCHIVE).key(key::ARCHIVE);
+        let hint = said(triage::ARCHIVE).key(key::ARCHIVE);
         r.action(Icon::Archive, hint, act(Act::Archive))
     } else {
         r
@@ -599,10 +599,10 @@ pub(crate) fn with_actions<Message>(
         r = r.action(Icon::Clock, hint, later);
     }
     if row.unread {
-        let hint = said(triage::MARK_READ).key(key::read(lang));
+        let hint = said(triage::READ).key(key::read(lang));
         r.action(Icon::Check, hint, act(Act::Read))
     } else {
-        let hint = said(triage::KEEP_UNREAD).key(key::unread(lang));
+        let hint = said(triage::UNREAD).key(key::unread(lang));
         r.action(Icon::Unread, hint, act(Act::Unread))
     }
 }
@@ -619,7 +619,7 @@ pub(crate) fn check_hint(lang: Lang) -> ui::Hint {
 /// `described::batch_bar`.
 pub(crate) struct Batch<M> {
     pub n: u64,
-    /// "Lire et ranger", "Remettre dans la boîte" or "Remettre".
+    /// "Ranger", "Remettre dans la boîte" or "Remettre".
     pub first: Act,
     /// What the accounts checked let the window offer.
     pub offers: Offers,
@@ -702,7 +702,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
         ),
         _ if !offers.archive => None,
         _ => Some(
-            ui::button(look, triage::READ_AND_ARCHIVE.get(lang))
+            ui::button(look, triage::ARCHIVE.get(lang))
                 .small()
                 .primary()
                 .icon(Icon::Archive)

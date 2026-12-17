@@ -907,7 +907,7 @@ fn kept_said(lang: Lang, settings: &AccountSettings, gmail: bool, size: &str) ->
     }
 }
 
-/// "Dans Travail, 4 conversations sont mises à part", and the whole
+/// "Dans Travail, 4 conversations ne sont pas pour les agents", and the whole
 /// sentence with its reasons.
 fn apart_said(lang: Lang, name: &str, counts: &ApartCounts) -> (String, String) {
     let n = counts.conversations;

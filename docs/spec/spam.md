@@ -76,7 +76,7 @@ no warning colour, no "vider".
   in `\Junk`; opened elsewhere, its other messages, as for the Trash.
 - **Search**: unchanged. Spam stays out unless the query says
   `in:spam` or `in:anywhere` (search-mcp.md section 2); a result in
-  Spam offers "Pas un spam" where others offer "Lire et ranger".
+  Spam offers "Pas un spam" where others offer "Ranger".
 
 ## 4. The gestures
 
@@ -133,7 +133,7 @@ no warning colour, no "vider".
   screen reader saying "Signaler comme spam (!)". Not on a row's hover
   (three buttons stay three).
 - **"Pas un spam"**, in Spam (and on a Spam result of a search): the
-  **row's hover**' first button (in place of "Lire et ranger"; Plus
+  **row's hover**' first button (in place of "Ranger"; Plus
   tard leaves it), the **reader's top bar**'s first (in place of Plus
   tard and Ranger), the **batch bar**'s first, filled button. In Spam the batch bar is "Pas un spam", "Lu",
   "Décocher": no Plus tard, no Corbeille (gestures skip spam, below).
