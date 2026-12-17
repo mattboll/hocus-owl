@@ -334,6 +334,11 @@ fn a_search_s_list_and_where_its_words_were_found() {
 /// Travail's world, and Spam: mail 11 (unread) and 12 (read) alone, 13
 /// (unread) in the conversation of mails 1 and 2, half in Spam.
 fn spam_seeded(bench: &Bench) {
+    bin_seeded(bench, "[Gmail]/Spam", "\\Junk");
+}
+
+/// The same three mails in `mailbox`, the account's `special_use` one.
+fn bin_seeded(bench: &Bench, mailbox: &'static str, special_use: &'static str) {
     use std::num::NonZeroU32;
 
     use owl_store::Listed;
@@ -343,8 +348,8 @@ fn spam_seeded(bench: &Bench) {
     let mut store = bench.open();
     store
         .mailboxes_listed(&[Listed {
-            name: "[Gmail]/Spam",
-            special_use: Some("\\Junk"),
+            name: mailbox,
+            special_use: Some(special_use),
             synced: true,
         }])
         .unwrap();
@@ -359,7 +364,7 @@ fn spam_seeded(bench: &Bench) {
             Vec::new()
         };
         message.locations = vec![Uid {
-            mailbox: "[Gmail]/Spam".to_owned(),
+            mailbox: mailbox.to_owned(),
             validity: UidValidity(NonZeroU32::new(7).unwrap()),
             uid: NonZeroU32::new(n as u32).unwrap(),
         }];
@@ -436,4 +441,68 @@ fn opening_a_spam_marks_it_read_and_spam_s_count_drops() {
         .unwrap();
     assert_eq!(unread.messages, 1);
     assert_eq!(reader(&bench).places(None).unwrap().spam, 1);
+}
+
+/// The Trash's list (triage.md, section 11): the conversations with a
+/// message in `\\Trash`, one half in it among them, and the one a gesture
+/// of the user's waits to move there; nothing else, no fold, and none of
+/// it left in All Mail. "Remettre" takes it out again.
+#[test]
+fn the_trash_lists_what_is_in_it_and_nothing_else() {
+    use std::time::Instant;
+
+    use owl_store::{Pace, Who};
+    use owl_types::{Gesture, GestureKind};
+
+    let bench = Bench::new();
+    bin_seeded(&bench, "[Gmail]/Trash", "\\Trash");
+    let listed = |list: List| {
+        let reader = reader(&bench);
+        let asked: Vec<(ConversationId, LocalId)> = reader
+            .list(list, None)
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| match e.kind {
+                EntryKind::Conversation { id, newest, .. } => (id, newest),
+                EntryKind::Fold(_) => panic!("a fold in {list:?}"),
+            })
+            .collect();
+        reader.rows(&asked, None).unwrap()
+    };
+    let places = reader(&bench).places(None).unwrap();
+    assert!(places.trash);
+    let trash = listed(List::Trash);
+    assert_eq!(trash.len(), 3);
+    assert!(trash.iter().all(|r| r.trashed), "{trash:?}");
+    let all = listed(List::AllMail);
+    assert_eq!(all.len(), 6, "the Trash stays out of All Mail");
+    assert_eq!(all.iter().filter(|r| r.trashed).count(), 1, "the half");
+
+    // One of All Mail's goes to the Trash here: listed there at once.
+    let one = all.iter().find(|r| !r.trashed).unwrap().conversation;
+    let mut store = bench.open();
+    let mut record = |kind| {
+        store
+            .record(
+                &Who::user(),
+                &Gesture::on(kind, vec![one]),
+                &crate::journal::TIDY,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap()
+    };
+    assert!(record(GestureKind::Trash).messages > 0);
+    let trash = listed(List::Trash);
+    assert_eq!(trash.len(), 4);
+    assert!(trash.iter().any(|r| r.conversation == one));
+    assert_eq!(listed(List::AllMail).len(), 5);
+
+    // "Remettre": out of the Trash's list, back in All Mail's.
+    assert!(record(GestureKind::Untrash).messages > 0);
+    let trash = listed(List::Trash);
+    assert_eq!(trash.len(), 3);
+    assert!(trash.iter().all(|r| r.conversation != one));
+    assert_eq!(listed(List::AllMail).len(), 6);
 }

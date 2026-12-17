@@ -153,7 +153,9 @@ whole width, and no line under the accounts says "Régler". Then the open
 account's places: Boîte de réception (unread count, red when an
 important mail is unread), Envoyés, Tout le courrier (its count), "Pas
 pour les agents" (with its count, when agents read "all but set apart"
-and something is). At the bottom, the copy panel while it runs, and
+and something is), then Corbeille (never counted; triage.md, section
+11) and Spam (spam.md, section 2), each where the account's server has
+it. At the bottom, the copy panel while it runs, and
 "Ouvrir <compte> dans Gmail" for a Gmail account.
 
 **A room's right side**, the first that applies: a warning (a state
@@ -167,7 +169,8 @@ once, without "Annuler".
 ## 5. The list
 
 **Lists**: the inbox (`\Inbox`, or INBOX), Envoyés (`\Sent`), Tout le
-courrier (all but trash and spam), "Pas pour les agents", search results
+courrier (all but trash and spam), "Pas pour les agents", Corbeille
+(triage.md, section 11), Spam (spam.md, section 3), search results
 (section 7). Conversations newest first, under day headers (Aujourd'hui
 with the date, Hier, Cette semaine, Plus tôt; in search, older years).
 

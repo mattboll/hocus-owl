@@ -75,9 +75,11 @@ pub enum Icon {
     Quote,
     /// Spam (spam.md, section 2): an octagon with an exclamation mark.
     Spam,
+    /// A bin with its lid: Corbeille, the place.
+    Trash,
 }
 
-const ICONS: usize = 39;
+const ICONS: usize = 40;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -120,6 +122,7 @@ impl Icon {
         Icon::Numbers,
         Icon::Quote,
         Icon::Spam,
+        Icon::Trash,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -143,6 +146,10 @@ impl Icon {
             Icon::Spam => (
                 r#"<path d="M8.4 3.5h7.2l4.9 4.9v7.2l-4.9 4.9H8.4l-4.9-4.9V8.4z"/><path d="M12 7.8v5M12 16.2v.3"/>"#,
                 2.1,
+            ),
+            Icon::Trash => (
+                r#"<path d="M4.5 6.5h15M9.5 6.5V4.9a1.4 1.4 0 0 1 1.4-1.4h2.2a1.4 1.4 0 0 1 1.4 1.4v1.6"/><path d="M6.3 6.5l.9 12.1a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.9-12.1M10 10.5v6M14 10.5v6"/>"#,
+                1.7,
             ),
             Icon::Shield => (
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,

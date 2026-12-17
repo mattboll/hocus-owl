@@ -99,7 +99,7 @@ without).
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |
 | **Label** (`add_label`, `remove_label`; agents only) | the label | `±X-GM-LABELS ("name")` | not offered (section 10) | the reverse |
 | **Important** (`mark_important` by agents; `unmark_important` by agents or the user's "Pas important") | the red dot | `±X-GM-LABELS ("Marqué important")` (section 9) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
-| **Corbeille** (`trash`; the user only) | out of every list but `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
+| **Corbeille** (`trash`; the user only) | out of every list but Corbeille, its place (section 11), and `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
 
 - **Order inside a gesture**: what adds comes before what removes
   (SYNC-04's rule applied to labels): a crash between the steps of
@@ -245,6 +245,7 @@ gesture replaces it.
 | Plus tard | "Revient demain 9:00" · "<n> conversations : reviennent lun. 30 nov., 9:00" |
 | Remettre dans la boîte | "Remise dans la boîte" |
 | Corbeille | "<n> conversations à la corbeille" |
+| Remettre | "Sortie de la corbeille" · "<n> conversations sorties de la corbeille" |
 | An agent's | "<agent> a rangé 4 conversations" · "<agent> a mis « <objet> » à plus tard : revient demain 9:00" |
 | Offline | the same, and "Ici seulement pour l'instant : partira sur <Gmail> au retour du réseau" |
 | After Annuler | "Annulé : <what>", without Annuler |
@@ -286,12 +287,18 @@ itself a record, which Annuler never picks (no redo).
   `e` (or Remettre dans la boîte), Non lu `⇧U`, then Sprint 5's Texte
   brut and Pas pour les agents. The Trash is in the batch bar only, as
   in the mockup.
+- **On a conversation in the Trash** (in Corbeille, section 11, or a
+  result of `in:trash`): "Remettre" `#` alone, on the row's hover, in
+  the reader's toolbar (then Pas pour les agents) and in the batch bar
+  (then "Décocher"). No other gesture shows there, and the other
+  triage keys (`e`, `⇧I`, `⇧U`, `b`, `!`) do nothing.
 - **After a gesture on the open conversation**, the reader opens the
   next one down the list (the previous at its end), as the mockup does;
   that one stays unread until it is the user's (section 2).
 - **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`4` in the
   picker; in its chooser, the arrows, the hour's digits and `↵`:
-  section 8, #129), `#`, `z`, `* a` (tout cocher), `* n` (tout décocher). They
+  section 8, #129), `#` (in the Trash, "Remettre", with no sheet), `z`,
+  `* a` (tout cocher), `* n` (tout décocher). They
   join the `?` sheet under "Trier". Sprint 7's `r a f c` still do
   nothing.
 
@@ -519,8 +526,8 @@ exactly these sixteen):
    **Never `\Deleted`, never `EXPUNGE`**, never a command in `\Trash`
    but the move out. **On a plain server**: `UID MOVE` to `\Trash`; a
    server without a `\Trash` mailbox gets no Corbeille (absent).
-3. **Undo** (the toast, `z`, or later "Remettre" on a row found with
-   `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to INBOX when it
+3. **Undo** (the toast, `z`, or later "Remettre" in Corbeille or on a
+   row found with `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to INBOX when it
    was in the inbox, else to `\All` [?: Gmail's answer to a move into
    All Mail, checked on the test account first]), then its labels back
    (`+X-GM-LABELS`); its `X-GM-MSGID` is read again from `COPYUID`'s
@@ -530,6 +537,21 @@ exactly these sixteen):
    (Gmail after its 30 days), its local copy is erased too: the one
    narrow exception to "absence is never deletion", section 12,
    "Safety"; the sheet's last sentence says it.
+5. **Corbeille, the place** (#240, 2026-12-17; the mockup's S52): in
+   the sidebar's places before "Spam", with the bin's icon and **no
+   count**, where the Trash's gesture is offered (Gmail; a plain server
+   with UIDPLUS and a `\Trash` mailbox, else no entry). Its list is
+   built as Spam's (spam.md, section 3): the conversations with a
+   message in `\Trash` and those a `trash` of the user's waits to move
+   there, newest first, under day headers, no folds, checkboxes and
+   "Tout cocher"; the head says "Corbeille" and the account's name,
+   nothing under it, no banner. A conversation there offers
+   **"Remettre"** (`untrash`: item 3, a journal record as every gesture,
+   its toast, Annuler and `z`) by the row's hover, the reader's toolbar,
+   the batch bar and `#`, **and nothing else**: nothing there deletes,
+   empties, archives, sets aside, marks or reports (item 4, needs
+   §6.3). After "Remettre" on the open conversation, the next one down
+   opens, as after every gesture that leaves a list (section 6).
 
 ## 12. The background process's side
 
@@ -657,7 +679,7 @@ two commands of a gesture, at the proxy's signal.
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
-| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
+| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,
 the `hocus-owl-test-account` label checked first): each gesture,

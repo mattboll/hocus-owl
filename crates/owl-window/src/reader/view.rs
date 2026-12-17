@@ -17,7 +17,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
 use crate::theme::Look;
-use crate::triage::Act;
+use crate::triage::{Act, Tools};
 use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
 
 /// What the view reads besides the reader.
@@ -347,9 +347,9 @@ impl Reader {
 
     /// The toolbar (`.rtool`, S40): the triage, flat. "Plus tard" (its
     /// picker hangs under it), "Ranger" (or "Remettre dans la boîte" out
-    /// of the inbox, "Restaurer" out of the trash) and "Non lu", then "Pas
-    /// pour les agents", pressed when set apart by hand. Writing is at the
-    /// foot; "Texte brut" is its key `t` alone.
+    /// of the inbox) and "Non lu", or "Remettre" alone in the Trash (S52);
+    /// then "Pas pour les agents", pressed when set apart by hand. Writing
+    /// is at the foot; "Texte brut" is its key `t` alone.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
@@ -368,16 +368,17 @@ impl Reader {
         };
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
-            // In Spam: "Pas un spam", "Non lu" (spam.md, section 5).
-            let spam = row.spam;
-            if spam {
-                tools = tools.push(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::NOT_SPAM.get(lang))
-                        .key(crate::shortcut::SPAM)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::NotSpam))),
-                );
-            }
-            if !row.trashed && !spam && cx.offers.later {
+            let offered = Tools::of(row, cx.offers);
+            let tool = |a: Act| {
+                let face = a.face(lang);
+                let button = ui::tool_button(cx.look, face.icon, face.words)
+                    .on_press_maybe(cx.linked.then_some(Msg::Act(a)));
+                match face.key {
+                    Some(key) => button.key(key),
+                    None => button,
+                }
+            };
+            if offered.later {
                 let later =
                     ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
                         .key(crate::shortcut::LATER)
@@ -394,36 +395,13 @@ impl Reader {
                     Msg::Later(crate::later::Msg::Close),
                 ));
             }
-            let first = if spam {
-                None
-            } else if row.trashed {
-                Some(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
-                )
-            } else if !row.inbox {
-                Some(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox))),
-                )
-            } else if cx.offers.archive {
-                Some(
-                    ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
-                        .key(crate::shortcut::ARCHIVE)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
-                )
-            } else {
-                None
-            };
-            if let Some(first) = first {
-                tools = tools.push(first);
+            if let Some(moving) = offered.moving {
+                tools = tools.push(tool(moving));
             }
-            tools = tools.push(
-                ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
-                    .key(crate::shortcut::unread(lang))
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
-            );
-            if !spam && !row.trashed && cx.offers.spam {
+            if offered.marks {
+                tools = tools.push(tool(Act::Unread));
+            }
+            if offered.report {
                 tools = tools.push(
                     ui::tool_button(cx.look, Icon::Spam, triage::SPAM.get(lang))
                         .tip(triage::REPORT_SPAM.get(lang))

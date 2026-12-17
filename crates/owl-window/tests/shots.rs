@@ -46,7 +46,7 @@ pub(crate) fn shoot(
 }
 
 /// The same, the pointer at `pointer`: what shows on hover.
-fn shoot_at(
+pub(crate) fn shoot_at(
     dir: &Path,
     name: &str,
     size: (f32, f32),

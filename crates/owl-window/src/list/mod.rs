@@ -59,6 +59,9 @@ pub enum Place {
     Drafts,
     /// Boîte d'envoi, while something waits (section 6): the same.
     Outbox,
+    /// Corbeille (triage.md, section 11), before Spam, where the server
+    /// has a `\Trash` and moves: what is in the Trash, and its way back.
+    Trash,
     /// Spam (spam.md, section 3), last, where the server announces
     /// `\Junk`.
     Spam,
@@ -74,6 +77,7 @@ impl Place {
             Place::AllMail => owl_store::List::AllMail,
             Place::SetApart => owl_store::List::SetApart,
             Place::Later => owl_store::List::Later,
+            Place::Trash => owl_store::List::Trash,
             Place::Spam => owl_store::List::Spam,
             Place::Drafts | Place::Outbox => return None,
         })
@@ -85,7 +89,7 @@ impl Place {
     }
 
     /// Every place, in the sidebar's order.
-    pub const ALL: [Place; 8] = [
+    pub const ALL: [Place; 9] = [
         Place::Inbox,
         Place::Sent,
         Place::AllMail,
@@ -93,6 +97,7 @@ impl Place {
         Place::Later,
         Place::Drafts,
         Place::Outbox,
+        Place::Trash,
         Place::Spam,
     ];
 
@@ -119,6 +124,7 @@ impl From<ShowPlace> for Place {
             ShowPlace::Later => Place::Later,
             ShowPlace::Drafts => Place::Drafts,
             ShowPlace::Outbox => Place::Outbox,
+            ShowPlace::Trash => Place::Trash,
             ShowPlace::Spam => Place::Spam,
         }
     }
@@ -134,6 +140,7 @@ impl From<Place> for ShowPlace {
             Place::Later => ShowPlace::Later,
             Place::Drafts => ShowPlace::Drafts,
             Place::Outbox => ShowPlace::Outbox,
+            Place::Trash => ShowPlace::Trash,
             Place::Spam => ShowPlace::Spam,
         }
     }
