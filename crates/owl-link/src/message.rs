@@ -897,10 +897,13 @@ pub enum ShowPlace {
     Outbox,
     /// Spam (spam.md), where the account announces `\Junk`.
     Spam,
+    /// Corbeille (triage.md, section 11), where the account has a
+    /// `\Trash`.
+    Trash,
 }
 
 impl ShowPlace {
-    pub const ALL: [ShowPlace; 8] = [
+    pub const ALL: [ShowPlace; 9] = [
         ShowPlace::Inbox,
         ShowPlace::Sent,
         ShowPlace::All,
@@ -908,6 +911,7 @@ impl ShowPlace {
         ShowPlace::Later,
         ShowPlace::Drafts,
         ShowPlace::Outbox,
+        ShowPlace::Trash,
         ShowPlace::Spam,
     ];
 
@@ -929,6 +933,7 @@ impl ShowPlace {
             ShowPlace::Drafts => "drafts",
             ShowPlace::Outbox => "outbox",
             ShowPlace::Spam => "spam",
+            ShowPlace::Trash => "trash",
         }
     }
 }

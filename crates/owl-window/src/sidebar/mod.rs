@@ -26,6 +26,7 @@ use crate::list::Place;
 use crate::states::{self, AccountState, LineTone, Said, Side};
 use crate::stores::Store;
 use crate::theme::{Accent, Look};
+use crate::triage::Offers;
 use crate::ui::{self, Icon, copy_panel, place, room};
 
 /// The sidebar's width (section 4).
@@ -118,6 +119,15 @@ pub fn said(lang: Lang, account: &AccountRights) -> Said<'_> {
         smtp: settings.map(|s| s.smtp.as_str()),
         goa: settings.is_some_and(|s| s.sign_in == owl_config::SignInMethod::Goa),
     }
+}
+
+/// One of an account's places, as the sidebar shows it.
+pub(super) struct Entry {
+    pub place: Place,
+    pub icon: Icon,
+    /// Nothing shows at 0.
+    pub count: u64,
+    pub tone: ui::place::Count,
 }
 
 /// What the sidebar reads besides itself.
@@ -443,11 +453,58 @@ impl Sidebar {
         }
     }
 
-    /// The account's places: the inbox (its unread, red when an important
-    /// one is), Plus tard (its count), Brouillons (its count), Envoyés,
-    /// Boîte d'envoi while something waits, Tout le courrier (its count),
-    /// "Pas pour les agents" when agents read all but that and something
-    /// is.
+    /// The account's places, in order, each with its count (nothing at 0):
+    /// the inbox (its unread, red when an important one is), Plus tard,
+    /// Brouillons, Envoyés, Boîte d'envoi while something waits (writing.md,
+    /// section 6), Tout le courrier, "Pas pour les agents" when agents read
+    /// all but that and something is, Corbeille where the server has a
+    /// `\Trash` and moves, never counted (triage.md, section 11), and Spam,
+    /// last, where the server has one: its unread, never coloured (spam.md,
+    /// section 2). What is drawn and what screen readers hear.
+    pub(super) fn entries(&self, cx: Context<'_>, account: &AccountRights) -> Vec<Entry> {
+        use ui::place::Count::{Important, Plain, Warning};
+        let counts = self.counts.get(&account.id).copied().unwrap_or_default();
+        let entry = |place, icon, count, tone| Entry {
+            place,
+            icon,
+            count,
+            tone,
+        };
+        let inbox = if counts.inbox.important > 0 {
+            Important
+        } else {
+            Plain
+        };
+        let mut entries = vec![
+            entry(Place::Inbox, Icon::Inbox, counts.inbox.unread, inbox),
+            entry(Place::Later, Icon::Clock, counts.later, Plain),
+            entry(Place::Drafts, Icon::Pen, cx.drafts, Plain),
+            entry(Place::Sent, Icon::Sent, 0, Plain),
+        ];
+        if cx.waiting > 0 {
+            entries.push(entry(Place::Outbox, Icon::Out, cx.waiting, Warning));
+        }
+        entries.push(entry(Place::AllMail, Icon::Stack, counts.all_mail, Plain));
+        if account.agents_read == AgentsRead::AllButSetApart && counts.set_apart > 0 {
+            entries.push(entry(
+                Place::SetApart,
+                Icon::Shield,
+                counts.set_apart,
+                Plain,
+            ));
+        }
+        // Where the Trash's gesture is offered (`Window::offers`): Gmail
+        // always has a Trash.
+        if Offers::of(counts.moves, gmail(account) || counts.trash, counts.junk).trash {
+            entries.push(entry(Place::Trash, Icon::Trash, 0, Plain));
+        }
+        if counts.junk {
+            entries.push(entry(Place::Spam, Icon::Spam, counts.spam, Plain));
+        }
+        entries
+    }
+
+    /// The account's places ([`Sidebar::entries`]).
     fn places<'a>(
         &'a self,
         cx: Context<'a>,
@@ -455,60 +512,15 @@ impl Sidebar {
         mut column: iced::widget::Column<'a, Message>,
     ) -> iced::widget::Column<'a, Message> {
         let (look, lang) = (cx.look, cx.lang);
-        let counts = self.counts.get(&account.id).copied().unwrap_or_default();
-        let entry = |at: Place, icon: Icon| {
-            place(look, icon, at.title(lang))
+        for entry in self.entries(cx, account) {
+            let at = entry.place;
+            let mut shown = place(look, entry.icon, at.title(lang))
                 .current(cx.place == at)
-                .on_press(Message::Place(at))
-        };
-        let mut inbox = entry(Place::Inbox, Icon::Inbox);
-        if counts.inbox.unread > 0 {
-            let tone = if counts.inbox.important > 0 {
-                ui::place::Count::Important
-            } else {
-                ui::place::Count::Plain
-            };
-            inbox = inbox.count(grouped(lang, counts.inbox.unread), tone);
-        }
-        let mut later = entry(Place::Later, Icon::Clock);
-        if counts.later > 0 {
-            later = later.count(grouped(lang, counts.later), ui::place::Count::Plain);
-        }
-        let mut drafts = entry(Place::Drafts, Icon::Pen);
-        if cx.drafts > 0 {
-            drafts = drafts.count(grouped(lang, cx.drafts), ui::place::Count::Plain);
-        }
-        column = column
-            .push(inbox)
-            .push(later)
-            .push(drafts)
-            .push(entry(Place::Sent, Icon::Sent));
-        // Boîte d'envoi, only while something waits (writing.md, section 6).
-        if cx.waiting > 0 {
-            column = column.push(
-                entry(Place::Outbox, Icon::Out)
-                    .count(grouped(lang, cx.waiting), ui::place::Count::Warning),
-            );
-        }
-        let mut all = entry(Place::AllMail, Icon::Stack);
-        if counts.all_mail > 0 {
-            all = all.count(grouped(lang, counts.all_mail), ui::place::Count::Plain);
-        }
-        column = column.push(all);
-        if account.agents_read == AgentsRead::AllButSetApart && counts.set_apart > 0 {
-            column = column.push(
-                entry(Place::SetApart, Icon::Shield)
-                    .count(grouped(lang, counts.set_apart), ui::place::Count::Plain),
-            );
-        }
-        // Spam, last, where the server has one (spam.md, section 2): its
-        // unread conversations, never coloured.
-        if counts.junk {
-            let mut spam = entry(Place::Spam, Icon::Spam);
-            if counts.spam > 0 {
-                spam = spam.count(grouped(lang, counts.spam), ui::place::Count::Plain);
+                .on_press(Message::Place(at));
+            if entry.count > 0 {
+                shown = shown.count(grouped(lang, entry.count), entry.tone);
             }
-            column = column.push(spam);
+            column = column.push(shown);
         }
         column
     }

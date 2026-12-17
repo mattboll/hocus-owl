@@ -392,7 +392,8 @@ impl Window {
         offers.is_some_and(what)
     }
 
-    /// "Corbeille", `#`: its sheet asks first, for what is checked.
+    /// "Corbeille", `#`: its sheet asks first, for what is checked. (In
+    /// the Trash, `#` is "Remettre": [`Window::triage_key`].)
     pub(super) fn ask_trash(&mut self) -> Task<Message> {
         let n = self.checked_count();
         if n == 0 || !self.offered(From::Batch, |o| o.trash) {
@@ -429,22 +430,27 @@ impl Window {
         if !self.offered(from, |o| o.spam) {
             return Task::none();
         }
-        let in_spam = match self.search.shown() {
-            Some(shown) => {
-                let hits = match shown.checked() {
-                    hits if hits.is_empty() => shown
-                        .cursor()
-                        .and_then(|id| shown.hit(id))
-                        .into_iter()
-                        .copied()
-                        .collect(),
-                    hits => hits,
-                };
-                !hits.is_empty() && hits.iter().all(|h| shown.row(h).is_some_and(|r| r.spam))
-            }
-            None => self.list.place() == list::Place::Spam,
-        };
+        let in_spam = self.target_in(list::Place::Spam, |r| r.spam);
         self.act_on_target(if in_spam { Act::NotSpam } else { Act::Spam })
+    }
+
+    /// Whether what a key acts on, the conversations checked or else the
+    /// one open, is all in `place`: the list's own, or in a search every
+    /// such result's row saying so.
+    fn target_in(&self, place: list::Place, there: impl Fn(&owl_store::RowRead) -> bool) -> bool {
+        let Some(shown) = self.search.shown() else {
+            return self.list.place() == place;
+        };
+        let hits = match shown.checked() {
+            hits if hits.is_empty() => shown
+                .cursor()
+                .and_then(|id| shown.hit(id))
+                .into_iter()
+                .copied()
+                .collect(),
+            hits => hits,
+        };
+        !hits.is_empty() && hits.iter().all(|h| shown.row(h).is_some_and(&there))
     }
 
     /// A fold's "Ranger": its conversations as the list shows
@@ -468,7 +474,14 @@ impl Window {
 
     fn triage_key(&mut self, key: Key) -> Task<Message> {
         let star = std::mem::take(&mut self.triage.star);
+        // In the Trash, the way back and nothing else (section 11).
+        let trashed = matches!(
+            key,
+            Key::Archive | Key::Read | Key::Unread | Key::Later | Key::Trash | Key::Spam
+        ) && self.target_in(list::Place::Trash, |r| r.trashed && !r.spam);
         match key {
+            Key::Trash if trashed => self.act_on_target(Act::Untrash),
+            _ if trashed => Task::none(),
             Key::Star => {
                 self.triage.star = true;
                 Task::none()

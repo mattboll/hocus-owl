@@ -26,6 +26,7 @@ mod sidebar;
 mod signin;
 mod spam;
 mod theme;
+mod trash;
 mod triage;
 mod upgrade;
 mod writing;

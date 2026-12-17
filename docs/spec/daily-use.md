@@ -666,7 +666,7 @@ On `upgrading`, a window:
    `--account ID --place PLACE [--conversation ID] [--draft ID]
    [--size W×H] [--maximized]` and `XDG_ACTIVATION_TOKEN`. `--place` is
    the list shown (`inbox`, `sent`, `all`, `set-apart`, `later`,
-   `drafts`, `outbox`); `--draft` reopens the composer on that draft. A
+   `drafts`, `outbox`, `trash`, `spam`); `--draft` reopens the composer on that draft. A
    search typed, the list's scroll and the reader's selection are not
    kept.
 

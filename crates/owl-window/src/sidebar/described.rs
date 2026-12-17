@@ -1,11 +1,10 @@
 //! The sidebar for screen readers (window-reading.md, section 13).
 
 use owl_link::{AccountRights, CopyAction, Phase};
-use owl_types::AgentsRead;
 use owl_words::number::grouped;
 use owl_words::{a11y, copy_panel as panel, sidebar as words};
 
-use super::{Context, Group, Message, Sidebar, gmail, group_of, in_order, said};
+use super::{Context, Entry, Group, Message, Sidebar, gmail, group_of, in_order, said};
 use crate::a11y::{Acts, Node, Role, join};
 use crate::list::Place;
 use crate::states::{self, AccountState};
@@ -66,28 +65,11 @@ impl Sidebar {
         else {
             return side;
         };
-        let counts = self.counts.get(&account.id).copied().unwrap_or_default();
-        let mut places = vec![
-            (Place::Inbox, counts.inbox.unread, true),
-            (Place::Later, counts.later, false),
-            (Place::Drafts, cx.drafts, false),
-            (Place::Sent, 0, false),
-        ];
-        if cx.waiting > 0 {
-            places.push((Place::Outbox, cx.waiting, false));
-        }
-        places.push((Place::AllMail, counts.all_mail, false));
-        if account.agents_read == AgentsRead::AllButSetApart && counts.set_apart > 0 {
-            places.push((Place::SetApart, counts.set_apart, false));
-        }
-        if counts.junk {
-            places.push((Place::Spam, counts.spam, false));
-        }
-        for (place, n, unread) in places {
-            let count = match (n, unread) {
+        for Entry { place, count, .. } in self.entries(cx, account) {
+            let count = match (count, place) {
                 (0, _) => String::new(),
-                (n, true) => a11y::unread_n(lang, n),
-                (n, false) => grouped(lang, n),
+                (n, Place::Inbox) => a11y::unread_n(lang, n),
+                (n, _) => grouped(lang, n),
             };
             let node = Node::new(
                 format!("place:{place:?}"),

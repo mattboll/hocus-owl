@@ -641,7 +641,8 @@ async fn the_trash_asks_first_and_sends_only_after_its_button() {
         )
         .await;
     }
-    press(&mut window, "Corbeille").await;
+    // By its node: the sidebar's place says "Corbeille" too.
+    click_node(&mut window, "list:batch:trash").await;
     assert_eq!(window.trash_ask().map(|a| (a.n, a.gmail)), Some((3, true)));
     assert!(shows(
         &window,

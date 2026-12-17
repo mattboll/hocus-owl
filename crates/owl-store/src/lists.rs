@@ -49,6 +49,9 @@ pub enum List {
     Later,
     /// `\Junk` (spam.md, section 3): no folds.
     Spam,
+    /// `\Trash` (triage.md, section 11), and what a gesture of the
+    /// user's waits to move there: no folds.
+    Trash,
 }
 
 /// What agents may not read of an account where they read all but what
@@ -214,6 +217,7 @@ fn query_of(list: List) -> Query {
             List::Inbox => vec![place(Place::Inbox)],
             List::Sent => vec![place(Place::Sent)],
             List::Spam => vec![place(Place::Spam)],
+            List::Trash => vec![place(Place::Trash)],
             List::AllMail | List::SetApart | List::Later => Vec::new(),
         },
     }

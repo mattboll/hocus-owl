@@ -14,7 +14,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::later::{self, From, Picker};
 use crate::theme::Look;
-use crate::triage::{Act, Offers, grouped};
+use crate::triage::{Act, BatchTools, Offers, Tools, grouped};
 use crate::ui::motion::Glow;
 use crate::ui::{self, Icon, chip, day_header};
 
@@ -116,6 +116,8 @@ impl Place {
             Place::Later => owl_words::later::TITLE.get(lang),
             Place::Drafts => words::DRAFTS.get(lang),
             Place::Outbox => words::OUTBOX.get(lang),
+            // The gesture's own word: one name a thing.
+            Place::Trash => triage::TRASH.get(lang),
             Place::Spam => words::SPAM.get(lang),
         }
     }
@@ -568,43 +570,38 @@ pub(crate) fn first_act(rows: &[&RowRead]) -> Act {
 }
 
 /// A row's actions on hover (section 6): "Ranger", or "Remettre
-/// dans la boîte" out of the inbox, or "Remettre" out of the trash; Plus
-/// tard (its picker), but in the trash; "Lu", or "Non lu" once read. Each
-/// says its words and key on hover (daily-use.md, section 9).
+/// dans la boîte" out of the inbox; Plus tard (its picker); "Lu", or "Non
+/// lu" once read. In the Trash, "Remettre" alone (section 11). Each says
+/// its words and key on hover (daily-use.md, section 9).
 pub(crate) fn with_actions<Message>(
     lang: Lang,
-    r: ui::row::Row<Message>,
+    mut r: ui::row::Row<Message>,
     row: &RowRead,
     act: impl Fn(Act) -> Message,
     later: Message,
     offers: Offers,
 ) -> ui::row::Row<Message> {
-    use crate::shortcut as key;
-    let said = |words: owl_words::Text| ui::hint(words.get(lang));
-    let mut r = if row.spam {
-        let hint = said(triage::NOT_SPAM).key(key::SPAM);
-        r.action(Icon::Inbox, hint, act(Act::NotSpam))
-    } else if row.trashed {
-        r.action(Icon::Inbox, said(triage::UNTRASH), act(Act::Untrash))
-    } else if !row.inbox {
-        r.action(Icon::Inbox, said(triage::TO_INBOX), act(Act::ToInbox))
-    } else if offers.archive {
-        let hint = said(triage::ARCHIVE).key(key::ARCHIVE);
-        r.action(Icon::Archive, hint, act(Act::Archive))
-    } else {
-        r
+    let button = |r: ui::row::Row<Message>, a: Act| {
+        let face = a.face(lang);
+        let hint = ui::hint(face.words);
+        let hint = match face.key {
+            Some(key) => hint.key(key),
+            None => hint,
+        };
+        r.action(face.icon, hint, act(a))
     };
-    if !row.trashed && !row.spam && offers.later {
-        let hint = said(owl_words::later::TITLE).key(key::LATER);
+    let tools = Tools::of(row, offers);
+    if let Some(moving) = tools.moving {
+        r = button(r, moving);
+    }
+    if tools.later {
+        let hint = ui::hint(owl_words::later::TITLE.get(lang)).key(crate::shortcut::LATER);
         r = r.action(Icon::Clock, hint, later);
     }
-    if row.unread {
-        let hint = said(triage::READ).key(key::read(lang));
-        r.action(Icon::Check, hint, act(Act::Read))
-    } else {
-        let hint = said(triage::UNREAD).key(key::unread(lang));
-        r.action(Icon::Unread, hint, act(Act::Unread))
+    if !tools.marks {
+        return r;
     }
+    button(r, if row.unread { Act::Read } else { Act::Unread })
 }
 
 /// A row's box says "Cocher `x`" on hover.
@@ -658,7 +655,7 @@ impl<M> Batch<M> {
 
 /// The bar over a list: how many, the first gesture, "Lu", "Plus tard"
 /// (`picker` hung under it when open from the bar), "Corbeille",
-/// "Décocher".
+/// "Décocher"; what [`BatchTools`] leaves of them.
 pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     look: Look,
     lang: Lang,
@@ -675,41 +672,21 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
         uncheck,
         close,
     } = batch;
-    // In Spam: "Pas un spam", "Lu", "Décocher" (spam.md, section 5).
-    let spam = first == Act::NotSpam;
-    let first = match first {
-        Act::NotSpam => Some(
-            ui::button(look, triage::NOT_SPAM.get(lang))
-                .small()
-                .primary()
-                .icon(Icon::Inbox)
-                .tip_key(crate::shortcut::SPAM)
-                .on_press(act(Act::NotSpam)),
-        ),
-        Act::Untrash => Some(
-            ui::button(look, triage::UNTRASH.get(lang))
-                .small()
-                .primary()
-                .icon(Icon::Inbox)
-                .on_press(act(Act::Untrash)),
-        ),
-        Act::ToInbox => Some(
-            ui::button(look, triage::TO_INBOX.get(lang))
-                .small()
-                .primary()
-                .icon(Icon::Inbox)
-                .on_press(act(Act::ToInbox)),
-        ),
-        _ if !offers.archive => None,
-        _ => Some(
-            ui::button(look, triage::ARCHIVE.get(lang))
-                .small()
-                .primary()
-                .icon(Icon::Archive)
-                .tip_key(crate::shortcut::ARCHIVE)
-                .on_press(act(Act::Archive)),
-        ),
-    };
+    // In Spam: "Pas un spam", "Lu", "Décocher" (spam.md, section 5). In the
+    // Trash: "Remettre", "Décocher" (triage.md, section 11).
+    let BatchTools { first, read, rest } = BatchTools::of(first, offers);
+    let first = first.map(|a| {
+        let face = a.face(lang);
+        let button = ui::button(look, face.words)
+            .small()
+            .primary()
+            .icon(face.icon)
+            .on_press(act(a));
+        match face.key {
+            Some(key) => button.tip_key(key),
+            None => button,
+        }
+    });
     let later = ui::button(look, owl_words::later::TITLE.get(lang))
         .small()
         .tip_key(crate::shortcut::LATER)
@@ -722,16 +699,18 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     if let Some(first) = first {
         bar = bar.action(first);
     }
-    bar = bar.action(
-        ui::button(look, triage::READ.get(lang))
-            .small()
-            .tip_key(crate::shortcut::read(lang))
-            .on_press(act(Act::Read)),
-    );
-    if offers.later && !spam {
+    if read {
+        bar = bar.action(
+            ui::button(look, triage::READ.get(lang))
+                .small()
+                .tip_key(crate::shortcut::read(lang))
+                .on_press(act(Act::Read)),
+        );
+    }
+    if offers.later && rest {
         bar = bar.action(later);
     }
-    if offers.trash && !spam {
+    if offers.trash && rest {
         bar = bar.action(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
@@ -740,7 +719,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
                 .on_press(trash),
         );
     }
-    if offers.spam && !spam {
+    if offers.spam && rest {
         bar = bar.action(
             ui::button(look, triage::SPAM.get(lang))
                 .small()
