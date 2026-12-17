@@ -470,7 +470,7 @@ impl Settings {
                 self.can(Msg::EraseNow),
             ))
     }
-    /// "Mis à part pour les agents": the two checks, the senders (each
+    /// "Pas pour les agents": the two checks, the senders (each
     /// removable), the field for another, the counts and "Voir
     /// lesquelles".
     fn set_apart_described(

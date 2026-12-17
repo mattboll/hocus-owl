@@ -322,7 +322,12 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
     open_settings(w, "travail").await;
     assert!(w.shows(words::AGENTS_DO.get(FR)));
     assert!(w.shows(words::NEVER.get(FR)));
-    assert!(!w.shows(words::ARCHIVE.get(FR)), "Gmail archives by itself");
+    // By its node, not its word: the list behind the sheet says "Ranger"
+    // too, the gesture's one name.
+    assert!(
+        w.window.accessible().0.find("settings:archive").is_none(),
+        "Gmail archives by itself"
+    );
 
     w.click(words::DO_TIDY.get(FR));
     w.until("agents may tidy", |w| {

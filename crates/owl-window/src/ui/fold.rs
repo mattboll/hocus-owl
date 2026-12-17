@@ -39,7 +39,7 @@ pub const HEAD_OPEN: f32 = HEAD;
 pub const END: f32 = 1.0;
 
 /// A fold's head: its source's title and count, the line under it (what
-/// agents counted, its source), "Lire et ranger", the chevron.
+/// agents counted, its source), "Ranger", the chevron.
 pub struct Head<Message> {
     look: Look,
     title: String,

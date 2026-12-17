@@ -80,7 +80,7 @@ server's word; outcomes (`done`, `moot`, `refused` with words,
 `waiting` on offline, limits and sign-in, `checking` after a cut, three
 rounds then refused); `sending` turned to `checking` at start; undo and
 its `UNCHANGEDSINCE` read-then-decide. Gestures: Lu, Non lu (with the
-top mark), Lire et ranger, Remettre dans la boîte, labels, the mark, on
+top mark), Ranger, Remettre dans la boîte, labels, the mark, on
 Gmail and on a plain server (archive folder found or created as
 section 2 says: `\Archive`, an existing "Archive" or "Archives", else
 "Archives" created; MOVE, or COPY + check + `UID EXPUNGE` without it;
@@ -188,7 +188,7 @@ and a refused row, in both themes and languages, beside the mockup's.
 **What**: section 8's picker (its options and keys, the calendar, its
 foot), the "Plus tard" place and its rows, "revenu", "revenu en
 retard" and "de retour dans la boîte" chips; section 11's sheet and
-"Remettre" on trashed rows; section 7's "Lire et ranger" on a fold and
+"Remettre" on trashed rows; section 7's "Ranger" on a fold and
 on its line, the labels agents put on its mails, counted, in their
 own words (none, nothing more).
 **Done when**: through the simulator: the picker's dates under a fixed

@@ -264,7 +264,7 @@ impl Reconnect {
         let look = see.look(&self.colour);
         let on = |m: Msg| Message::Sheet(SheetMsg::Reconnect(m));
         let later =
-            ui::button(look, sheet::LATER.get(lang)).on_press(Message::Sheet(SheetMsg::Close));
+            ui::button(look, sheet::NOT_NOW.get(lang)).on_press(Message::Sheet(SheetMsg::Close));
         let refusal = |words: &Option<String>| {
             words
                 .as_ref()
@@ -355,7 +355,7 @@ impl Reconnect {
             button_described(
                 acts,
                 "reconnect:later",
-                sheet::LATER.get(lang),
+                sheet::NOT_NOW.get(lang),
                 Some(Message::Sheet(SheetMsg::Close)),
             )
         };

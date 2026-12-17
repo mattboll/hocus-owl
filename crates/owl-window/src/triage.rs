@@ -30,7 +30,7 @@ pub const STAY: Duration = Duration::from_secs(5);
 /// A gesture the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
-    /// "Lire et ranger", `e`.
+    /// "Ranger", `e`.
     Archive,
     /// "Lu", `⇧I`.
     Read,

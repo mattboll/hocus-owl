@@ -76,7 +76,7 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
                 line(&["r"], words::REPLY),
                 line(&["a"], words::REPLY_ALL),
                 line(&["f"], words::FORWARD),
-                line(&["Ctrl+↵"], words::SEND),
+                line(&[crate::shortcut::send(lang)], words::SEND),
                 line(&[escape], words::CLOSE_COMPOSER),
             ],
         ),
