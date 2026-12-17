@@ -232,6 +232,13 @@ recorded, online or not.
 "Gmail" is said only for a Gmail account, else "le serveur" (Sprint 5's
 rule).
 
+**A conversation half in the Trash** (a reply arrived after the user
+trashed it; section 11, item 6) is shown by its mail out of the Trash
+in every list and search, and by its mail in the Trash in Corbeille and
+`in:trash`. Its row says, in each, what the mail of that side says:
+unread, in the inbox, waiting, refused. Never "in the Trash" in the
+inbox.
+
 ## 5. Undo and toasts
 
 **The toast**: one at a time, at the bottom of the list, 10 seconds, a
@@ -293,7 +300,10 @@ itself a record, which Annuler never picks (no redo).
   result of `in:trash`): "Remettre" `#` alone, on the row's hover, in
   the reader's toolbar (then Pas pour les agents) and in the batch bar
   (then "Décocher"). No other gesture shows there, and the other
-  triage keys (`e`, `⇧I`, `⇧U`, `b`, `!`) do nothing.
+  triage keys (`e`, `⇧I`, `⇧U`, `b`, `!`) do nothing. A conversation
+  half in the Trash is "in the Trash" there only: in the inbox and
+  every other list it offers what every conversation does, `#`
+  included, for its mail out of the Trash (#276; section 11, item 6).
 - **After a gesture on the open conversation**, the reader opens the
   next one down the list (the previous at its end), as the mockup does;
   that one stays unread until it is the user's (section 2).
@@ -565,6 +575,29 @@ with nothing checked).
    empties, archives, sets aside, marks or reports (item 4, needs
    §6.3). After "Remettre" on the open conversation, the next one down
    opens, as after every gesture that leaves a list (section 6).
+6. **A conversation half in the Trash** (#276, 2026-12-17): some of its
+   mail in `\Trash`, some out of it, as when a reply arrives after the
+   user trashed it. Lists and searches hold it message by message, as
+   they always did: Corbeille and `in:trash` by its mail in the Trash,
+   the inbox and every other list or search by its other mail. **Its
+   row is its side's**: the side of the mail that shows it, and the
+   reader's bar the side of the mail it was opened on.
+   - **Out of the Trash** it offers what every conversation does
+     (section 6), and each gesture acts on its mail out of the Trash
+     only, as section 2's kinds always chose: "Corbeille" moves the
+     reply, and the mail already in the Trash is not in its record;
+     "Ranger", "Plus tard", "Lu", "Non lu" and "Spam" likewise.
+   - **In Corbeille** and in `in:trash` it offers "Remettre" and
+     nothing else (item 5), which acts on its mail in the Trash only.
+   - **A record names the mail its gesture changed and no other**, so
+     Annuler puts back exactly that: after "Corbeille" from the inbox,
+     the reply is back in the inbox and the older mail stays in the
+     Trash; after "Remettre", the mail it took out goes back in.
+   - A result of `in:anywhere` is of the side of the newest mail the
+     search found in it.
+   - The reader still shows every mail of the conversation, whichever
+     side it was opened from [?: whether the mail in the Trash should
+     be left out or marked there].
 
 ## 12. The background process's side
 
@@ -692,7 +725,7 @@ two commands of a gesture, at the proxy's signal.
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
-| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
+| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there; a conversation half in the Trash, with every gesture in the inbox and "Remettre" alone in Corbeille); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,
 the `hocus-owl-test-account` label checked first): each gesture,

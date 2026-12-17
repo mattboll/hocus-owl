@@ -149,7 +149,8 @@ pub struct RowRead {
     pub headers_only: bool,
     /// The `Date` header's, else INTERNALDATE (SYNC-90).
     pub date: i64,
-    /// One of the conversation's messages is unread, as the user sees it.
+    /// One of the conversation's messages is unread, as the user sees
+    /// it: of those on this row's side of the Trash ([`RowRead::trashed`]).
     pub unread: bool,
     /// One of them is important: a person wrote to the user directly, or
     /// the mark is on and it is not suspect ([`crate::Important`]).
@@ -162,7 +163,8 @@ pub struct RowRead {
     /// gives them nothing to read apart).
     pub apart: Vec<ApartReason>,
     /// One of its messages is in the inbox, as the user sees it: its row
-    /// offers "Lire et ranger", else "Remettre dans la boîte".
+    /// offers "Lire et ranger", else "Remettre dans la boîte". Never one
+    /// in the Trash.
     pub inbox: bool,
     /// Where its gestures not done are (triage.md, section 4): refused
     /// first, then waiting (the row's clock), then on their way.
@@ -173,7 +175,10 @@ pub struct RowRead {
     pub later: Option<i64>,
     /// Back in the inbox, until opened or archived.
     pub back: Option<Back>,
-    /// In the trash: its row offers "Remettre" (section 11).
+    /// The message this row shows is in the Trash: its row offers
+    /// "Remettre" (section 11). A conversation half in the Trash says so
+    /// where a mail in the Trash shows it (Corbeille, `in:trash`), and
+    /// nowhere else: there, its row is its other mail's.
     pub trashed: bool,
     /// In Spam: its row offers "Pas un spam" (spam.md, section 3).
     pub spam: bool,
@@ -928,28 +933,32 @@ pub(crate) fn rows(
             continue;
         };
         let members = members_of.get(conversation).map_or(&[][..], Vec::as_slice);
-        let unread = members
+        // A conversation half in the Trash is two rows' (triage.md,
+        // section 11, item 6): the one its mail in the Trash shows, there,
+        // and the one its other mail shows, everywhere else. Each says
+        // what its own side's mail says, which is what its gestures act
+        // on.
+        let trashed = views.get(message).is_some_and(|v| v.trashed);
+        let side: Vec<_> = members
             .iter()
-            .any(|id| views.get(id).is_some_and(|v| !v.seen));
-        let inbox = members
-            .iter()
-            .any(|id| views.get(id).is_some_and(|v| v.inbox));
-        let trashed = members
-            .iter()
-            .any(|id| views.get(id).is_some_and(|v| v.trashed));
+            .filter_map(|id| Some((id, views.get(id)?)))
+            .filter(|(_, v)| v.trashed == trashed)
+            .collect();
+        let unread = side.iter().any(|(_, v)| !v.seen);
+        let inbox = side.iter().any(|(_, v)| v.inbox);
         let spam = members
             .iter()
             .any(|id| views.get(id).is_some_and(|v| v.spam));
-        let pendings = members.iter().filter_map(|id| views.get(id)?.pending);
+        let pendings = side.iter().filter_map(|(_, v)| v.pending);
         let pending = pendings.max_by_key(|p| match p {
             Pending::Refused => 3,
             Pending::Waiting => 2,
             Pending::Sending => 1,
             Pending::Checking => 0,
         });
-        let refused = members
+        let refused = side
             .iter()
-            .filter_map(|id| refused_of.get(id))
+            .filter_map(|(id, _)| refused_of.get(id))
             .max_by_key(|r| r.record)
             .cloned();
         let suspect = auth

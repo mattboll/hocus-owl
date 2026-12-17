@@ -393,6 +393,99 @@ async fn nothing_in_the_trash_but_the_way_back() {
     }
 }
 
+/// A conversation of two mails or more among `rows`, all its mail in the
+/// Trash but the newest: the user trashed it, and a reply arrived since
+/// (#276).
+fn half_binned(bench: &Bench, rows: &[ConversationId]) -> ConversationId {
+    mailbox(bench, TRASH);
+    let db = bench.sql("travail");
+    let of = "SELECT id FROM messages WHERE coalesce(thread, -id) = ?1 AND draft = 0";
+    let half = *rows
+        .iter()
+        .find(|c| {
+            let n: i64 = db
+                .query_row(&format!("SELECT count(*) FROM ({of})"), [c.key()], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            n > 1
+        })
+        .expect("a conversation of two mails in the inbox");
+    let older = format!("{of} AND id NOT IN ({of} ORDER BY internal_date DESC, id DESC LIMIT 1)");
+    db.execute(
+        &format!("DELETE FROM labels WHERE message IN ({older})"),
+        [half.key()],
+    )
+    .unwrap();
+    db.execute(
+        &format!(
+            "UPDATE locations SET mailbox = (SELECT id FROM mailboxes WHERE name = ?2)
+             WHERE message IN ({older})"
+        ),
+        rusqlite::params![half.key(), TRASH.0],
+    )
+    .unwrap();
+    half
+}
+
+/// A reply arrived to a conversation the user had trashed (#276;
+/// triage.md, section 11, item 6). In the inbox it offers what every
+/// conversation does, on its row, in the reader's bar, over the rows
+/// checked and by the keys; in Corbeille, "Remettre" and nothing else.
+#[tokio::test]
+async fn a_conversation_half_in_the_trash_keeps_its_gestures_out_of_the_trash() {
+    let bench = Bench::new();
+    let rows = world(&bench).await;
+    let half = half_binned(&bench, &rows[..2]);
+    let (mut window, fake, _link) = window_in(&bench, Lang::French, Scheme::Light).await;
+    let offered = |window: &Window, owner: &str| -> Vec<String> {
+        nodes(window)
+            .into_iter()
+            .filter_map(|(k, _)| k.strip_prefix(owner).map(str::to_owned))
+            .collect()
+    };
+    let row = format!("row:{half}:");
+
+    // The inbox: its row's hover, the reader's bar, the bar over the rows
+    // checked.
+    assert!(conversations(&window).contains(&half));
+    let hover = offered(&window, &row);
+    assert_eq!(hover[..3], ["check", "archive", "later"], "{hover:?}");
+    open(&mut window, half).await;
+    assert_eq!(
+        bar(&window),
+        ["later", "archive", "unread", "trash", "apart"]
+    );
+    check(&mut window, half).await;
+    assert!(has(&window, "list:batch:archive"));
+    assert!(!has(&window, "list:batch:untrash"));
+    update(&mut window, Message::List(list::Message::Uncheck)).await;
+    // `#` on the conversation open: to the Trash, with no sheet.
+    key(&mut window, Key::Trash).await;
+    assert!(window.trash_ask().is_none());
+    assert_eq!(asked(&fake), [Some((GestureKind::Trash, vec![half]))]);
+    key(&mut window, Key::Undo).await;
+
+    // Corbeille: the same conversation, "Remettre" alone.
+    update(&mut window, Message::Show(Place::Trash)).await;
+    assert!(conversations(&window).contains(&half));
+    assert_eq!(offered(&window, &row), ["check", "untrash"]);
+    open(&mut window, half).await;
+    assert_eq!(bar(&window), ["untrash", "apart"]);
+    check(&mut window, half).await;
+    assert!(has(&window, "list:batch:untrash"));
+    assert!(!has(&window, "list:batch:archive"));
+    update(&mut window, Message::List(list::Message::Uncheck)).await;
+    for pressed in [Key::Archive, Key::Read, Key::Unread, Key::Later, Key::Spam] {
+        key(&mut window, pressed).await;
+    }
+    key(&mut window, Key::Trash).await;
+    assert_eq!(
+        asked(&fake)[2..],
+        [Some((GestureKind::Untrash, vec![half]))]
+    );
+}
+
 /// The reader's bar, by its nodes' keys' ends, in its order.
 fn bar(window: &Window) -> Vec<String> {
     let (tree, _) = window.accessible();
