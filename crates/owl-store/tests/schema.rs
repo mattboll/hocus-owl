@@ -1384,6 +1384,46 @@ fn a_v19_store_migrates_to_v20_and_no_draft_beside_was_read() {
     assert!(store.drafts_due(i64::MAX / 2).unwrap().is_empty());
 }
 
+/// Migration 0021 (#237) on a v20 store with a draft's versions, one built
+/// and one on the server: every row kept, none marked taken, and the one
+/// on the server still in the day's count.
+#[test]
+fn a_v20_store_migrates_to_v21_and_its_uploads_count_as_before() {
+    let bench = Bench::new();
+    let mut sql = v1_store(&bench);
+    assert_eq!(migrate(&mut sql, &MIGRATIONS[..20]).unwrap(), 20);
+    sql.execute_batch(
+        "INSERT INTO drafts (id, origin, mode, from_address, created_at, saved_at, state)
+             VALUES (4, 'user', 'new', 'bob@example.org', 1700000000, 1700000000, 'closed');
+         INSERT INTO draft_versions (draft, number, message_id, blob, size, saved_at, words,
+                                     written, gm_msgid, state)
+             VALUES (4, 1, 'v1@example.org', 'b1', 300, 1700000000, 1, 'here', 77, 'on_server'),
+                    (4, 2, 'v2@example.org', 'b2', 500, 1700000010, 1, 'here', NULL, 'local');",
+    )
+    .unwrap();
+    let before = dump(&sql);
+    for (table, _) in &before {
+        if !table.starts_with("fts_") {
+            sql.execute_batch(&format!(
+                "CREATE TEMP TABLE {table}_v1_columns AS SELECT * FROM {table} WHERE 0"
+            ))
+            .unwrap();
+        }
+    }
+
+    let store = Store::open(&bench.dir, &bench.account, Options::default()).unwrap();
+    let version: i64 = sql
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST);
+    assert_eq!(dump_as(&sql, &before), before, "a v20 row changed");
+    let taken: i64 = sql
+        .query_row("SELECT sum(appended) FROM draft_versions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(taken, 0);
+    assert_eq!(store.uploaded_since(1_700_000_000).unwrap(), 300);
+}
+
 #[test]
 fn a_reader_opens_while_the_writer_writes() {
     let bench = Bench::new();

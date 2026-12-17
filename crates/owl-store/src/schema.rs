@@ -99,6 +99,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 20,
         sql: include_str!("../migrations/0020_draft_beside.sql"),
     },
+    Migration {
+        version: 21,
+        sql: include_str!("../migrations/0021_version_appended.sql"),
+    },
 ];
 
 /// The version this program reads and writes.
