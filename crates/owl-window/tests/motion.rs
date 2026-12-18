@@ -24,7 +24,7 @@ use owl_window::ui::motion::{self, Pace, Pose};
 use owl_window::{Message, Window};
 use owl_words::Lang;
 
-use crate::common::{self, Bench, Screen, WAIT, id, put_mail, run};
+use crate::common::{self, Bench, Screen, WAIT, conversations, id, put_mail, update};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 const SIZE: (f32, f32) = (1280.0, 800.0);
@@ -50,11 +50,6 @@ fn rights() -> Rights<'static> {
     }
 }
 
-async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
-}
-
 /// The world's Travail, its clock in the test's hands, the desktop asking
 /// for motion.
 async fn world(bench: &Bench) -> (Window, Pace) {
@@ -65,20 +60,6 @@ async fn world(bench: &Bench) -> (Window, Pace) {
     window.set_pace(pace.clone());
     update(&mut window, Message::Motion(false)).await;
     (window, pace)
-}
-
-/// The list's conversations, newest first.
-fn conversations(window: &Window) -> Vec<ConversationId> {
-    window
-        .list()
-        .listing()
-        .entries
-        .iter()
-        .filter_map(|e| match e.kind {
-            EntryKind::Conversation { id, .. } => Some(id),
-            EntryKind::Fold(_) => None,
-        })
-        .collect()
 }
 
 /// The item showing `conversation`, listed or leaving.

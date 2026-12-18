@@ -17,8 +17,8 @@ use owl_window::ui::motion::Pace as Hand;
 use owl_window::{Message, Window, reader, search};
 
 use crate::common::{
-    self, AGENT_RECORD, Bench, FakeDaemon, Linked, Screen, id, linked, press, put_mail, run,
-    up_to_date,
+    self, AGENT_RECORD, Bench, FakeDaemon, Linked, Screen, conversations, id, linked, press,
+    put_mail, up_to_date, update,
 };
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
@@ -43,28 +43,9 @@ fn asked(fake: &FakeDaemon) -> Vec<(String, Vec<ConversationId>)> {
     fake.gestures().iter().map(said).collect()
 }
 
-/// The list's conversations, newest first.
-fn conversations(window: &Window) -> Vec<ConversationId> {
-    window
-        .list()
-        .listing()
-        .entries
-        .iter()
-        .filter_map(|e| match e.kind {
-            EntryKind::Conversation { id, .. } => Some(id),
-            EntryKind::Fold(_) => None,
-        })
-        .collect()
-}
-
 fn toast(window: &Window) -> (String, bool) {
     let toast = window.toast().expect("a toast");
     (toast.words.clone(), !toast.undo.is_empty())
-}
-
-async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
 }
 
 async fn key(window: &mut Window, key: Key) {

@@ -6,9 +6,9 @@
 //! copy kept or erased, in a second step. "Écrire": its addresses, the
 //! name and the signature its mail carries (writing.md, section 8). "Les
 //! agents": what they may read of it and do, what is not for them and how
-//! much. Under the part shown, "Tous les comptes": the agents' switch. A
-//! kept copy's own sheet reconnects the account or erases the copy, in a
-//! second step too.
+//! much. Under the part shown, pinned, "Tous les comptes": the agents'
+//! switch and "Apparence", the window light or dark. A kept copy's own
+//! sheet reconnects the account or erases the copy, in a second step too.
 //!
 //! Each gesture is a request: the daemon writes the configuration, applies
 //! it and tells every window the accounts as they now are. The sheet draws
@@ -976,8 +976,8 @@ fn kept_said(lang: Lang, settings: &AccountSettings, gmail: bool, size: &str) ->
     }
 }
 
-/// "Dans Travail, 4 conversations ne sont pas pour les agents", and the whole
-/// sentence with its reasons.
+/// "Dans Travail, 4 conversations ne sont pas pour les agents", and the
+/// whole sentence with its reasons.
 fn apart_said(lang: Lang, name: &str, counts: &ApartCounts) -> (String, String) {
     let n = counts.conversations;
     let head = words::apart_count(

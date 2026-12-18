@@ -2949,7 +2949,7 @@ function setupHTML(M) {
   return `<div class="sheet${R9() ? ' s9f' : ''}" role="dialog" aria-label="Ajouter un compte" ${st}>${dots(1)}
     <h2>${first ? 'Ajouter un compte' : 'Ajouter un autre compte'}</h2>
     ${none ? '' : `<div class="goa"><span>Un compte des comptes en ligne de GNOME<em>hocus-owl ne voit jamais son mot de passe</em></span>${rows || '<div class="waitbox">Aucun compte pour l\'instant.</div>'}</div>
-    <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne</button></div>`}
+    <div class="row2">Ton compte n'y est pas ? <button type="button" class="lk" data-act="goaadd">L'ajouter aux comptes en ligne de GNOME</button></div>`}
     <div class="choice"><span>${none ? 'Un serveur de courrier' : 'Ou un serveur de courrier'}</span><button type="button" class="cho" data-act="setstep" data-k="other"><i></i><b>${R9() ? 'Un serveur de courrier' : 'Un serveur IMAP'}</b><span>${R9() ? 'son adresse et son mot de passe ; les serveurs sont trouvés depuis l\'adresse' : 'son adresse et son mot de passe ; le serveur est trouvé depuis l\'adresse'}</span></button></div>
     <div class="sb">${first ? '' : '<button type="button" class="btn" data-act="modalclose">Annuler</button>'}${none ? '' : `<button type="button" class="btn pri" data-act="setupnext" ${canGo ? '' : 'aria-disabled="true"'}>Se connecter</button>`}</div></div>`;
 }
@@ -4514,7 +4514,7 @@ sc(50, 'Le spam', '#223, décidé. « Spam » est la dernière place du compte, 
 // ---------- Sprint 12, proposed: the everyday gestures the audit of 2026-12-17 found missing ----------
 const set12 = (id, part) => { S.modal = { type: 'acctset', id, part }; renderModal(); };
 const look12 = k => { if (!S.modal || S.modal.type !== 'acctset') S.modal = { type: 'acctset', id: 'work' }; ACT.look12({ dataset: { k } }); };
-sc(51, 'Régler un compte, depuis sa ligne', '#239, décidé. La roue d\'un compte est au bout de sa ligne, après ses marques (le nombre, le point, la cloche barrée, l\'anneau de la copie) : sur le compte ouvert, sur la ligne sous le pointeur et sur celle qui a le clavier. Les autres lignes gardent toute leur largeur. Elle ouvre les réglages du compte sans l\'ouvrir. La ligne « Régler … » sous les comptes n\'existe plus. Au clavier, Tab va de la ligne du compte à sa roue ; un lecteur d\'écran dit « Régler Perso ».',
+sc(51, 'Régler un compte, depuis sa ligne', '#239, décidé. La roue d\'un compte est au bout de sa ligne, après ses marques (le nombre, le point, la cloche barrée, l\'anneau de la copie) : sur le compte ouvert et sur la ligne sous le pointeur. Les autres lignes gardent toute leur largeur. Elle ouvre les réglages du compte sans l\'ouvrir. La ligne « Régler … » sous les comptes n\'existe plus. Au clavier, Ctrl+, ouvre les réglages du compte ouvert ; un lecteur d\'écran atteint la roue et dit « Régler Perso ».',
   () => { S.acct = 'work'; S.folder = 'inbox'; },
   [['Régler Perso, sans l\'ouvrir', () => set12('perso')],
    ['Régler Léo, à la demande', () => set12('leo')],

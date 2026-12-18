@@ -20,7 +20,7 @@ use owl_window::ui::motion::Pace as Hand;
 use owl_window::{Message, Window, sheets};
 use owl_words::Lang;
 
-use crate::common::{Bench, FakeDaemon, Linked, id, linked_in, run, simulator, up_to_date};
+use crate::common::{Bench, FakeDaemon, Linked, id, linked_in, simulator, up_to_date, update};
 use crate::keyboard::{LAYOUTS, Layout, keypad, named};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
@@ -31,7 +31,7 @@ pub(crate) async fn world(bench: &Bench, spam: bool) -> (Window, FakeDaemon, Lin
     bench.configure_world();
     bench.seed_world("travail", TRAVAIL);
     if spam {
-        mailbox(bench, "[Gmail]/Spam", "\\Junk");
+        bench.mailbox("travail", "[Gmail]/Spam", "\\Junk");
     }
     let (mut window, fake, link) = linked_in(
         bench,
@@ -45,22 +45,6 @@ pub(crate) async fn world(bench: &Bench, spam: bool) -> (Window, FakeDaemon, Lin
     let clock = Hand::manual();
     window.set_pace(clock.clone());
     (window, fake, link, clock)
-}
-
-/// Travail's store knows the mailbox `name`, of this special use.
-fn mailbox(bench: &Bench, name: &str, special_use: &str) {
-    bench
-        .sql("travail")
-        .execute(
-            "INSERT OR IGNORE INTO mailboxes (name, special_use, uidvalidity) VALUES (?1, ?2, 9)",
-            [name, special_use],
-        )
-        .unwrap();
-}
-
-pub(crate) async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
 }
 
 /// A key no field took, as the window's subscription reads it, and what
@@ -341,7 +325,7 @@ async fn a_place_the_account_does_not_have_does_nothing() {
     assert_eq!(place(&window), Place::AllMail);
 
     // Its store learns a `\Trash`: the place, and its key.
-    mailbox(&bench, "Trash", "\\Trash");
+    bench.mailbox("travail", "Trash", "\\Trash");
     update(
         &mut window,
         Message::Link(LinkEvent::Event(Box::new(owl_link::Event::Changed {
