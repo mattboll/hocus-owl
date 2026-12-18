@@ -21,6 +21,8 @@ pub const CHECK: &str = "x";
 pub const BACK: &str = "u";
 /// `g`, then a place's key ([`PLACES`]).
 pub const GO: &str = "g";
+/// With Ctrl: the open account's settings.
+pub const SETTINGS: &str = ",";
 
 /// The places `g` goes to, each with its key, in the sidebar's order:
 /// Gmail's own letters where Gmail has the place; Corbeille and Spam, the

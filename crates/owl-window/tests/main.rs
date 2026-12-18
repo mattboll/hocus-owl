@@ -12,6 +12,7 @@ mod driven;
 mod go;
 mod grown;
 mod keyboard;
+mod keys;
 mod later;
 mod link;
 mod list;

@@ -27,7 +27,7 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 
 /// Travail's world in a window on a clock moved by hand: a Gmail account,
 /// its store knowing a Spam mailbox when `spam`.
-async fn world(bench: &Bench, spam: bool) -> (Window, FakeDaemon, Linked, Hand) {
+pub(crate) async fn world(bench: &Bench, spam: bool) -> (Window, FakeDaemon, Linked, Hand) {
     bench.configure_world();
     bench.seed_world("travail", TRAVAIL);
     if spam {
@@ -58,14 +58,14 @@ fn mailbox(bench: &Bench, name: &str, special_use: &str) {
         .unwrap();
 }
 
-async fn update(window: &mut Window, message: Message) {
+pub(crate) async fn update(window: &mut Window, message: Message) {
     let task = window.update(message);
     run(window, task).await;
 }
 
 /// A key no field took, as the window's subscription reads it, and what
 /// it asks run; false when no one reads it.
-async fn pressed(window: &mut Window, event: Event) -> bool {
+pub(crate) async fn pressed(window: &mut Window, event: Event) -> bool {
     let Some(message) = window.key_pressed(event) else {
         return false;
     };
@@ -110,7 +110,7 @@ fn place(window: &Window) -> Place {
 }
 
 /// The gestures the window asked of the background process.
-fn asked(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)> {
+pub(crate) fn asked(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)> {
     fake.gestures()
         .into_iter()
         .filter_map(|r| match r {
@@ -121,7 +121,7 @@ fn asked(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)> {
 }
 
 /// The inbox's first conversation, open in the reader.
-async fn open_first(window: &mut Window) -> ConversationId {
+pub(crate) async fn open_first(window: &mut Window) -> ConversationId {
     let first = window
         .list()
         .listing()

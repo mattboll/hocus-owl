@@ -6,7 +6,10 @@
 //! nothing held (xkb's first level: `"` for the French `#`, `/` for the US
 //! `?`, End for the keypad's 1), `modified_key` what it types with what is
 //! held and locked. `modifiers` holds Shift, Ctrl, Alt and Super, never
-//! AltGr nor a lock. An event written by hand with the same key twice
+//! AltGr nor a lock. `text` is what a field would type: with Ctrl held,
+//! xkb makes a control character of a letter, which no field types, and
+//! leaves `,` a comma, which a field types as without Ctrl
+//! ([`with_ctrl`]). An event written by hand with the same key twice
 //! hides every key that needs Shift or AltGr: the tests press through
 //! here.
 //!
@@ -208,11 +211,35 @@ impl Layout {
             physical_key: Physical::Code(place),
             location: Location::Standard,
             modifiers: held,
-            // With Ctrl held, a control character: no field takes it.
-            text: typed.filter(|_| !held.control()).map(Into::into),
+            text: typed.and_then(|c| text(&c, held)).map(Into::into),
             repeat: false,
         }
     }
+}
+
+/// The text a press that types `typed` carries, `held` held.
+fn text(typed: &str, held: Modifiers) -> Option<String> {
+    let mut chars = typed.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if held.control() => with_ctrl(c).map(String::from),
+        _ => Some(typed.to_owned()),
+    }
+}
+
+/// What xkb makes of the character `c` typed with Ctrl held
+/// (`xkb_state_key_get_utf8`, as winit asks it): a control character of
+/// an ASCII letter, of `@ [ \ ] ^ _` and the like, of the space, of `3`…`8`
+/// and of `/`; nothing of `2` (NUL); `c` itself of any other, `,` `;` `1`
+/// `&` `é` among them. Checked against libxkbcommon 1.13 for `fr` and `us`.
+fn with_ctrl(c: char) -> Option<char> {
+    Some(match c {
+        '@'..='~' | ' ' => char::from(c as u8 & 0x1f),
+        '2' => return None,
+        '3'..='7' => char::from(c as u8 - b'3' + 0x1b),
+        '8' => '\u{7f}',
+        '/' => '\u{1f}',
+        _ => c,
+    })
 }
 
 /// A named key, the same at every level: Enter, Tab, an arrow, Escape; a
@@ -258,7 +285,7 @@ pub fn keypad(digit: u8, num_lock: bool, held: Modifiers) -> Event {
 /// nothing held, `typed` what it types now.
 pub fn pressed(alone: Key, typed: Key, place: Physical, held: Modifiers) -> Event {
     let text = match &typed {
-        Key::Character(c) if !held.control() => Some(c.clone()),
+        Key::Character(c) => text(c.as_str(), held),
         _ => None,
     };
     Event::KeyPressed {
@@ -267,7 +294,7 @@ pub fn pressed(alone: Key, typed: Key, place: Physical, held: Modifiers) -> Even
         physical_key: place,
         location: Location::Standard,
         modifiers: held,
-        text,
+        text: text.map(Into::into),
         repeat: false,
     }
 }

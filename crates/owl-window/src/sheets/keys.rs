@@ -15,6 +15,10 @@ use crate::shortcut;
 use crate::theme::Look;
 use crate::ui::{self, sheet::Sheet};
 
+/// Ctrl and [`shortcut::SETTINGS`], as the sheet draws a key held with
+/// Ctrl.
+const SETTINGS: &str = "Ctrl+,";
+
 /// A key's line: its keys, one after the other, and what they do.
 struct Line {
     keys: Vec<&'static str>,
@@ -43,6 +47,7 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 5] {
                 line(&["Tab", "⇧Tab"], words::LINKS),
                 line(&["Ctrl+C"], words::COPY),
                 line(&["Alt+1", "Alt+2"], words::ACCOUNTS),
+                line(&[SETTINGS], words::SETTINGS),
             ],
         ),
         (

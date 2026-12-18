@@ -180,6 +180,8 @@ pub enum Message {
     Act(AccountId, Action),
     /// "Régler <compte>": the settings sheet.
     Settings(AccountId),
+    /// Ctrl+`,`: the settings sheet of the account open.
+    SettingsKey,
     /// The background process's report, to copy.
     Report(Result<String, String>),
     /// The window's new size.
@@ -839,6 +841,13 @@ impl Window {
             }
             Message::Act(account, action) => self.act(account, action),
             Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+            // The picker, the Trash's sheet or the reader's has the
+            // keyboard (a sheet of the window's: no map reads the key).
+            Message::SettingsKey if self.triage_modal() || self.reader.modal() => Task::none(),
+            Message::SettingsKey => match self.current.clone() {
+                Some(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+                None => Task::none(),
+            },
             Message::Report(report) => match report {
                 Ok(report) => iced::clipboard::write(report),
                 Err(e) => {
