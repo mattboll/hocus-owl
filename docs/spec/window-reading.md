@@ -505,10 +505,12 @@ the part that holds what was asked.
   checks with one line each of what counts; "Et tout ce qui vient de ces
   expéditeurs", chips with ✕ and a field ("une adresse, ou @domaine");
   the count by reason and "Voir lesquelles".
-- **"Tous les comptes"**, one framed block under the part shown,
-  whatever the part: what holds for every account, a line each. "Les
-  agents" — "Tout couper"; once cut, "Les agents sont coupés" —
-  "Rebrancher".
+- **"Tous les comptes"**, one framed block pinned at the sheet's foot
+  with "Fermer", whatever the part: what holds for every account, a
+  line each, always on the screen (#247). In a window too short for the
+  sheet, the part shown scrolls alone, between the parts' titles and the
+  block, its bar at its right. "Les agents" — "Tout couper"; once cut,
+  "Les agents sont coupés" — "Rebrancher".
 - **"Retirer <compte> de hocus-owl"**: a second step with the facts
   ("Sur Gmail : rien ne change"; it no longer connects; its password
   leaves the keyring, or it stays in GNOME's accounts) and its copy:

@@ -67,8 +67,8 @@ impl Settings {
         (*at == under).then(|| ui::note(looks.look, Kind::Refused, words.clone()).into())
     }
 
-    /// The connection, the three parts and the one shown, then what
-    /// holds for every account.
+    /// The connection and the three parts; the one shown, which alone
+    /// scrolls; pinned under it, what holds for every account.
     fn settings<'a>(
         &'a self,
         see: &Seen<'a>,
@@ -83,14 +83,15 @@ impl Settings {
             .push(self.connection(see, looks, rights, settings))
             .push(ui::seg::parts(look, parts, &self.part, |part| {
                 on(Msg::Part(part))
-            }));
+            }))
+            .scrolls();
         let s = match self.part {
             Part::Account => self.account_part(s, looks, settings),
             Part::Writing => self.writing_part(s, see, looks, settings),
             Part::Agents => self.agents_part(s, looks, rights, settings),
         };
-        s.push(all_accounts(looks, see.around.agents_on))
-            .push_maybe(self.refused(looks, Under::Switch))
+        s.pin(all_accounts(looks, see.around.agents_on))
+            .pin_maybe(self.refused(looks, Under::Switch))
             .action(
                 ui::button(look, sheet::CLOSE.get(lang))
                     .primary()

@@ -54,6 +54,40 @@ pub(crate) fn shoot_at(
     view: Element<'_, Message>,
     pointer: Option<iced::Point>,
 ) {
+    shoot_after(dir, name, size, look, view, |simulator| {
+        if let Some(at) = pointer {
+            simulator.point_at(at);
+        }
+    });
+}
+
+/// The same, the wheel turned by `by` pixels at `at` first: what scrolls
+/// there, scrolled.
+pub(crate) fn shoot_scrolled(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    (at, by): (iced::Point, f32),
+) {
+    shoot_after(dir, name, size, look, view, |simulator| {
+        simulator.point_at(at);
+        let _ = simulator.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -by },
+        })]);
+    });
+}
+
+/// [`shoot`], after `before` did what it does on the view.
+fn shoot_after(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    before: impl FnOnce(&mut iced_test::Simulator<'_, Message>),
+) {
     let settings = iced::Settings {
         fonts: fonts::all(),
         default_font: fonts::MANROPE,
@@ -62,9 +96,7 @@ pub(crate) fn shoot_at(
         ..iced::Settings::default()
     };
     let mut simulator = iced_test::Simulator::with_size(settings, size, view);
-    if let Some(at) = pointer {
-        simulator.point_at(at);
-    }
+    before(&mut simulator);
     let snapshot = simulator.snapshot(&look.theme()).unwrap();
     // `matches_image` writes the file when it is not there.
     let written = dir.join(format!("{name}-tiny-skia.png"));
@@ -1162,7 +1194,7 @@ mod settings {
     use owl_words::Lang;
 
     use super::sheets::{answer, send, sheet, window};
-    use super::{scheme_name, shoot, shots};
+    use super::{scheme_name, shoot, shoot_scrolled, shots};
     use crate::common::id;
 
     /// Tall enough for the whole sheet.
@@ -1276,8 +1308,8 @@ mod settings {
                 );
             };
             let shot = |name: &str, window: &Window| shoot_at(name, window, WINDOW);
-            // A part taller than the window scrolls there: whole too, to
-            // its "Tous les comptes".
+            // A part taller than the window scrolls there, above "Tous
+            // les comptes": whole too.
             let tall = |name: &str, window: &Window| {
                 shot(name, window);
                 shoot_at(&format!("{name}-whole"), window, SIZE);
@@ -1318,6 +1350,37 @@ mod settings {
             shot("server-writing", &w);
             sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Agents)));
             shot("server-agents", &w);
+        }
+    }
+
+    /// "Tous les comptes" and "Fermer" pinned at the sheet's foot (section
+    /// 9, #247): "Les agents", taller than the window as it opens, at its
+    /// top then scrolled to its end, the block on the screen in both.
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_block_for_every_account_stays_on_the_screen() {
+        let dir = shots();
+        let lang = Lang::French;
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut w = window(lang, scheme, true);
+            told(&mut w, true, senders);
+            open(&mut w, "travail", Part::Agents);
+            shoot(
+                &dir,
+                &format!("pinned-agents-top-{suffix}"),
+                WINDOW,
+                w.look(),
+                w.view(),
+            );
+            shoot_scrolled(
+                &dir,
+                &format!("pinned-agents-scrolled-{suffix}"),
+                WINDOW,
+                w.look(),
+                w.view(),
+                (iced::Point::new(640.0, 400.0), 2000.0),
+            );
         }
     }
 
