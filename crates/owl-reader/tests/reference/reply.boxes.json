@@ -1,0 +1,63 @@
+{
+ "browser": "Mozilla Firefox 160.0.1",
+ "width": 656,
+ "mode": "BackCompat",
+ "elements": [
+  {
+   "text": "Bonjour Camille",
+   "x": 20,
+   "y": 16,
+   "width": 616,
+   "height": 114
+  },
+  {
+   "text": "Mardi me va",
+   "x": 20,
+   "y": 54,
+   "width": 616,
+   "height": 19
+  },
+  {
+   "text": "Alex",
+   "x": 20,
+   "y": 111,
+   "width": 616,
+   "height": 19
+  },
+  {
+   "text": "Le lun. 16 déc.",
+   "x": 20,
+   "y": 149,
+   "width": 616,
+   "height": 38
+  },
+  {
+   "text": "Salut Alex",
+   "x": 37.2,
+   "y": 187,
+   "width": 598.8,
+   "height": 114
+  },
+  {
+   "text": "On se voit mardi",
+   "x": 37.2,
+   "y": 206,
+   "width": 598.8,
+   "height": 19
+  },
+  {
+   "text": "Le dim. 15 déc.",
+   "x": 37.2,
+   "y": 244,
+   "width": 598.8,
+   "height": 38
+  },
+  {
+   "text": "Il faudrait",
+   "x": 54.4,
+   "y": 282,
+   "width": 581.6,
+   "height": 19
+  }
+ ]
+}

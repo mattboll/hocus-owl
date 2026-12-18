@@ -1,0 +1,49 @@
+{
+ "browser": "Mozilla Firefox 160.0.1",
+ "width": 656,
+ "mode": "CSS1Compat",
+ "elements": [
+  {
+   "text": "commented on this",
+   "x": 72,
+   "y": 41,
+   "width": 512,
+   "height": 21
+  },
+  {
+   "text": "src/parse.rs",
+   "x": 72,
+   "y": 62,
+   "width": 512,
+   "height": 38
+  },
+  {
+   "text": "This loop stops",
+   "x": 72,
+   "y": 112,
+   "width": 512,
+   "height": 42
+  },
+  {
+   "text": "while let Some",
+   "x": 72,
+   "y": 166,
+   "width": 512,
+   "height": 76.2
+  },
+  {
+   "text": "View it on Forge",
+   "x": 274.1,
+   "y": 265.2,
+   "width": 107.78,
+   "height": 15
+  },
+  {
+   "text": "You are receiving",
+   "x": 72,
+   "y": 303.2,
+   "width": 512,
+   "height": 36
+  }
+ ]
+}

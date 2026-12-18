@@ -59,6 +59,37 @@ fn isolation(layer: owl_confine::Layer) -> Isolation {
     }
 }
 
+/// An HTML mail's page as Blitz is given it, cleaned, in the light theme,
+/// for a body `width` wide; its doctype is the one that puts a browser in
+/// the mail's mode, where the passes stand in for that mode
+/// (`quirks`). The reference mails' boxes are measured in a browser on
+/// it (`examples/reference-page.rs`, `tests/reference/measure.py`): their
+/// test then compares Blitz and the passes with a browser on the same
+/// page, whatever the cleaning does.
+///
+/// One declaration differs: the card's `overflow-wrap: anywhere`
+/// (CONT-60) is `break-word` there. Both break a word too long for its
+/// line; `anywhere` also lets a browser narrow a column to a letter,
+/// which the widths pass (`tables`) undoes for Blitz: a cell as wide as
+/// its widest word is what `break-word` gives.
+pub fn reference_page(html: &str, width: u32) -> String {
+    let cleaned = clean::clean(html, &HashMap::new(), &HashMap::new());
+    let page = clean::page(&cleaned, Theme::Light, width).replacen(
+        "overflow-wrap:anywhere",
+        "overflow-wrap:break-word",
+        1,
+    );
+    let rest = page.strip_prefix("<!doctype html>").unwrap_or(&page);
+    match cleaned.mode {
+        Mode::Standards => page,
+        Mode::LimitedQuirks => format!(
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \
+             \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">{rest}"
+        ),
+        Mode::Quirks => rest.to_owned(),
+    }
+}
+
 /// The confinement probe (owl-confine's `probe`), with the reader's
 /// folders; its own line says what fonts it found, confined.
 pub fn probe(args: impl Iterator<Item = String>) -> ExitCode {
