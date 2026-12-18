@@ -504,6 +504,14 @@ impl Sidebar {
         entries
     }
 
+    /// Whether the account shown has `place` among its places
+    /// ([`Sidebar::entries`]).
+    pub fn has(&self, cx: Context<'_>, place: Place) -> bool {
+        cx.current
+            .and_then(|id| cx.accounts.iter().find(|a| &a.id == id))
+            .is_some_and(|account| self.entries(cx, account).iter().any(|e| e.place == place))
+    }
+
     /// The account's places ([`Sidebar::entries`]).
     fn places<'a>(
         &'a self,

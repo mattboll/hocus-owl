@@ -9,6 +9,7 @@ mod common;
 mod composer;
 mod copy;
 mod driven;
+mod go;
 mod grown;
 mod later;
 mod link;

@@ -800,6 +800,8 @@ find = "search"
 run = "run the search"
 leave = "back to the inbox"
 keys = "these shortcuts"
+# Going to a place: `g`, then its key; each place by its own name.
+go = "Go to"
 # Triage (triage.md, sections 4 and 6).
 sort = "Triage"
 check = "check"

@@ -585,6 +585,31 @@ links; Space, Page Up/Down and arrows scroll the reader; Alt+1…9 the
 accounts; Ctrl+C copies the selection. Sprints 6 and 7's keys (`x e I U
 b z r a f c`) do nothing yet and are not in the sheet.
 
+**Going to a place** (#243, 2026-12-18; the mockup's S56): `g`, then
+the place's key, in the sheet under "Aller", after "Chercher": `g i`
+Boîte de réception, `g b` Plus tard, `g d` Brouillons, `g t` Envoyés,
+`g a` Tout le courrier (Gmail's own letters), `g #` Corbeille, `g !`
+Spam (the key of their gesture). Boîte d'envoi and "Pas pour les
+agents" have no key.
+
+- It does what pressing the place in the sidebar does, no more. A place
+  the account shown does not have (Corbeille or Spam where the server
+  has none) does nothing: neither the place nor the key's own gesture.
+- **The wait**: `g` waits 2 seconds for its key (`GO_WAIT`, on the
+  monotonic clock), and is forgotten at the next key, whatever it is.
+  Past the wait, or after another key, a key does what it does alone
+  (`#` is the Trash's gesture again); a key that is not one of the seven
+  does its own thing at once. `g` again starts the wait again. Nothing
+  shows while it waits.
+- Both keys go by the character typed, capitals apart: `#` is AltGr and
+  `"` on a French keyboard, Shift and `3` on a QWERTY one. A modifier
+  pressed alone on the way is not a key and leaves `g` waiting; with
+  Ctrl, Alt or Super held, a key is another key.
+- Nothing while a sheet, the Plus tard picker, the Trash's sheet, the
+  search's field or a composer's field has the keyboard, as for every
+  key of the list. A composer open with the keyboard out of its fields
+  leaves `g` to the list, as its other keys.
+
 ## 13. Accessibility
 
 Our own AccessKit tree, built from the model, handed to AT-SPI by
