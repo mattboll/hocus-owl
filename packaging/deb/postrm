@@ -15,7 +15,15 @@ case "$1" in
         ;;
 esac
 
-# The autostart entry is a conffile: kept on remove, and removed by dpkg
-# itself on purge.
+# The workers' AppArmor profiles leave the kernel with the programs. The
+# file is a conffile, still there on remove (purge comes after remove).
+profile=/etc/apparmor.d/hocus-owl
+if [ "$1" = remove ] && [ -f "$profile" ] && [ -d /sys/kernel/security/apparmor ] \
+    && command -v apparmor_parser > /dev/null 2>&1; then
+    apparmor_parser --remove "$profile" > /dev/null 2>&1 || true
+fi
+
+# The autostart entry and the AppArmor profiles are conffiles: kept on
+# remove, and removed by dpkg itself on purge.
 
 exit 0

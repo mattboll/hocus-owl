@@ -120,7 +120,8 @@ pub fn probe_confinement_with(worker: &str, how: Confine, prepare: impl FnOnce(&
             }
         ),
         (Confine::Fallback, Layer::EmptyRoot) => panic!("{worker}'s fallback made namespaces"),
-        _ => {}
+        (Confine::AsServing, _) => check_serving_layer(worker, layer),
+        (Confine::Fallback, _) => {}
     }
     for (what, line) in [
         ("read the home folder's file", "read"),
@@ -160,6 +161,58 @@ pub fn probe_confinement_with(worker: &str, how: Confine, prepare: impl FnOnce(&
         }
     }
     probe
+}
+
+/// What refuses this machine's unprivileged user namespaces, if anything:
+/// Ubuntu's AppArmor restriction (from 24.04, a namespace is made but
+/// every capability in it is taken), Debian's older switch, or a limit of
+/// none.
+pub fn namespaces_refused_here() -> Option<&'static str> {
+    [
+        (
+            "/proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+            "1",
+            "kernel.apparmor_restrict_unprivileged_userns is 1",
+        ),
+        (
+            "/proc/sys/kernel/unprivileged_userns_clone",
+            "0",
+            "kernel.unprivileged_userns_clone is 0",
+        ),
+        (
+            "/proc/sys/user/max_user_namespaces",
+            "0",
+            "user.max_user_namespaces is 0",
+        ),
+    ]
+    .into_iter()
+    .find(|(path, refusing, _)| {
+        std::fs::read_to_string(path).is_ok_and(|value| value.trim() == *refusing)
+    })
+    .map(|(_, _, why)| why)
+}
+
+/// Says the layer a worker confined itself with to serve, which CI's log
+/// shows (.config/nextest.toml). In CI (`CI` set), fails when the worker
+/// fell back to Landlock though this machine refuses no namespace: the
+/// fallback is for the systems that refuse them, never a quiet way around
+/// a broken empty root. No layer at all fails everywhere
+/// ([`probe_confinement`]).
+pub fn check_serving_layer(worker: &str, layer: Layer) {
+    let refused_by = namespaces_refused_here();
+    println!(
+        "{worker} serves confined by {}; namespaces refused here: {}",
+        layer.words(),
+        refused_by.unwrap_or("no")
+    );
+    assert!(layer.holds(), "{worker} is not confined: {}", layer.words());
+    if std::env::var_os("CI").is_some() && refused_by.is_none() {
+        assert_eq!(
+            layer,
+            Layer::EmptyRoot,
+            "{worker} fell back though this machine refuses no namespace"
+        );
+    }
 }
 
 fn abstract_listener(name: &str) -> UnixListener {

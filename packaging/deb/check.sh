@@ -2,7 +2,10 @@
 # Checks a .deb of hocus-owl (docs/spec/daily-use.md, section 2.7): it
 # holds the files of section 2.2 and opening.md section 5.5's third-party
 # licences, no more and no fewer, with their modes, owned by root; its
-# autostart entry is a conffile; its launcher entry
+# autostart entry and its AppArmor profiles are conffiles; the profiles
+# give the two workers' paths their user namespaces, and apparmor_parser
+# reads them (parse only, nothing loaded; skipped, and said, without
+# it); its launcher entry
 # offers it for mailto: links (section 6.3); both entries say the name,
 # Hocus Owl (opening.md, section 1), and desktop-file-validate passes
 # (skipped, and said, without it); each program answers --version with
@@ -13,13 +16,14 @@
 #   packaging/deb/check.sh PACKAGE.deb
 set -eu
 
-[ $# -eq 1 ] || { sed -n '2,13p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,16p' "$0"; exit 2; }
 deb=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 cat > "$work/expected" <<LIST
+-rw-r--r-- ./etc/apparmor.d/hocus-owl
 -rw-r--r-- ./etc/xdg/autostart/hocus-owl-daemon.desktop
 lrwxrwxrwx ./usr/bin/hocus-owl
 -rw-r--r-- ./usr/lib/systemd/user/hocus-owl.service
@@ -61,10 +65,12 @@ grep -q ' ./usr/bin/hocus-owl -> /usr/libexec/hocus-owl/hocus-owl$' "$work/conte
 
 # The autostart entry is a conffile, and the package says what it needs.
 dpkg-deb --control "$deb" "$work/control"
-grep -qx /etc/xdg/autostart/hocus-owl-daemon.desktop "$work/control/conffiles" || {
-    echo "$deb: the autostart entry is not a conffile" >&2
-    exit 1
-}
+for conffile in /etc/xdg/autostart/hocus-owl-daemon.desktop /etc/apparmor.d/hocus-owl; do
+    grep -qx "$conffile" "$work/control/conffiles" || {
+        echo "$deb: $conffile is not a conffile" >&2
+        exit 1
+    }
+done
 for field in Package Version Architecture Depends; do
     [ -n "$(dpkg-deb --field "$deb" "$field")" ] || {
         echo "$deb: no $field" >&2
@@ -95,6 +101,30 @@ for desktop in "$entry" "$autostart"; do
         exit 1
     }
 done
+# The AppArmor profiles: one for each worker's installed path, unconfined
+# but for the user namespaces it may make (decision 0003).
+apparmor="$work/root/etc/apparmor.d/hocus-owl"
+for worker in hocus-owl-reader hocus-owl-extract; do
+    grep -qxF "profile $worker /usr/libexec/hocus-owl/$worker flags=(unconfined) {" "$apparmor" || {
+        echo "$deb: no AppArmor profile for /usr/libexec/hocus-owl/$worker" >&2
+        exit 1
+    }
+done
+[ "$(grep -cxF '  userns,' "$apparmor")" -eq 2 ] || {
+    echo "$deb: the AppArmor profiles do not each allow userns" >&2
+    exit 1
+}
+if command -v apparmor_parser > /dev/null 2>&1; then
+    # -Q: parse and compile only, nothing loaded into the kernel.
+    [ "$(apparmor_parser -Q -K -N "$apparmor" | LC_ALL=C sort | paste -sd ' ')" \
+        = "hocus-owl-extract hocus-owl-reader" ] || {
+        echo "$deb: apparmor_parser does not read the two profiles" >&2
+        exit 1
+    }
+    apparmor_parser -Q -K "$apparmor"
+else
+    echo "$deb: apparmor_parser is not installed: the profiles not parsed" >&2
+fi
 if command -v desktop-file-validate > /dev/null 2>&1; then
     for desktop in "$entry" "$autostart"; do
         desktop-file-validate "$desktop"

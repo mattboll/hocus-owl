@@ -1,0 +1,20 @@
+# Hocus Owl's two workers, the reader and the extractor, confine
+# themselves in user, network and mount namespaces of their own
+# (docs/decisions/0003, "The workers' confinement"). Ubuntu from 24.04
+# lets an unconfined program make a user namespace but takes every
+# capability from it there (kernel.apparmor_restrict_unprivileged_userns),
+# so the workers fall back to Landlock. These two profiles give the
+# workers' own paths that one right and change nothing else: unconfined
+# otherwise, as Ubuntu's profiles for browsers are.
+# Installed by packaging/install.sh, loaded by the package's postinst
+# where AppArmor runs (docs/spec/daily-use.md, section 2.6).
+
+abi <abi/4.0>,
+
+profile hocus-owl-reader /usr/libexec/hocus-owl/hocus-owl-reader flags=(unconfined) {
+  userns,
+}
+
+profile hocus-owl-extract /usr/libexec/hocus-owl/hocus-owl-extract flags=(unconfined) {
+  userns,
+}

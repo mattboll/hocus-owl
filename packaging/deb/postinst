@@ -11,4 +11,16 @@ if [ "$1" = configure ] && [ -d /run/systemd/system ] \
     deb-systemd-invoke --user daemon-reload > /dev/null 2>&1 || true
 fi
 
+# The workers' AppArmor profiles, where AppArmor runs: they let the reader
+# and the extractor make their namespaces on Ubuntu (decision 0003). A
+# parser that refuses them (AppArmor before 4.0, which restricts no
+# namespace either; a container) leaves the workers on Landlock: never a
+# failed install.
+profile=/etc/apparmor.d/hocus-owl
+if [ "$1" = configure ] && [ -f "$profile" ] && [ -d /sys/kernel/security/apparmor ] \
+    && command -v apparmor_parser > /dev/null 2>&1; then
+    apparmor_parser --replace --skip-read-cache "$profile" \
+        || echo "hocus-owl: AppArmor did not load $profile: the reader and the extractor stay on Landlock" >&2
+fi
+
 exit 0

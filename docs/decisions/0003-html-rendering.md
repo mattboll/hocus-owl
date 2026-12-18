@@ -192,7 +192,9 @@ fork and exec, an empty environment, the memory and file-size limits,
   `socketpair` with EPERM (and refuses system calls of another ABI): the
   workers talk on the pipes they were started with.
 - **The fallback: Landlock**, where the system refuses the namespaces
-  (Ubuntu's AppArmor restriction, a kernel without user namespaces).
+  (Ubuntu's AppArmor restriction, which the .deb's profiles lift for the
+  two workers, daily-use.md section 2.8; a kernel without user
+  namespaces).
   Every file-system right the kernel knows is handled; only reading is
   allowed, beneath the same folders. TCP and UDP are handled with no port
   allowed, abstract sockets and signals scoped, as the kernel's ABI goes;
