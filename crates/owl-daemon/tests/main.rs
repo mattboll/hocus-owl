@@ -26,6 +26,7 @@ mod signatures;
 mod signin;
 mod status;
 mod sync;
+mod tasks;
 mod tray;
 mod upgrade;
 mod user_requests;

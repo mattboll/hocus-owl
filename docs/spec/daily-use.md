@@ -501,6 +501,14 @@ RestartPreventExitStatus=3
 - **Restarted if it crashes** (`on-failure`, after 5 s); a stop, an
   upgrade's exec or a second one finding the lock taken (now exit status
   3, said "another background process runs, PID n") are not failures.
+  A long task of the process (the socket's server, the rescan, the
+  pruning, the drafts' uploads, the notifier, the tray, the repair, the
+  attachments' text) that panics, or ends without being asked to, stops
+  it as SIGTERM would, the log naming the task, then exits with a
+  failure, so that it is restarted (#248); the tray and the repair may
+  end by themselves when the session's bus refuses or lacks them. A
+  panic's log says where (file and line), never its message, which may
+  quote a mail.
 - **Logs in the user's journal**: `journalctl --user -u hocus-owl` (its
   stderr, as today; still ids only, never content).
 - **Stopped with the session**: `PartOf=graphical-session.target`, where
