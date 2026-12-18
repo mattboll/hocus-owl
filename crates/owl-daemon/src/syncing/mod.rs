@@ -603,9 +603,7 @@ pub(crate) fn schedule() -> Schedule {
     let mut schedule = Schedule::default();
     schedule.hold = crate::test_timers::hold(schedule.hold);
     schedule.gather = crate::test_timers::gather(schedule.gather);
-    let shrunk = std::env::var(CHECK_FOR)
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok());
+    let shrunk = owl_link::test_switch::var(CHECK_FOR).and_then(|s| s.parse::<u64>().ok());
     if let Some(seconds) = shrunk {
         schedule.check_for = Duration::from_secs(seconds);
         schedule.check_every = Duration::from_secs(1).min(schedule.check_for);

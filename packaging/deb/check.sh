@@ -9,8 +9,9 @@
 # offers it for mailto: links (section 6.3); both entries say the name,
 # Hocus Owl (opening.md, section 1), and desktop-file-validate passes
 # (skipped, and said, without it); each program answers --version with
-# the package's version; lintian has nothing to say but
-# packaging/deb/lintian-overrides (skipped, and said, without lintian).
+# the package's version and names no test switch (OWL_TEST_); lintian
+# has nothing to say but packaging/deb/lintian-overrides (skipped, and
+# said, without lintian).
 # build.sh runs it on the package it builds.
 #
 #   packaging/deb/check.sh PACKAGE.deb
@@ -138,6 +139,14 @@ for program in hocus-owl hocus-owl-daemon hocus-owl-window hocus-owl-reader hocu
         echo "$deb: $program says \"$said\", not \"$program $version\"" >&2
         exit 1
     }
+    # The release build reads no test switch (owl_link::test_switch,
+    # docs/dev/reference.md "Test-only features"): no switch's name is
+    # left in it, so a new one read without the switch's guard is caught.
+    if grep -qF OWL_TEST_ "$work/root/usr/libexec/hocus-owl/$program"; then
+        echo "$deb: $program names a test switch (OWL_TEST_…): $(grep -aoE 'OWL_TEST_[A-Z_]*' \
+            "$work/root/usr/libexec/hocus-owl/$program" | sort -u | paste -sd ' ' -)" >&2
+        exit 1
+    fi
 done
 
 if command -v lintian > /dev/null 2>&1; then
@@ -146,4 +155,4 @@ if command -v lintian > /dev/null 2>&1; then
 else
     echo "$deb: lintian is not installed: skipped" >&2
 fi
-echo "$deb: $(wc -l < "$work/found") files, as expected; named Hocus Owl; each program says $version"
+echo "$deb: $(wc -l < "$work/found") files, as expected; named Hocus Owl; each program says $version, no test switch"

@@ -28,8 +28,7 @@ const WAIT_FOR_SERVER: Duration = Duration::from_secs(5);
 const TEST_WAIT_FOR_SERVER: &str = "OWL_TEST_WAIT_FOR_SERVER_MS";
 
 fn wait_for_server() -> Duration {
-    std::env::var(TEST_WAIT_FOR_SERVER)
-        .ok()
+    owl_link::test_switch::var(TEST_WAIT_FOR_SERVER)
         .and_then(|ms| ms.parse::<u64>().ok())
         .map_or(WAIT_FOR_SERVER, Duration::from_millis)
 }

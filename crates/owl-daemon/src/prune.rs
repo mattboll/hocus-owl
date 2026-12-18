@@ -69,7 +69,7 @@ impl Prunes {
 /// When the passes run: the spec's, or a test's (`OWL_TEST_PRUNE=FIRST`
 /// or `FIRST,EVERY`, in milliseconds).
 fn schedule() -> (Duration, Duration) {
-    let Ok(test) = std::env::var("OWL_TEST_PRUNE") else {
+    let Some(test) = owl_link::test_switch::var("OWL_TEST_PRUNE") else {
         return (FIRST, EVERY);
     };
     let mut ms = test

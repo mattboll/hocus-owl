@@ -56,7 +56,7 @@ pub struct Schedule {
 impl Schedule {
     /// The spec's, or a test's, shrunk.
     pub fn from_env() -> Schedule {
-        if std::env::var_os(TEST_FAST).is_some() {
+        if owl_link::test_switch::var_os(TEST_FAST).is_some() {
             Schedule {
                 every: Duration::from_millis(100),
                 settle: Duration::from_millis(200),
@@ -103,12 +103,14 @@ impl Program {
             Err(e) => return e,
         };
         tracing::info!(program = %self.path.display(), "running the new program");
-        std::process::Command::new(&self.path)
-            .args(&self.args)
-            // The new program says its own version.
-            .env_remove(owl_link::TEST_VERSION)
-            .env(HANDOVER, fd.to_string())
-            .exec()
+        let mut command = std::process::Command::new(&self.path);
+        command.args(&self.args).env(HANDOVER, fd.to_string());
+        // The new program says its own version (a test's switch, which
+        // only a debug build has).
+        if cfg!(debug_assertions) {
+            command.env_remove(owl_link::TEST_VERSION);
+        }
+        command.exec()
     }
 }
 
@@ -204,11 +206,13 @@ async fn version_of(program: &Path, within: Duration) -> Result<String, String> 
     let mut command = tokio::process::Command::new(program);
     command
         .arg("--version")
-        .env_remove(owl_link::TEST_VERSION)
         .env_remove(HANDOVER)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
+    if cfg!(debug_assertions) {
+        command.env_remove(owl_link::TEST_VERSION);
+    }
     let output = match tokio::time::timeout(within, command.output()).await {
         Ok(Ok(output)) => output,
         Ok(Err(e)) => return Err(e.to_string()),

@@ -123,7 +123,10 @@ impl Network {
     pub fn server_at(&self, host: &str, port: u16) -> Result<Server, Problem> {
         match self.test_imap {
             Some(addr) => Server::loopback(addr).map_err(|e| {
-                Problem::new(code::BAD_ACCOUNT, format!("OWL_TEST_IMAP is refused: {e}."))
+                Problem::new(
+                    code::BAD_ACCOUNT,
+                    format!("the tests' IMAP server is refused: {e}."),
+                )
             }),
             None => Ok(Server::tls(host, port)),
         }

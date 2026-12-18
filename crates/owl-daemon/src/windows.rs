@@ -127,7 +127,7 @@ impl Windows {
     /// The window's program: `OWL_TEST_WINDOW` when a test names one, else
     /// beside this program.
     pub fn program() -> Option<PathBuf> {
-        if let Some(program) = std::env::var_os("OWL_TEST_WINDOW") {
+        if let Some(program) = owl_link::test_switch::var_os("OWL_TEST_WINDOW") {
             return Some(PathBuf::from(program));
         }
         let program = owl_config::program::beside(PROGRAM);
