@@ -1498,6 +1498,24 @@ async fn an_account_on_demand_sends_on_its_one_connection() {
 
 // --- SYNC-06, S30 ---
 
+/// The sending of what waits in `bench`'s store, in a child ([`child`])
+/// killed right after its `kill`th step is committed.
+pub(crate) fn killed_after(bench: &Bench<'_>, kill: u64) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["sending::child", "--exact", "--ignored", "--nocapture"])
+        .env_clear()
+        .envs(bench.sandbox.vars())
+        .env("OWL_SEND_STORE", &bench.store)
+        .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
+        .env("OWL_SEND_KILL", kill.to_string())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = Helper::spawn("sender", command);
+    let status = child.child().wait().unwrap();
+    assert!(!status.success(), "step {kill}: the sender was not killed");
+}
+
 /// The child the test below starts: sends what waits, its process killed
 /// (SIGKILL) right after the `OWL_SEND_KILL`th step is committed.
 #[test]
@@ -1594,19 +1612,7 @@ fn kills_at_each_step(kind: Kind) {
                 }
             }));
             let before = bench.proxy.commands().len();
-            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-            command
-                .args(["sending::child", "--exact", "--ignored", "--nocapture"])
-                .env_clear()
-                .envs(bench.sandbox.vars())
-                .env("OWL_SEND_STORE", &bench.store)
-                .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
-                .env("OWL_SEND_KILL", kill.to_string())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null());
-            let mut child = Helper::spawn("sender", command);
-            let status = child.child().wait().unwrap();
-            assert!(!status.success(), "step {kill}: the sender was not killed");
+            killed_after(&bench, kill);
             let killed = steps(&bench.proxy.commands()[before..]);
             assert_eq!(killed as u64, kill, "undo {undo}");
 
