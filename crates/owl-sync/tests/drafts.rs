@@ -7,7 +7,9 @@
 //! discarded meanwhile (#236); one answered without Gmail's id is found the
 //! same way, its bytes counted at once (#237); the phone's version taken, or the conflict raised and
 //! answered three ways (SYNC-13, S16); Supprimer and its undo; a server
-//! without MOVE keeps drafts here.
+//! without MOVE keeps drafts here; Drafts rebuilt on a plain server (a new
+//! UIDVALIDITY, SYNC-02): the message that took a version's UID is never
+//! moved (#273).
 
 use std::time::Instant;
 
@@ -1602,4 +1604,297 @@ fn a_kill_after_ours_yielded_does_not_replay_over_the_phone_s_version() {
 #[test]
 fn a_kill_after_the_conflict_does_not_replay_over_the_version_the_user_kept() {
     killed_after_reading_the_base(Kind::Gmail, Cut::Asked);
+}
+
+/// Another client's draft, in no conversation of ours.
+const OTHER: &str = "autre.client@example.com";
+
+fn other_draft() -> Vec<u8> {
+    format!(
+        "From: Moi <{ME}>\r\nTo: Luce <luce@example.com>\r\nSubject: Autre chose\r\n\
+         Date: Fri, 27 Nov 2026 09:00:00 +0100\r\nMessage-ID: <{OTHER}>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPas de nous.\r\n"
+    )
+    .into_bytes()
+}
+
+/// The Message-IDs of `mailbox`'s messages on the server, sorted.
+fn ids_in(lot: &Lot<'_>, mailbox: &str) -> Vec<String> {
+    let dovecot = &lot.bench.dovecot;
+    let mut ids: Vec<String> = dovecot
+        .uids(mailbox)
+        .into_iter()
+        .map(|uid| {
+            dovecot
+                .message_id(mailbox, uid)
+                .trim_matches(['<', '>', ' '])
+                .to_owned()
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// SYNC-02 on Drafts (#273): the server rebuilt it. A new UIDVALIDITY,
+/// another client's draft at the UID our one version had, and `back`, the
+/// versions of ours it holds again, each at another UID than before.
+fn renumbered(lot: &Lot<'_>, back: &[Vec<u8>]) {
+    let dovecot = &lot.bench.dovecot;
+    let validity = dovecot.uid_validity("Drafts");
+    let ours = dovecot.uids("Drafts");
+    dovecot.phone().recreate("Drafts");
+    assert_ne!(dovecot.uid_validity("Drafts"), validity);
+    let other = dovecot.seed("Drafts", &other_draft());
+    dovecot.phone().flag("Drafts", other, "\\Draft");
+    assert_eq!(ours.first(), Some(&other), "the UID our version had");
+    for bytes in back {
+        let uid = dovecot.seed("Drafts", bytes);
+        dovecot.phone().flag("Drafts", uid, "\\Draft");
+        assert!(!ours.contains(&uid));
+    }
+}
+
+/// Whose versions the rebuilt Drafts holds again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Back {
+    /// None: only the other client's draft.
+    Nothing,
+    /// Ours too, at another UID.
+    Ours,
+}
+
+/// A draft uploaded once on a plain server (`<v1.ID>`), then Drafts
+/// rebuilt.
+async fn uploaded_then_renumbered(lot: &Lot<'_>, id: &str, back: Back) -> DraftId {
+    lot.copy().await;
+    let draft = new_draft(lot, "début").await;
+    upload(lot, draft, id, None).await;
+    lot.sent().await;
+    assert_eq!(ids_in(lot, "Drafts"), [id]);
+    let again = match back {
+        Back::Nothing => Vec::new(),
+        Back::Ours => vec![version(id, None, "texte")],
+    };
+    renumbered(lot, &again);
+    draft
+}
+
+/// The Trash after a rebuilt Drafts' gesture: ours when it was there
+/// again, found by its Message-ID and size; never the other client's.
+fn trash_after(id: &str, back: Back) -> Vec<String> {
+    match back {
+        Back::Nothing => Vec::new(),
+        Back::Ours => vec![id.to_owned()],
+    }
+}
+
+/// #273: a save after Drafts was rebuilt. The message that took our
+/// version's UID is not ours and stays; the upload goes as an ordinary
+/// one, and our old version leaves only where it is found for sure.
+async fn a_save_after_drafts_was_rebuilt(back: Back) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Plain);
+    let draft = uploaded_then_renumbered(&lot, "v1.rebuilt@example.com", back).await;
+    let from = lot.bench.proxy.commands().len();
+    save(&lot, draft, "suite").await;
+    let record = upload(
+        &lot,
+        draft,
+        "v2.rebuilt@example.com",
+        Some("v1.rebuilt@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    let commands = lot.commands_since(from);
+    assert_eq!(appends(&commands), 1, "{:?}", changing(&commands));
+    nothing_deleted(&commands);
+    assert_eq!(ids_in(&lot, "Drafts"), [OTHER, "v2.rebuilt@example.com"]);
+    assert_eq!(
+        ids_in(&lot, "Trash"),
+        trash_after("v1.rebuilt@example.com", back)
+    );
+    let kept = state_of(&lot, draft).await;
+    assert_eq!(kept.state, DraftState::Open, "{kept:?}");
+    let validity = lot.bench.dovecot.uid_validity("Drafts");
+    assert!(
+        matches!(&kept.base, Some(owl_store::Base::Place(at)) if at.validity.0.get() == validity),
+        "{kept:?}"
+    );
+
+    // And the save after it: the version just kept is known by its place.
+    save(&lot, draft, "fin").await;
+    upload(
+        &lot,
+        draft,
+        "v3.rebuilt@example.com",
+        Some("v2.rebuilt@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(ids_in(&lot, "Drafts"), [OTHER, "v3.rebuilt@example.com"]);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+#[tokio::test]
+async fn sync_02_a_save_after_drafts_was_rebuilt_moves_no_other_message() {
+    a_save_after_drafts_was_rebuilt(Back::Nothing).await;
+}
+
+#[tokio::test]
+async fn sync_02_a_save_after_drafts_was_rebuilt_finds_ours_by_its_message_id_and_size() {
+    a_save_after_drafts_was_rebuilt(Back::Ours).await;
+}
+
+/// How a draft ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Discarded,
+    Sent,
+}
+
+/// #273: Supprimer, or a send's end, after Drafts was rebuilt: the
+/// message that took our version's UID stays.
+async fn an_end_after_drafts_was_rebuilt(end: End, back: Back) {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Plain);
+    let draft = uploaded_then_renumbered(&lot, "v1.ended@example.com", back).await;
+    let from = lot.bench.proxy.commands().len();
+    let record = lot
+        .storage
+        .run(move |s| match end {
+            End::Discarded => s
+                .discard_draft(&Who::user(), draft, &user_rights())
+                .map(|d| Some(d.record)),
+            End::Sent => s.record_sent_draft(draft),
+        })
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("a record for the sender to look");
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    let commands = lot.commands_since(from);
+    assert_eq!(appends(&commands), 0);
+    nothing_deleted(&commands);
+    assert_eq!(ids_in(&lot, "Drafts"), [OTHER]);
+    assert_eq!(
+        ids_in(&lot, "Trash"),
+        trash_after("v1.ended@example.com", back)
+    );
+}
+
+#[tokio::test]
+async fn sync_02_supprimer_after_drafts_was_rebuilt_moves_no_other_message() {
+    an_end_after_drafts_was_rebuilt(End::Discarded, Back::Nothing).await;
+}
+
+#[tokio::test]
+async fn sync_02_supprimer_after_drafts_was_rebuilt_finds_ours_by_its_message_id_and_size() {
+    an_end_after_drafts_was_rebuilt(End::Discarded, Back::Ours).await;
+}
+
+#[tokio::test]
+async fn sync_02_a_send_s_end_after_drafts_was_rebuilt_moves_no_other_message() {
+    an_end_after_drafts_was_rebuilt(End::Sent, Back::Nothing).await;
+}
+
+#[tokio::test]
+async fn sync_02_a_send_s_end_after_drafts_was_rebuilt_finds_ours_by_its_message_id_and_size() {
+    an_end_after_drafts_was_rebuilt(End::Sent, Back::Ours).await;
+}
+
+/// #273: an upload "to verify" (its `APPEND`'s answer lost) over a
+/// version already there, then Drafts rebuilt with both versions back:
+/// the one searched by its marker is kept, the one it replaced found by
+/// its Message-ID and size, and the message at the UID that one had stays.
+#[tokio::test]
+async fn sync_02_an_upload_to_verify_after_drafts_was_rebuilt_moves_no_other_message() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Plain);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    upload(&lot, draft, "v1.verify@example.com", None).await;
+    lot.sent().await;
+    save(&lot, draft, "suite").await;
+    let record = upload(
+        &lot,
+        draft,
+        "v2.verify@example.com",
+        Some("v1.verify@example.com"),
+    )
+    .await;
+    lot.bench.proxy.cut_after_answer("APPEND");
+    assert!(lot.send().await.is_err());
+    assert_eq!(lot.record_of(record).await.state, RecordState::Checking);
+    // Both are in Drafts: the second's answer never came, the first not
+    // moved yet. The rebuilt Drafts gives the first's UID to another.
+    let dovecot = &lot.bench.dovecot;
+    let first = dovecot.uids("Drafts")[0];
+    dovecot.phone().recreate("Drafts");
+    let other = dovecot.seed("Drafts", &other_draft());
+    dovecot.phone().flag("Drafts", other, "\\Draft");
+    assert_eq!(other, first, "the UID our first version had");
+    for bytes in [
+        version(
+            "v2.verify@example.com",
+            Some("v1.verify@example.com"),
+            "texte",
+        ),
+        version("v1.verify@example.com", None, "texte"),
+    ] {
+        let uid = dovecot.seed("Drafts", &bytes);
+        dovecot.phone().flag("Drafts", uid, "\\Draft");
+    }
+
+    let from = lot.bench.proxy.commands().len();
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    let commands = lot.commands_since(from);
+    assert_eq!(appends(&commands), 0, "{:?}", changing(&commands));
+    nothing_deleted(&commands);
+    assert_eq!(ids_in(&lot, "Drafts"), [OTHER, "v2.verify@example.com"]);
+    assert_eq!(ids_in(&lot, "Trash"), ["v1.verify@example.com"]);
+}
+
+/// #273: the base read without an upload (an open draft's minute, the
+/// check before a send) after Drafts was rebuilt: a place under another
+/// UIDVALIDITY says nothing, neither "there" by the message that took its
+/// UID nor "gone" by an empty Drafts. The draft is not said deleted
+/// elsewhere, and a send goes.
+#[tokio::test]
+async fn sync_02_a_base_read_after_drafts_was_rebuilt_says_nothing_gone() {
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, Kind::Plain);
+    lot.copy().await;
+    let draft = new_draft(&lot, "début").await;
+    upload(&lot, draft, "v1.read@example.com", None).await;
+    lot.sent().await;
+    lot.bench.dovecot.phone().recreate("Drafts");
+    assert!(lot.bench.dovecot.uids("Drafts").is_empty());
+    let from = lot.bench.proxy.commands().len();
+    let mut reading = lot.reading().await;
+    for sending in [false, true] {
+        let got = owl_sync::check_draft_base(&*lot.storage, &mut reading, draft, sending)
+            .await
+            .unwrap();
+        assert_eq!(got, owl_sync::Watched::There, "sending: {sending}");
+    }
+    assert_eq!(state_of(&lot, draft).await.state, DraftState::Open);
+    assert!(changing(&lot.commands_since(from)).is_empty());
+
+    // Its next save goes as a first upload does.
+    save(&lot, draft, "suite").await;
+    let record = upload(
+        &lot,
+        draft,
+        "v2.read@example.com",
+        Some("v1.read@example.com"),
+    )
+    .await;
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    assert_eq!(ids_in(&lot, "Drafts"), ["v2.read@example.com"]);
+    assert!(ids_in(&lot, "Trash").is_empty());
+    nothing_deleted(&lot.bench.proxy.commands());
 }

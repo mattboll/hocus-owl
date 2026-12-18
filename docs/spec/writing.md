@@ -511,6 +511,24 @@ restent sur cet ordinateur : <serveur> n'a pas de dossier Brouillons
 annoncé"): hocus-owl creates no mailbox for them and never expunges a
 version.
 
+**A place is a mailbox, its UIDVALIDITY and a UID, all three** (#273,
+SYNC-02). The store keeps where a version is on a plain server with the
+UIDVALIDITY it was read under, and a version is found by its place only
+in Drafts read under that same UIDVALIDITY, by that same name. Once the
+server has rebuilt Drafts (a migration, the mailbox removed and made
+again), the UID a version had is any message's: before, the message
+that had taken it was moved to `\Trash` in the version's stead, at the
+next upload, at Supprimer and at a send's end. A place read under
+another UIDVALIDITY, or none, **says nothing**: no message is moved on
+its account, and the base is neither there nor gone: the draft is never
+said "supprimé ou envoyé ailleurs" for it, the base's reading before a
+send lets the send go, and the next upload goes as a first one does (a
+draft written elsewhere in its conversation is still read, as beside
+it). A version built here is still found, wherever it is now, by its
+Message-ID and size (above), and leaves as any other; one taken from
+elsewhere, known by its place only, stays in Drafts. On Gmail a version
+is known by its `X-GM-MSGID`, which no renumbering changes.
+
 **Old versions in the Trash** (confirmed): Gmail keeps each replaced
 version in its Trash for 30 days, then purges it. hocus-owl never
 empties the Trash nor deletes from it (needs §6.3): it deletes nothing

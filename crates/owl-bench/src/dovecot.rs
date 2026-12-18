@@ -673,6 +673,21 @@ impl Phone<'_> {
         ]);
     }
 
+    /// Deletes `mailbox` with what it holds and creates it again, empty,
+    /// as a server that rebuilt it or a client that removed it would
+    /// (SYNC-02): a new UIDVALIDITY, and its UIDs given again from 1. On
+    /// the test's own server only.
+    pub fn recreate(&self, mailbox: &str) {
+        let before = self.dovecot.uid_validity(mailbox);
+        self.dovecot
+            .doveadm(&["mailbox", "delete", "-u", USER, mailbox]);
+        self.create(mailbox);
+        // Dovecot gives a new one by itself; a test must not hang on it.
+        if self.dovecot.uid_validity(mailbox) == before {
+            self.bump_uid_validity(mailbox);
+        }
+    }
+
     /// Expunges `uid` from `mailbox`: on the test's own server only.
     pub fn expunge(&self, mailbox: &str, uid: u32) {
         self.dovecot.doveadm(&[
