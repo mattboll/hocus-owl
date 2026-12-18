@@ -558,7 +558,8 @@ RestartPreventExitStatus=3
   failure, so that it is restarted (#248); the tray and the repair may
   end by themselves when the session's bus refuses or lacks them. A
   panic's log says where (file and line), never its message, which may
-  quote a mail.
+  quote a mail. An account's sync is not one of them: its panic is the
+  account's alone (copy.md section 7, #287).
 - **Logs in the user's journal**: `journalctl --user -u hocus-owl` (its
   stderr, as today; still ids only, never content).
 - **Stopped with the session**: `PartOf=graphical-session.target`, where

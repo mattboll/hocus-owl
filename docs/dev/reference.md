@@ -48,7 +48,8 @@ CI and every hand build; `debug_assertions` follows the profile alone.
 - `OWL_TEST_VERSION`: a program says that version (an old one, daily-use.md
   section 3.11); `OWL_TEST_TASK_PANICS` and `OWL_TEST_TASK_ENDS` name a
   long task (`serving`, `rescanning`, `pruning`… in `main.rs`) that
-  panics, or returns, as it starts (`tasks::`).
+  panics, or returns, as it starts (`tasks::`); `OWL_TEST_ACCOUNT_PANICS`
+  names an account (its id) whose sync panics in its first two turns.
 - Kept, not a program's: `OWL_TEST_GMAIL` names the Gmail test account
   for the tests run on purpose (section "Tests on the Gmail test
   account"); only `owl-bench` reads it, which no program links.

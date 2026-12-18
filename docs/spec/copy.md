@@ -282,6 +282,16 @@ and the catch-ups, which pass before the next copy batch.
   links. "Too many simultaneous connections": *work* alone, polling
   INBOX every 2 minutes, for an hour. Accounts never wait on each other
   (principle 9).
+- **A panic in an account's sync** is that account's alone (#287): the
+  account goes to `error` with a bug's words ("Travail stopped on a bug
+  of Hocus Owl: its sync stopped short."), as the wire guard's refusal
+  does (section 3), and its sync starts again after the reconnection's
+  backoff above, sooner at the user's next gesture (the copy started or
+  resumed, signed in again); a turn that ends without one resets it. The
+  other accounts go on, and so does the process. The log names the
+  account by its id, the panic by its place, never its message. The
+  sync never ends unasked: only the process's stop or the account's
+  removal ends it.
 
 | Mode (S3, S32) | The copy | Keeping up |
 |---|---|---|

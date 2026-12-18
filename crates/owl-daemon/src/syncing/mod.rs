@@ -37,6 +37,9 @@ const SLOW_RETRY: Duration = Duration::from_secs(5 * 60);
 const DISK_EVERY: Duration = Duration::from_secs(60);
 /// A test's variable: a send perhaps sent is looked for this many seconds.
 const CHECK_FOR: &str = "OWL_TEST_CHECK_FOR";
+/// A test's variable: the account by this id panics in its first two
+/// turns, so that its `error` lasts both backoffs.
+const ACCOUNT_PANICS: &str = "OWL_TEST_ACCOUNT_PANICS";
 
 /// Where an account's runner is: the state the link reports, before the
 /// store's counts are added.
@@ -466,14 +469,46 @@ impl Runner {
         let _ = tokio::time::timeout(long, self.nudged()).await;
     }
 
+    /// Turns until the process or the account's removal ends it: never by
+    /// itself. A panic is the account's alone (copy.md section 7, #287):
+    /// `error` with a bug's words, then the turn again after the account's
+    /// backoff, sooner at the user's nudge; the other accounts go on. What
+    /// the turn held dies with it: an owl-sync runner, sessions, and
+    /// channels the next turn makes anew.
     async fn run(mut self) {
+        let mut backoff = owl_sync::Backoff::new(&schedule());
+        let mut turns: u32 = 0;
         loop {
             if self.draining() {
                 return;
             }
-            match self.once().await {
-                Next::Go => {}
-                Next::End => return,
+            let panics = turns < 2 && made_to_panic(&self.settings().id);
+            turns = turns.saturating_add(1);
+            let turn = async {
+                if panics {
+                    // Words the log must never show: a panic's message
+                    // may quote a mail.
+                    panic!("a test's panic, words the log never shows");
+                }
+                self.once().await
+            };
+            match crate::tasks::caught(turn).await {
+                Some(Next::Go) => backoff.reset(),
+                Some(Next::End) => return,
+                None => {
+                    let wait = backoff.next(Duration::ZERO);
+                    tracing::error!(
+                        account = %self.settings().id,
+                        again_in_ms = wait.as_millis() as u64,
+                        "the account's sync panicked: started again"
+                    );
+                    let name = self.settings().name.clone();
+                    self.set(Run::Error(owl_secrets::words::bug(
+                        &name,
+                        "its sync stopped short",
+                    )));
+                    self.wait(wait).await;
+                }
             }
         }
     }
@@ -609,6 +644,12 @@ pub(crate) fn schedule() -> Schedule {
         schedule.check_every = Duration::from_secs(1).min(schedule.check_for);
     }
     schedule
+}
+
+/// Whether a test made `account`'s sync panic (`OWL_TEST_ACCOUNT_PANICS`);
+/// never in a release build.
+fn made_to_panic(account: &AccountId) -> bool {
+    owl_link::test_switch::var(ACCOUNT_PANICS).is_some_and(|id| id == account.as_str())
 }
 
 /// What owl-sync's runner says, as the link says it.
