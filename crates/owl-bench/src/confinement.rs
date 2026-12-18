@@ -51,7 +51,15 @@ impl Probe {
 /// of the home folder, no socket (the daemon's, an abstract one, a new
 /// one), whatever layer holds it.
 pub fn probe_confinement(worker: &str, how: Confine) -> Probe {
+    probe_confinement_with(worker, how, |_| {})
+}
+
+/// [`probe_confinement`], the sandbox's home folder first made ready by
+/// `prepare` (a user's fonts, say). The worker is given the sandbox's
+/// `HOME` and `XDG_*` folders, as the window gives the reader its own.
+pub fn probe_confinement_with(worker: &str, how: Confine, prepare: impl FnOnce(&Sandbox)) -> Probe {
     let sandbox = Sandbox::new();
+    prepare(&sandbox);
     let secret = sandbox.home().join("secret.txt");
     std::fs::write(&secret, "not for a worker").expect("the home folder's file");
     let folder = sandbox.runtime_dir().join("hocus-owl");
@@ -75,6 +83,11 @@ pub fn probe_confinement(worker: &str, how: Confine) -> Probe {
         .arg(&socket)
         .arg(&name)
         .env_clear()
+        .envs(
+            ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"]
+                .into_iter()
+                .filter_map(|name| Some((name, sandbox.var(name)?))),
+        )
         .current_dir("/")
         .stdin(Stdio::null())
         .output()
@@ -128,10 +141,19 @@ pub fn probe_confinement(worker: &str, how: Confine) -> Probe {
         }
     }
     if layer == Layer::EmptyRoot {
-        // Only the folders it named, which hold nothing of the home folder.
+        // Only the folders it named: the system's, and the user's fonts
+        // in the sandbox (the file read above shows the rest of its home
+        // folder out of reach).
+        let sandbox_top = sandbox
+            .root()
+            .components()
+            .nth(1)
+            .and_then(|c| c.as_os_str().to_str())
+            .expect("the sandbox's top folder")
+            .to_owned();
         for entry in probe.root() {
             assert!(
-                ["etc", "usr", "var"].contains(&entry),
+                ["etc", "usr", "var", sandbox_top.as_str()].contains(&entry),
                 "{worker}'s root holds {entry}: {:?}",
                 probe.root()
             );

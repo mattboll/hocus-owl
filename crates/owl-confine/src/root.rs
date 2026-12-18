@@ -5,7 +5,10 @@
 //! gives the `pivot_root(".", ".")` step); no code copied.
 
 use std::ffi::CString;
+use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 /// Where the new root is built: a folder every system has, hidden in this
@@ -34,6 +37,22 @@ pub(crate) fn enter(read_only: &[&str]) -> io::Result<()> {
     std::fs::write("/proc/self/gid_map", format!("{gid} {gid} 1"))?;
     // Nothing done here reaches the parent's mounts.
     mount(None, "/", None, libc::MS_REC | libc::MS_PRIVATE, None)?;
+    // Each source held before the stage hides what lies under it (a home
+    // folder in /tmp, say), and after the namespace is entered, whose
+    // mounts a bind must come from. What the system does not have is left
+    // out.
+    let sources: Vec<(&str, File, bool)> = read_only
+        .iter()
+        .filter_map(|path| {
+            let held = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_PATH | libc::O_CLOEXEC)
+                .open(path)
+                .ok()?;
+            let is_dir = held.metadata().ok()?.is_dir();
+            Some((*path, held, is_dir))
+        })
+        .collect();
     mount(
         Some("tmpfs"),
         STAGE,
@@ -41,16 +60,20 @@ pub(crate) fn enter(read_only: &[&str]) -> io::Result<()> {
         libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
         Some(STAGE_OPTIONS),
     )?;
-    for path in read_only {
-        // A folder the system does not have is left out; a file is not
-        // what this binds.
-        if !Path::new(path).is_dir() || !path.starts_with('/') {
-            continue;
-        }
+    for (path, held, is_dir) in &sources {
+        // A folder is bound on an empty folder, a file on an empty file.
         let target = format!("{STAGE}{path}");
-        std::fs::create_dir_all(&target)?;
+        if *is_dir {
+            std::fs::create_dir_all(&target)?;
+        } else {
+            if let Some(parent) = Path::new(&target).parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            File::create(&target)?;
+        }
+        let source = format!("/proc/self/fd/{}", held.as_raw_fd());
         mount(
-            Some(path),
+            Some(&source),
             &target,
             None,
             libc::MS_BIND | libc::MS_REC,
@@ -60,6 +83,7 @@ pub(crate) fn enter(read_only: &[&str]) -> io::Result<()> {
         // none keeps them (a namespace may not change locked ones).
         mount(None, &target, None, SEALED, None)?;
     }
+    drop(sources);
     std::env::set_current_dir(STAGE)?;
     let here = c_path(".")?;
     // SAFETY: both pointers are the same valid C string, read by the

@@ -81,8 +81,9 @@ impl Layer {
     }
 }
 
-/// Confines the calling process: an empty root holding `read_only` (folders,
-/// absolute paths; a missing one is left out), else Landlock over them.
+/// Confines the calling process: an empty root holding `read_only` (folders
+/// or files, absolute paths, each at its own path; a missing one is left
+/// out), else Landlock over them.
 /// Call it first thing in `main`, while the process has one thread: the
 /// kernel refuses a new user namespace to a threaded process.
 pub fn enter(read_only: &[&str]) -> Layer {
@@ -103,6 +104,7 @@ fn confine(read_only: &[&str], namespaces: bool) -> Layer {
     unsafe {
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     }
+    let read_only = &outermost(read_only);
     let errno = if namespaces {
         match root::enter(read_only) {
             Ok(()) => {
@@ -125,6 +127,27 @@ fn confine(read_only: &[&str], namespaces: bool) -> Layer {
     }
 }
 
+/// The absolute paths, each once, none inside another: a bound folder
+/// already holds what lies beneath it, and nothing can be bound inside a
+/// read-only one.
+fn outermost<'a>(read_only: &[&'a str]) -> Vec<&'a str> {
+    use std::path::Path;
+    let mut paths: Vec<&str> = read_only
+        .iter()
+        .copied()
+        .filter(|p| p.starts_with('/'))
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    let mut kept: Vec<&str> = Vec::new();
+    for path in paths {
+        if !kept.iter().any(|k| Path::new(path).starts_with(k)) {
+            kept.push(path);
+        }
+    }
+    kept
+}
+
 /// Elsewhere nothing confines the worker yet (macOS's `sandbox_init`,
 /// docs/spikes/14-macos.md): its parent does not start it.
 #[cfg(not(target_os = "linux"))]
@@ -137,7 +160,21 @@ fn confine(_read_only: &[&str], _namespaces: bool) -> Layer {
 
 #[cfg(test)]
 mod tests {
-    use super::Layer;
+    use super::{Layer, outermost};
+
+    #[test]
+    fn a_path_inside_another_is_left_to_it() {
+        assert_eq!(
+            outermost(&[
+                "/usr/share/fonts/x",
+                "/usr/share/fonts",
+                "rel",
+                "/usr/share/fontsx",
+                "/a"
+            ]),
+            ["/a", "/usr/share/fonts", "/usr/share/fontsx"]
+        );
+    }
 
     #[test]
     fn a_layer_reads_back_from_its_words() {

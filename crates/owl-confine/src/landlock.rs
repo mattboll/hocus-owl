@@ -91,7 +91,8 @@ pub(crate) fn restrict(read_only: &[&str]) -> io::Result<u32> {
     // owned by nothing else.
     let ruleset = unsafe { OwnedFd::from_raw_fd(fd as i32) };
     for path in read_only {
-        // A folder the system does not have is left out.
+        // What the system does not have is left out; a file has no
+        // folder's right.
         let Ok(folder) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_PATH | libc::O_CLOEXEC)
@@ -99,8 +100,13 @@ pub(crate) fn restrict(read_only: &[&str]) -> io::Result<u32> {
         else {
             continue;
         };
+        let is_dir = folder.metadata().is_ok_and(|m| m.is_dir());
         let rule = PathBeneathAttr {
-            allowed_access: ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR,
+            allowed_access: if is_dir {
+                ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR
+            } else {
+                ACCESS_FS_READ_FILE
+            },
             parent_fd: folder.as_raw_fd(),
         };
         // SAFETY: the rule lives through the call; both descriptors are

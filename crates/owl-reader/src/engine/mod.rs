@@ -9,6 +9,7 @@ mod clean;
 mod colour;
 mod doc;
 mod fold;
+mod font_files;
 mod fonts;
 mod inspect;
 mod normal;
@@ -45,7 +46,9 @@ const DOMAIN: &str = "{domain}";
 /// process has one thread (the kernel refuses a user namespace to a
 /// threaded process), before the first byte of a mail is read.
 fn confine() -> Isolation {
-    isolation(owl_confine::enter(fonts::READ_ONLY))
+    let read_only = font_files::read_only();
+    let read_only: Vec<&str> = read_only.iter().map(String::as_str).collect();
+    isolation(owl_confine::enter(&read_only))
 }
 
 fn isolation(layer: owl_confine::Layer) -> Isolation {
@@ -59,7 +62,9 @@ fn isolation(layer: owl_confine::Layer) -> Isolation {
 /// The confinement probe (owl-confine's `probe`), with the reader's
 /// folders; its own line says what fonts it found, confined.
 pub fn probe(args: impl Iterator<Item = String>) -> ExitCode {
-    owl_confine::probe(args, fonts::READ_ONLY, || vec![fonts::probe()])
+    let read_only = font_files::read_only();
+    let read_only: Vec<&str> = read_only.iter().map(String::as_str).collect();
+    owl_confine::probe(args, &read_only, fonts::probe)
 }
 
 /// Runs the reader until its input ends.

@@ -12,7 +12,7 @@ pub mod protocol;
 #[cfg(feature = "engine")]
 pub mod engine;
 
-pub use client::{Events, PROGRAM, Reader, Requests};
+pub use client::{Events, FONT_ENV, PROGRAM, Reader, Requests, font_env};
 pub use protocol::{
     Body, ErrorCode, Event, Find, FoldLine, History, Isolation, LaidOut, Link, Load, PointerKind,
     Rect, Request, Theme, Tile,

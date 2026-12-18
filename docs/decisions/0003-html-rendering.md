@@ -174,11 +174,18 @@ fork and exec, an empty environment, the memory and file-size limits,
   by `pivot_root`, the old root detached; the folders it names bound
   read-only at their own paths; the root itself read-only, nothing on it
   runs; every capability dropped. What each sees:
-  - the reader: `/etc/fonts`, `/usr/share/fontconfig`, `/usr/share/fonts`,
-    `/usr/local/share/fonts`, `/var/cache/fontconfig` (those the system
-    has), and nothing else. A user's own fonts live in the home folder:
-    the reader does not see them, nor a font behind a link out of those
-    folders;
+  - the reader: every font it could use unconfined, since a mail's look
+    depends on them, and nothing else. The system's: `/etc/fonts`,
+    `/usr/share/fontconfig`, `/usr/share/fonts`, `/usr/local/share/fonts`,
+    `/var/cache/fontconfig`. The user's, where fontconfig's defaults put
+    them: `$XDG_DATA_HOME/fonts` (`~/.local/share/fonts`), `~/.fonts`,
+    `$XDG_CONFIG_HOME/fontconfig` and `$XDG_CACHE_HOME/fontconfig`, from
+    the variables the window passes it (`HOME` and those three, its only
+    environment); nothing else of the home folder. And what a link in a
+    font folder leads to out of them, when it is a font file or a folder
+    holding some, resolved once at start, never in the home folder (a
+    Debian system links MathJax's fonts from `/usr/share/javascript`).
+    Each only if it exists;
   - the extractor: nothing. Every format it reads is parsed from the
     bytes it is given.
 - **No socket, in every layer.** A seccomp filter answers `socket` and
