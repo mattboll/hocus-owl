@@ -44,7 +44,7 @@ use crate::theme::{Accent, Look, Scheme};
 use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
 pub use keys::{GO_WAIT, Go};
-use keys::{Map, account_key, chooser_key, escape_from_field, slash_key};
+use keys::{Map, chooser_key, escape_from_field};
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -576,8 +576,6 @@ impl Window {
             } else if self.search.is_shown() {
                 all.push(iced::event::listen_with(escape_from_field));
             }
-            all.push(iced::keyboard::listen().filter_map(slash_key));
-            all.push(iced::keyboard::listen().filter_map(account_key));
         }
         all.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(iced::window::Event::Focused) => Some(Message::Focused(true)),
