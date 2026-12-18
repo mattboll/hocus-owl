@@ -23,6 +23,11 @@
 //! An `APPEND` answered whose place the server then does not say (Gmail
 //! without its id for it) is "to verify" too, never refused, and its bytes
 //! count in the day's uploads from that answer ([`to_verify`], #237).
+//! On a plain server, where the store knows a version is a mailbox, its
+//! UIDVALIDITY and a UID: under another UIDVALIDITY (Drafts rebuilt,
+//! SYNC-02) that UID is any message's, and the place says nothing
+//! ([`Sought::Unknown`], #273): nothing is moved on its account, and the
+//! base is neither there nor gone, the upload going as a first one does.
 //!
 //! Nothing is ever expunged or flagged `\Deleted`: drafts go on the server
 //! only where it moves (MOVE), says where (UIDPLUS), and announces a
@@ -64,20 +69,33 @@ struct Entry {
     labels: Vec<String>,
 }
 
-/// Drafts as read: its messages, and its UIDVALIDITY.
+/// Drafts as read: its name on the wire, its UIDVALIDITY, its messages.
 #[derive(Debug, Clone, Default)]
 struct Read {
-    entries: Vec<Entry>,
+    mailbox: String,
     validity: Option<u32>,
+    entries: Vec<Entry>,
 }
 
 /// What an upload read of Drafts, for what it does next with a UID found
-/// there: the server, the folder's name, its messages.
+/// there: the server, and the folder as read.
 #[derive(Clone, Copy)]
 struct Folder<'a> {
     server: &'a Server,
-    name: &'a str,
     read: &'a Read,
+}
+
+/// A version the store knows on the server, looked for in Drafts as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sought {
+    /// There, at this UID.
+    At(u32),
+    /// Not there: moved or expunged elsewhere.
+    Gone,
+    /// Its place says nothing of what was read: another mailbox, or
+    /// another UIDVALIDITY (the server rebuilt Drafts, SYNC-02), under
+    /// which the UID it had may be any message's (#273).
+    Unknown,
 }
 
 /// Where a draft written elsewhere was found: in the place of ours, gone,
@@ -149,12 +167,13 @@ impl<S: Storage> Sender<'_, S> {
             ));
         }
         *self.selected() = Some(drafts.to_owned());
-        let validity = selected.examined.uid_validity;
+        let mut read = Read {
+            mailbox: drafts.to_owned(),
+            validity: selected.examined.uid_validity,
+            entries: Vec::new(),
+        };
         if selected.examined.exists == 0 {
-            return Ok(Read {
-                entries: Vec::new(),
-                validity,
-            });
+            return Ok(read);
         }
         let mut items = vec![
             Item::Flags,
@@ -174,9 +193,9 @@ impl<S: Storage> Sender<'_, S> {
             .uid_fetch("1:*", &items, None)
             .await
             .map_err(|e| self.stop(failure(e, None), false))?;
-        let mut entries: Vec<Entry> = fetched.iter().map(entry).collect();
-        mark_ours(self.storage, &mut entries).await?;
-        Ok(Read { entries, validity })
+        read.entries = fetched.iter().map(entry).collect();
+        mark_ours(self.storage, &mut read.entries).await?;
+        Ok(read)
     }
 
     async fn upload(
@@ -198,7 +217,6 @@ impl<S: Storage> Sender<'_, S> {
         let read = self.read_drafts(session, server, drafts).await?;
         let folder = Folder {
             server,
-            name: drafts,
             read: &read,
         };
         let entries = &read.entries;
@@ -224,7 +242,7 @@ impl<S: Storage> Sender<'_, S> {
             self.store(move |s| s.version_taken(draft, number)).await?;
             self.confirmed(session, folder, &up, first).await?;
         } else {
-            match decide(&up.lineage, entries, server.gmail) {
+            match decide(&up.lineage, &read, server.gmail) {
                 Decision::Upload => {}
                 Decision::Gone => {
                     // The record ends in that write, as in `elsewhere`.
@@ -291,7 +309,7 @@ impl<S: Storage> Sender<'_, S> {
             // Not among what was read: its identity is asked of the server.
             let unread = Read {
                 entries: Vec::new(),
-                validity: read.validity,
+                ..read.clone()
             };
             let fresh = Folder {
                 read: &unread,
@@ -303,7 +321,7 @@ impl<S: Storage> Sender<'_, S> {
         // The versions it replaced, then any other copy of ours, of it or
         // of an older one: to the Trash, once it is there.
         let versions = self.store(move |s| s.server_versions(draft)).await?;
-        let mut moving = leaving(entries, &versions, Leave::Replaced, Some(kept));
+        let mut moving = leaving(&read, &versions, Leave::Replaced, Some(kept));
         extra.retain(|uid| moving.iter().all(|(_, m)| m != uid));
         moving.extend(extra.into_iter().map(|uid| (None, uid)));
         self.carry_marks(session, entries, kept, &moving).await?;
@@ -349,7 +367,7 @@ impl<S: Storage> Sender<'_, S> {
         folder: Folder<'_>,
         uid: u32,
     ) -> Result<(Base, Option<u64>), Stop> {
-        let Folder { server, name, read } = folder;
+        let Folder { server, read } = folder;
         if !server.gmail {
             let validity = read.validity.and_then(NonZeroU32::new).ok_or(Stop::Refuse(
                 "the server did not say its Drafts' UIDVALIDITY".to_owned(),
@@ -359,7 +377,7 @@ impl<S: Storage> Sender<'_, S> {
             ))?;
             return Ok((
                 Base::Place(owl_types::Uid {
-                    mailbox: name.to_owned(),
+                    mailbox: read.mailbox.clone(),
                     validity: UidValidity(validity),
                     uid,
                 }),
@@ -443,7 +461,7 @@ impl<S: Storage> Sender<'_, S> {
             // again finds ours gone and the other in its place, never ours
             // to append over it.
             let versions = self.store(move |s| s.server_versions(draft)).await?;
-            let moving = leaving(&folder.read.entries, &versions, Leave::All, None);
+            let moving = leaving(folder.read, &versions, Leave::All, None);
             self.to_trash(session, folder.server, draft, &moving)
                 .await?;
         }
@@ -492,7 +510,7 @@ impl<S: Storage> Sender<'_, S> {
             return Ok(());
         };
         let read = self.read_drafts(session, server, drafts).await?;
-        let moving = leaving(&read.entries, &[version], Leave::All, None);
+        let moving = leaving(&read, &[version], Leave::All, None);
         self.to_trash(session, server, draft, &moving).await?;
         tracing::info!(
             record = id.0,
@@ -520,7 +538,7 @@ impl<S: Storage> Sender<'_, S> {
         let versions = self.store(move |s| s.server_versions(draft)).await?;
         if !versions.is_empty() {
             let read = self.read_drafts(session, server, drafts).await?;
-            let moving = leaving(&read.entries, &versions, Leave::All, None);
+            let moving = leaving(&read, &versions, Leave::All, None);
             self.to_trash(session, server, draft, &moving).await?;
         }
         self.store(move |s| s.draft_record_done(id)).await?;
@@ -653,8 +671,11 @@ async fn mark_ours<S: Storage>(storage: &S, entries: &mut [Entry]) -> Result<(),
 }
 
 /// Section 4's table: the base there (or none yet), alone or beside a
-/// draft written elsewhere; or gone, with a successor or without.
-fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
+/// draft written elsewhere; or gone, with a successor or without. A base
+/// whose place says nothing of this Drafts ([`Sought::Unknown`]) is as
+/// none yet: never said gone on that account.
+fn decide(up: &Lineage, read: &Read, gmail: bool) -> Decision {
+    let entries = &read.entries;
     let same_conversation = |e: &Entry| {
         if gmail {
             return up.thread.is_some() && e.gm_thrid == up.thread;
@@ -672,7 +693,7 @@ fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
     let there = up
         .base
         .as_ref()
-        .is_none_or(|base| find(entries, base).is_some());
+        .is_none_or(|base| find(read, base) != Sought::Gone);
     let other = entries
         .iter()
         .filter(|e| e.draft && !e.ours && same_conversation(e))
@@ -693,20 +714,26 @@ fn decide(up: &Lineage, entries: &[Entry], gmail: bool) -> Decision {
 /// as the copy links it (section 4): wherever it is, the store told or not
 /// (#236). A message under one of our Message-IDs with another size is not
 /// provably ours, and one written elsewhere is known by its place only:
-/// neither is touched. `kept`, the version just confirmed, stays.
+/// neither is touched. Nor is the message at a version's UID under another
+/// UIDVALIDITY than the version's ([`find`], #273). `kept`, the version
+/// just confirmed, stays.
 fn leaving(
-    entries: &[Entry],
+    read: &Read,
     versions: &[ServerVersion],
     which: Leave,
     kept: Option<u32>,
 ) -> Vec<(Option<u32>, u32)> {
+    let entries = &read.entries;
     let known = versions
         .iter()
         .filter(|v| match which {
             Leave::Replaced => v.state == VersionState::Replaced,
             Leave::All => matches!(v.state, VersionState::OnServer | VersionState::Replaced),
         })
-        .filter_map(|v| Some((Some(v.number), find(entries, v.server.as_ref()?)?)));
+        .filter_map(|v| match find(read, v.server.as_ref()?) {
+            Sought::At(uid) => Some((Some(v.number), uid)),
+            Sought::Gone | Sought::Unknown => None,
+        });
     let copy_of = |e: &Entry, v: &ServerVersion| {
         v.here && e.message_id.as_deref() == Some(v.message_id.as_str()) && e.size == Some(v.size)
     };
@@ -731,17 +758,20 @@ fn leaving(
     moving
 }
 
-/// The UID in Drafts of a version, by Gmail's id or its place.
-fn find(entries: &[Entry], server: &Base) -> Option<u32> {
+/// A version in Drafts as read, by Gmail's id, which no renumbering
+/// changes, or by its place: the mailbox, its UIDVALIDITY and the UID, all
+/// three (SYNC-02). A UID is a message's under its UIDVALIDITY only: read
+/// under another one, or in another mailbox, the place names no message.
+fn find(read: &Read, server: &Base) -> Sought {
+    let at = |found: Option<&Entry>| found.map_or(Sought::Gone, |e| Sought::At(e.uid));
     match server {
-        Base::Gmail(gm) => entries
-            .iter()
-            .find(|e| e.gm_msgid == Some(gm.0))
-            .map(|e| e.uid),
-        Base::Place(at) => entries
-            .iter()
-            .find(|e| e.uid == at.uid.get())
-            .map(|e| e.uid),
+        Base::Gmail(gm) => at(read.entries.iter().find(|e| e.gm_msgid == Some(gm.0))),
+        Base::Place(place) => {
+            if place.mailbox != read.mailbox || Some(place.validity.0.get()) != read.validity {
+                return Sought::Unknown;
+            }
+            at(read.entries.iter().find(|e| e.uid == place.uid.get()))
+        }
     }
 }
 
@@ -899,7 +929,11 @@ pub async fn check_draft_base<S: Storage>(
     };
     let gmail = session.is_gmail();
     let examined = session.examine(&drafts).await?;
-    let mut entries = Vec::new();
+    let mut read = Read {
+        mailbox: drafts.clone(),
+        validity: examined.uid_validity,
+        entries: Vec::new(),
+    };
     if examined.exists > 0 {
         let mut items = vec![
             Item::Flags,
@@ -912,15 +946,16 @@ pub async fn check_draft_base<S: Storage>(
         if gmail {
             items.extend([Item::GmMsgId, Item::GmThrId]);
         }
-        entries = session
+        read.entries = session
             .uid_fetch("1:*", &items, None)
             .await?
             .iter()
             .map(entry)
             .collect();
-        mark_ours(storage, &mut entries).await?;
+        mark_ours(storage, &mut read.entries).await?;
     }
-    let decision = decide(&lineage, &entries, gmail);
+    let decision = decide(&lineage, &read, gmail);
+    let entries = &read.entries;
     // A draft written elsewhere beside the base is the upload record's to
     // read (the store makes one due, `drafts_due`): ours yielding moves
     // its versions, which this session, read-only, never does.
@@ -1028,6 +1063,71 @@ mod tests {
         }
     }
 
+    /// Drafts as read on a plain server, under the UIDVALIDITY 5.
+    fn read(entries: &[Entry]) -> Read {
+        Read {
+            mailbox: "Drafts".to_owned(),
+            validity: Some(5),
+            entries: entries.to_vec(),
+        }
+    }
+
+    fn place(mailbox: &str, validity: u32, uid: u32) -> Base {
+        Base::Place(owl_types::Uid {
+            mailbox: mailbox.to_owned(),
+            validity: UidValidity(NonZeroU32::new(validity).unwrap()),
+            uid: NonZeroU32::new(uid).unwrap(),
+        })
+    }
+
+    /// #273, SYNC-02: a place is a mailbox, its UIDVALIDITY and a UID.
+    /// Under another UIDVALIDITY, in another mailbox, or where the server
+    /// said none, the message at that UID is not the version: it is not
+    /// moved, and the base is not said gone, with it there or without.
+    #[test]
+    fn a_place_under_another_uidvalidity_names_no_message() {
+        let other = sized(draft(1, 0, 0, "other@example.com"), 100);
+        let drafts = read(std::slice::from_ref(&other));
+        assert_eq!(find(&drafts, &place("Drafts", 5, 1)), Sought::At(1));
+        assert_eq!(find(&drafts, &place("Drafts", 5, 2)), Sought::Gone);
+        assert_eq!(find(&drafts, &place("Drafts", 4, 1)), Sought::Unknown);
+        assert_eq!(find(&drafts, &place("Brouillons", 5, 1)), Sought::Unknown);
+        let unsaid = Read {
+            validity: None,
+            ..drafts.clone()
+        };
+        assert_eq!(find(&unsaid, &place("Drafts", 5, 1)), Sought::Unknown);
+
+        let version = |server: Base| ServerVersion {
+            server: Some(server),
+            ..built(1, "v1@example.com", VersionState::Replaced, None)
+        };
+        let at = |server: Base| leaving(&drafts, &[version(server)], Leave::All, None);
+        assert_eq!(at(place("Drafts", 5, 1)), [(Some(1), 1)]);
+        assert_eq!(at(place("Drafts", 4, 1)), []);
+        assert_eq!(at(place("Brouillons", 5, 1)), []);
+
+        let lineage = |base: Base| Lineage {
+            base: Some(base),
+            thread: None,
+            changed_since_base: false,
+            in_reply_to: None,
+            known: vec!["v1@example.com".to_owned()],
+            empty: false,
+        };
+        let empty = read(&[]);
+        for drafts in [&drafts, &empty] {
+            assert!(matches!(
+                decide(&lineage(place("Drafts", 4, 1)), drafts, false),
+                Decision::Upload
+            ));
+        }
+        assert!(matches!(
+            decide(&lineage(place("Drafts", 5, 1)), &empty, false),
+            Decision::Gone
+        ));
+    }
+
     /// Section 4's table, on Gmail: a draft written elsewhere in the
     /// conversation is the successor when the base is gone, and beside it
     /// when the base is there or there is none yet (#235); another
@@ -1047,7 +1147,8 @@ mod tests {
             known: vec!["v1@example.com".to_owned()],
             empty: false,
         };
-        let decided = |base: Option<u64>, entries: &[Entry]| decide(&lineage(base), entries, true);
+        let decided =
+            |base: Option<u64>, entries: &[Entry]| decide(&lineage(base), &read(entries), true);
         let all = [ours.clone(), phone.clone(), other.clone()];
         assert!(matches!(decided(Some(11), &all), Decision::Beside(2)));
         assert!(matches!(decided(None, &all), Decision::Beside(2)));
@@ -1121,11 +1222,11 @@ mod tests {
             sized(draft(8, 18, 7, "phone@example.com"), 100),
         ];
         assert_eq!(
-            leaving(&entries, &versions, Leave::Replaced, Some(3)),
+            leaving(&read(&entries), &versions, Leave::Replaced, Some(3)),
             [(Some(1), 1), (Some(4), 4), (Some(2), 2), (None, 5)]
         );
         assert_eq!(
-            leaving(&entries, &versions, Leave::All, None),
+            leaving(&read(&entries), &versions, Leave::All, None),
             [
                 (Some(1), 1),
                 (Some(3), 3),
@@ -1143,7 +1244,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            leaving(&unsized_, &versions, Leave::All, None),
+            leaving(&read(&unsized_), &versions, Leave::All, None),
             [(Some(1), 1), (Some(3), 3), (Some(4), 4)]
         );
     }
