@@ -5,6 +5,7 @@
 //! [`Hosted`] messages. Its input and output run on two tasks, so that a
 //! large load and a stream of tiles never wait on each other.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -41,13 +42,14 @@ pub enum Hosted {
     Gone,
 }
 
-/// Runs readers at `program`, one after the other, until `out` closes.
-pub async fn run(program: PathBuf, mut out: Sender<Hosted>) {
+/// Runs readers at `program` with `env` (`owl_reader::font_env`), one
+/// after the other, until `out` closes.
+pub async fn run(program: PathBuf, env: Vec<(String, OsString)>, mut out: Sender<Hosted>) {
     let mut wait = FIRST;
     let mut said_refused = false;
     loop {
         let started = Instant::now();
-        match Reader::start(&program).await {
+        match Reader::start_with(&program, &env).await {
             Ok(reader) => {
                 let isolation = reader.isolation();
                 if let Isolation::Refused { errno } = isolation

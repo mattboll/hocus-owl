@@ -33,7 +33,7 @@ mod smtp;
 mod tokens;
 
 #[cfg(target_os = "linux")]
-pub use confinement::{Confine, Probe, probe_confinement};
+pub use confinement::{Confine, Probe, probe_confinement, probe_confinement_with};
 #[cfg(target_os = "linux")]
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{

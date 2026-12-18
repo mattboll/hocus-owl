@@ -473,10 +473,14 @@ impl Reader {
     }
 
     pub fn subscription(&self) -> Subscription<Msg> {
-        Subscription::run_with(self.setup.desktop.reader.clone(), |program| {
-            let program = program.clone();
-            iced::stream::channel(64, async move |out| process::run(program, out).await)
-        })
+        let desktop = &self.setup.desktop;
+        Subscription::run_with(
+            (desktop.reader.clone(), desktop.reader_env.clone()),
+            |(program, env)| {
+                let (program, env) = (program.clone(), env.clone());
+                iced::stream::channel(64, async move |out| process::run(program, env, out).await)
+            },
+        )
         .map(Msg::Hosted)
     }
 
