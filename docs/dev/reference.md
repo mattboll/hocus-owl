@@ -771,7 +771,9 @@ A test presses a key through `tests/keyboard.rs` (`Layout::French.typing("#")`,
 `holding`, `at`, `locked`, `keypad`, `named`), never with an event written
 by hand: a press names two keys, the one its place types alone (`key`)
 and the one typed (`modified_key`), and they differ for every key behind
-Shift, AltGr or Num Lock. The window reads every key in one place,
+Shift, AltGr or Num Lock. With Ctrl held, the press carries the text xkb
+gives: a control character for a letter, the comma itself for `,`, which
+a focused field types. The window reads every key in one place,
 `Stroke::of` (`app/keys.rs`).
 
 ## Motion
@@ -857,10 +859,11 @@ and under the pointer. The room's layout follows the pointer (its marks
 make room for the gear), which iced's `hover` cannot do: the sidebar
 keeps which room the pointer is on (`sidebar::Message::Over`, `Left`,
 from the room's `mouse_area`). Outside the composer, Tab walks the
-reader's links only and no room takes the keyboard's focus: the gear's
-third case, the row with that focus, waits for a Tab order of the
-window; screen readers reach every gear, after its room. Tests:
-`sidebar::a_room_s_gear…`, `accessible::each_room…`; screenshots
+reader's links only and no room takes the keyboard's focus: screen
+readers reach every gear, after its room, and the keyboard opens the
+open account's settings with Ctrl+`,` (`Message::SettingsKey`, read with
+the other keys in `app/keys.rs`). Tests: `sidebar::a_room_s_gear…`,
+`accessible::each_room…`, `keys::ctrl_and_a_comma…`; screenshots
 `shots::the_room_s_gear`.
 
 ## read_only::

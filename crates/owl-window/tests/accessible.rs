@@ -373,6 +373,16 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         tree.dump()
     );
     assert!(keys.children.iter().any(|n| n.name == "?, ces raccourcis"));
+    // The open account's settings, after the accounts' keys.
+    let names: Vec<&str> = keys.children.iter().map(|n| n.name.as_str()).collect();
+    let accounts = names
+        .iter()
+        .position(|n| *n == "Alt+1 Alt+2, changer de compte");
+    assert!(accounts.is_some(), "{names:?}");
+    assert_eq!(
+        accounts.and_then(|at| names.get(at + 1)),
+        Some(&"Ctrl+,, régler le compte ouvert")
+    );
     // `g`, then the place's key, each place by its own name.
     for line in ["g i, Boîte de réception", "g #, Corbeille", "g !, Spam"] {
         assert!(keys.children.iter().any(|n| n.name == line), "{line}");

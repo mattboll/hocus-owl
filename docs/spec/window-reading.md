@@ -147,9 +147,12 @@ the window; "À la demande"; "Copies gardées" (section 9). An account's
 settings open from its own row: a gear after the row's marks, a control
 of its own that says "Régler <compte>" on hover and to screen readers,
 and opens that account's sheet (section 9) without opening the account.
-The gear shows on the open account's row, on the row under the pointer
-and on the row that has the keyboard's focus; the other rows keep their
-whole width, and no line under the accounts says "Régler". Then the open
+The gear shows on the open account's row and on the row under the
+pointer; the other rows keep their whole width, and no line under the
+accounts says "Régler". The gear is pressed by the pointer or a screen
+reader: no row takes the keyboard's focus (no Tab order in the window
+yet), and the keyboard opens the open account's settings with Ctrl+`,`
+(section 12; #275, 2026-12-17). Then the open
 account's places: Boîte de réception (unread count, red when an
 important mail is unread), Envoyés, Tout le courrier (its count), "Pas
 pour les agents" (with its count, when agents read "all but set apart"
@@ -595,9 +598,11 @@ the next or previous conversation, opened; Enter or `o` opens (a
 conversation, a fold, a folded message, the focused link); → and ←
 open and close a fold; `u` or Escape back to the list (Escape also
 closes a sheet, a popover, the search); `/` the search; `t` an HTML
-mail's plain text and back; Tab through every control, and the reader's
-links; Space, Page Up/Down and arrows scroll the reader; Alt+1…9 the
-accounts; Ctrl+C copies the selection. Sprints 6 and 7's keys (`x e I U
+mail's plain text and back; Tab through the reader's links (and a
+composer's controls; no Tab order for the whole window yet); Space, Page
+Up/Down and arrows scroll the reader; Alt+1…9 the accounts; Ctrl+`,` the
+open account's settings; Ctrl+C copies the selection. Sprints 6 and 7's
+keys (`x e I U
 b z r a f c`) do nothing yet and are not in the sheet.
 
 **How a key is read** (#280, 2026-12-18): by the character it types,
@@ -607,8 +612,25 @@ and the digits on a French one. A letter is its key, whatever Caps Lock
 makes of it; `⇧i` and `⇧u` are Shift held with the letter's key, and
 Shift with any other letter is no key. Alt+1…9 alone go by the place:
 the top row's first nine keys, whatever they type (#244); the numeric
-keypad's digits, Num Lock on, by the digit typed. With Ctrl, Alt or
-Super held, a key is another key (Ctrl+C and Alt+1…9 apart).
+keypad's digits, Num Lock on, by the digit typed. The Plus tard
+picker's `1`…`4` go by the place too (#275, 2026-12-18): the top row's
+first four keys alone, which type & é " ' on a French keyboard, so that
+they need no Shift there; and by the digit typed, wherever it is typed
+(Shift and those keys on a French keyboard, the numeric keypad). A key
+that is another key by what it types stays that key: `#` and `!`, typed
+on the top row, are the Trash and Spam under the picker as elsewhere.
+With Ctrl, Alt or Super held, a key is another key (Ctrl+C, Ctrl+`,`
+and Alt+1…9 apart).
+
+**The open account's settings** (#275, 2026-12-17): Ctrl+`,` opens the
+settings sheet of the account open ("Régler <compte>", section 9), from
+the list and the reader; in the `?` sheet under "Lire", after Alt+1…9.
+The comma is read as typed: its own key on a QWERTY keyboard, the key
+at that keyboard's `m` on a French one, without Shift on both. Nothing
+while a sheet, the Plus tard picker, the Trash's sheet or a sheet of
+the reader's has the keyboard. A field that has the focus (the
+search's, the composer's) takes the key as it takes every character
+typed with Ctrl that is no control character: it types a comma.
 
 **Going to a place** (#243, 2026-12-18; the mockup's S56): `g`, then
 the place's key, in the sheet under "Aller", after "Chercher": `g i`

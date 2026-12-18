@@ -1,7 +1,7 @@
 //! The window's keys (window-reading.md, section 12): the list's and the
 //! reader's, triage's (triage.md, section 6), writing's (writing.md,
 //! section 8), `g` then a place's key, `/` for the search's field,
-//! Alt+1…9 for the accounts.
+//! Alt+1…9 for the accounts, Ctrl+`,` for the open account's settings.
 
 use std::time::Duration;
 
@@ -194,13 +194,18 @@ fn command_alone(modifiers: iced::keyboard::Modifiers) -> bool {
 }
 
 /// The list's and the reader's keys (section 12), without a modifier but
-/// Ctrl+C, Shift+Tab and the two capitals, when no field has them.
+/// Ctrl+C, Ctrl+`,`, Shift+Tab and the two capitals, when no field has
+/// them.
 fn key(stroke: &Stroke) -> Option<Message> {
     use iced::keyboard::key::Named;
     let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
     if command_alone(stroke.modifiers) {
         return match stroke.letter() {
             Some("c") => reader(reader::Key::Copy),
+            // The comma as typed: its own key on a QWERTY keyboard, the
+            // one at that keyboard's `m` on a French one, without Shift
+            // on both.
+            Some(shortcut::SETTINGS) => Some(Message::SettingsKey),
             _ => None,
         };
     }
@@ -235,11 +240,14 @@ fn key(stroke: &Stroke) -> Option<Message> {
         Typed::Char(c) => c.as_str(),
         Typed::Modifier | Typed::Nothing => return None,
     };
-    // The Plus tard picker's choices, by rank.
-    if let Some(rank) = crate::later::KEYS.iter().position(|k| *k == c) {
-        return Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
+    // The Plus tard picker's choices, by rank: the digit typed.
+    let later = |rank| {
+        Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
             rank,
-        ))));
+        ))))
+    };
+    if let Some(rank) = crate::later::KEYS.iter().position(|k| *k == c) {
+        return later(rank);
     }
     let write = |write| Some(Message::Write(write));
     match c {
@@ -263,6 +271,27 @@ fn key(stroke: &Stroke) -> Option<Message> {
         "o" => list(list::Key::Open),
         "u" => list(list::Key::Back),
         "x" => list(list::Key::Check),
+        // No key by what it types: the picker's, by its place.
+        _ => later_place(stroke).and_then(later),
+    }
+}
+
+/// The Plus tard picker's choice the key's place is, by rank: the top
+/// row's first four keys, which type `1`…`4` on a QWERTY keyboard and
+/// & é " ' on a French one, where the digits are behind Shift (as
+/// Alt+1…9, [`account_key`]). Only for a key that is no other key by
+/// what it types: `#` and `!` are typed there too, and stay the Trash and
+/// Spam. With Shift the place is what it types, a digit or not.
+fn later_place(stroke: &Stroke) -> Option<usize> {
+    use iced::keyboard::key::{Code, Physical};
+    if stroke.modifiers.shift() {
+        return None;
+    }
+    match stroke.place {
+        Physical::Code(Code::Digit1) => Some(0),
+        Physical::Code(Code::Digit2) => Some(1),
+        Physical::Code(Code::Digit3) => Some(2),
+        Physical::Code(Code::Digit4) => Some(3),
         _ => None,
     }
 }
@@ -736,7 +765,11 @@ mod tests {
             Some(Message::Nth(8))
         ));
         assert!(top(Code::Digit0, Modifiers::ALT).is_none());
-        assert!(top(Code::Digit1, NONE).is_none());
+        // Without Alt, the place is the picker's first choice.
+        assert_eq!(
+            said(French.at(Code::Digit1, NONE)).as_deref(),
+            Some("Triage(Later(Key(0)))")
+        );
         assert!(top(Code::Digit1, Modifiers::ALT | Modifiers::CTRL).is_none());
         // The place wins over the character: a layout whose top row
         // types its digits in another order.
@@ -756,6 +789,131 @@ mod tests {
             Some(Message::Nth(2))
         ));
         assert!(does(keypad(3, false, Modifiers::ALT)).is_none());
+    }
+
+    /// Ctrl and the comma typed: the open account's settings. The comma
+    /// is the key at a QWERTY keyboard's `m` on a French one, its own on
+    /// a US one, without Shift on both.
+    #[test]
+    fn ctrl_and_a_comma_are_the_open_account_s_settings_on_both_layouts() {
+        use key::{Code, Physical};
+        let ctrl = Modifiers::CTRL;
+        for (layout, place) in [(French, Code::KeyM), (Us, Code::Comma)] {
+            let event = layout.holding(ctrl, ",");
+            assert!(
+                matches!(
+                    &event,
+                    Event::KeyPressed { physical_key, modifiers, .. }
+                        if *physical_key == Physical::Code(place) && *modifiers == ctrl
+                ),
+                "{event:?}"
+            );
+            assert_eq!(said(event).as_deref(), Some("SettingsKey"), "{layout:?}");
+            // `g` does not wait through it.
+            assert_eq!(goes(layout.holding(ctrl, ",")), Some(Go::Other));
+            for (event, does_this) in [
+                // The comma alone is no key, nor with Alt or Super too.
+                (layout.typing(","), None),
+                (layout.holding(Modifiers::ALT, ","), None),
+                (layout.holding(ctrl | Modifiers::ALT, ","), None),
+                (layout.holding(ctrl | Modifiers::LOGO, ","), None),
+                // With Shift the place types another character: `?`
+                // there on a French keyboard, `<` on a US one.
+                (layout.at(place, ctrl | Modifiers::SHIFT), None),
+                // The other layout's place types no comma here.
+                (French.at(Code::Comma, ctrl), None),
+                (Us.at(Code::KeyM, ctrl), None),
+                // Ctrl+C stays.
+                (layout.holding(ctrl, "c"), Some("Reader(Key(Copy))")),
+            ] {
+                assert_eq!(said(event.clone()).as_deref(), does_this, "{event:?}");
+            }
+            // A composer open: the same key, when no field of it took it.
+            assert!(matches!(
+                own(Map::BesideComposer.read(layout.holding(ctrl, ","))),
+                Some(Message::SettingsKey)
+            ));
+        }
+    }
+
+    /// The picker's `1`…`4`: the top row's first four keys by their
+    /// place, without Shift on a French keyboard too; the digit typed
+    /// wherever it is typed; `#` and `!`, typed on those keys, stay the
+    /// Trash and Spam.
+    #[test]
+    fn the_picker_s_choices_are_the_top_row_s_places_and_the_digits_typed() {
+        use key::{Code, Physical};
+        let places = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4];
+        let choice = |rank: usize| format!("Triage(Later(Key({rank})))");
+        for layout in LAYOUTS {
+            for (rank, place) in places.into_iter().enumerate() {
+                // The key alone: & é " ' on a French keyboard.
+                assert_eq!(
+                    said(layout.at(place, NONE)),
+                    Some(choice(rank)),
+                    "{layout:?} {place:?}"
+                );
+                // The digit typed, behind Shift on a French keyboard.
+                let digit = (rank + 1).to_string();
+                assert_eq!(
+                    said(layout.typing(&digit)),
+                    Some(choice(rank)),
+                    "{layout:?} {digit}"
+                );
+                // With Ctrl, another key; with Alt, the account's.
+                assert_eq!(said(layout.at(place, Modifiers::CTRL)), None);
+                assert_eq!(
+                    said(layout.at(place, Modifiers::ALT)),
+                    Some(format!("Nth({rank})"))
+                );
+            }
+            // The fifth key is no choice.
+            assert_eq!(said(layout.at(Code::Digit5, NONE)), None);
+            // `#` and `!` as typed, on the top row or not.
+            assert_eq!(
+                said(layout.typing("#")).as_deref(),
+                Some("Triage(Key(Trash))")
+            );
+            assert_eq!(
+                said(layout.typing("!")).as_deref(),
+                Some("Triage(Key(Spam))")
+            );
+        }
+        // A French keyboard's digits are those keys with Shift: all four.
+        for (rank, place) in places.into_iter().enumerate() {
+            assert_eq!(said(French.at(place, Modifiers::SHIFT)), Some(choice(rank)));
+        }
+        // A US keyboard's top row with Shift is what it types: `!` and
+        // `#` their gestures, `@` and `$` no key.
+        assert_eq!(said(Us.typing("@")), None);
+        assert_eq!(said(Us.typing("$")), None);
+        // Caps Lock makes a capital of the French `é`: its place still.
+        let capital = pressed(
+            Key::Character("é".into()),
+            Key::Character("É".into()),
+            Physical::Code(Code::Digit2),
+            NONE,
+        );
+        assert_eq!(said(capital), Some(choice(1)));
+        // The numeric keypad, by the digit typed: Num Lock on.
+        for digit in 1..=4u8 {
+            assert_eq!(
+                said(keypad(digit, true, NONE)),
+                Some(choice(usize::from(digit) - 1))
+            );
+        }
+        assert_eq!(said(keypad(1, false, NONE)), None);
+        assert_eq!(
+            said(keypad(4, false, NONE)).as_deref(),
+            Some("List(Key(Collapse))")
+        );
+        // A composer open: the same.
+        assert!(matches!(
+            own(Map::BesideComposer.read(French.at(Code::Digit3, NONE))),
+            Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
+                2
+            ))))
+        ));
     }
 
     /// `⇧i` is Shift and the key of `i`, whatever Caps Lock makes the key
@@ -801,8 +959,8 @@ mod tests {
             (Us.typing("1"), Some("Triage(Later(Key(0)))")),
             (Us.typing("8"), None),
             (Us.typing("/"), Some("Search(Focus)")),
-            (French.typing("\""), None),
-            (French.typing("&"), None),
+            (French.typing("("), None),
+            (French.typing("-"), None),
             (French.typing(","), None),
             (French.typing(":"), None),
             (French.typing("3"), Some("Triage(Later(Key(2)))")),
@@ -869,6 +1027,11 @@ mod tests {
                 "Ctrl+C",
                 layout.holding(Modifiers::CTRL, "c"),
                 "Reader(Key(Copy))",
+            );
+            check(
+                "Ctrl+,",
+                layout.holding(Modifiers::CTRL, shortcut::SETTINGS),
+                "SettingsKey",
             );
             for (shown, k, held, does_this) in [
                 ("↵", key::Named::Enter, none, "List(Key(Open))"),
