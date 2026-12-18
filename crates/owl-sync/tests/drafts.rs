@@ -1350,6 +1350,24 @@ async fn sync_13_a_star_given_elsewhere_goes_to_the_version_kept_on_a_plain_serv
     marks_carried(Kind::Plain).await;
 }
 
+/// The sending, in a child killed right after its `kill`th step is
+/// committed.
+fn killed_after(bench: &crate::bench::Bench<'_>, kill: u64) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["sending::child", "--exact", "--ignored", "--nocapture"])
+        .env_clear()
+        .envs(bench.sandbox.vars())
+        .env("OWL_SEND_STORE", &bench.store)
+        .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
+        .env("OWL_SEND_KILL", kill.to_string())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = owl_bench::Helper::spawn("sender", command);
+    let status = child.child().wait().unwrap();
+    assert!(!status.success(), "step {kill}: the sender was not killed");
+}
+
 /// S30: an upload killed after each of its steps (the version appended,
 /// the replaced one moved to the Trash): at the next start it ends done,
 /// one draft in Drafts, never appended twice.
@@ -1379,19 +1397,7 @@ fn upload_killed_at_each_step(kind: Kind) {
         let Lot { bench, storage, .. } = lot;
         drop(storage);
         let before = bench.proxy.commands().len();
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args(["sending::child", "--exact", "--ignored", "--nocapture"])
-            .env_clear()
-            .envs(bench.sandbox.vars())
-            .env("OWL_SEND_STORE", &bench.store)
-            .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
-            .env("OWL_SEND_KILL", kill.to_string())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        let mut child = owl_bench::Helper::spawn("sender", command);
-        let status = child.child().wait().unwrap();
-        assert!(!status.success(), "step {kill}: the sender was not killed");
+        killed_after(&bench, kill);
         assert_eq!(appends(&bench.proxy.commands()[before..]), 1, "step {kill}");
 
         let resumed = bench.proxy.commands().len();
@@ -1440,4 +1446,160 @@ fn s30_an_upload_killed_at_each_step_ends_once_on_gmail() {
 #[test]
 fn s30_an_upload_killed_at_each_step_ends_once_on_a_plain_server() {
     upload_killed_at_each_step(Kind::Plain);
+}
+
+/// What an upload's record had just written in the store, reading the
+/// base, when its sender was killed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// The phone's version taken, in the place of ours, gone (SYNC-13).
+    Taken,
+    /// The same, beside ours, which yielded: in the Trash before the take
+    /// (#235).
+    Yielded,
+    /// The conflict raised; the user then answers "Garder l'autre
+    /// version", before the next start's sender.
+    Asked,
+}
+
+/// #272: the sender killed right after the store kept what the record
+/// read of the base (the phone's version taken, or the conflict raised).
+/// The record ended in that same write: at the next start it is done and
+/// sends nothing. Our older version is not appended over the phone's,
+/// which is still the draft, where it was, and ours is in the Trash once
+/// at most.
+fn killed_after_reading_the_base(kind: Kind, cut: Cut) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let (draft, record, phone) = runtime.block_on(async {
+        if cut == Cut::Yielded {
+            lot.seed(72, 1);
+            lot.copy().await;
+            let draft = reply(&lot, "").await;
+            upload(
+                &lot,
+                draft,
+                "v1.beside@example.com",
+                Some("m1.s72@example.com"),
+            )
+            .await;
+            lot.sent().await;
+            let (_, phone) = phone_writes_beside(&lot);
+            lot.catch_up().await;
+            let record = upload(
+                &lot,
+                draft,
+                "v2.beside@example.com",
+                Some("m1.s72@example.com"),
+            )
+            .await;
+            return (draft, record, phone);
+        }
+        let draft = replaced_on(&lot).await;
+        if cut == Cut::Asked {
+            save(&lot, draft, "Écrit ici, hors ligne").await;
+        }
+        let record = upload(
+            &lot,
+            draft,
+            "v2.idle@example.com",
+            Some("v1.idle@example.com"),
+        )
+        .await;
+        let uids = lot.bench.dovecot.uids("Drafts");
+        assert_eq!(uids.len(), 1);
+        (draft, record, uids[0])
+    });
+    let written = lot.bench.dovecot.message_id("Drafts", phone);
+    let Lot { bench, storage, .. } = lot;
+    drop(storage);
+    let before = bench.proxy.commands().len();
+    // That write is the record's one step: nothing of it is committed
+    // before, and the kill lands right after.
+    killed_after(&bench, 1);
+    assert_eq!(appends(&bench.proxy.commands()[before..]), 0);
+    let trash = bench.dovecot.uids("Trash");
+    assert_eq!(trash.len(), usize::from(cut == Cut::Yielded));
+
+    let resumed = bench.proxy.commands().len();
+    runtime.block_on(async {
+        let storage = owl_sync::StoreThread::spawn(bench.open());
+        if cut == Cut::Asked {
+            let asked = storage
+                .run(move |s| s.draft(draft))
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(asked.state, DraftState::Conflict);
+            storage
+                .run(move |s| s.resolve_conflict(draft, Keep::Theirs))
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        let mut session = owl_imap::connect_gestures(
+            &crate::sending::server(bench.proxy.addr()),
+            &crate::sending::credentials(),
+            &owl_imap::Wire::default(),
+            &owl_imap::Owned::default(),
+        )
+        .await
+        .unwrap();
+        owl_sync::Sender::new(&storage)
+            .send(&mut session)
+            .await
+            .unwrap();
+        let done = storage
+            .run(move |s| s.record_of(record))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.state, RecordState::Done);
+        let kept = storage
+            .run(move |s| s.draft(draft))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.fields.text, "Écrit sur le téléphone");
+        assert!(!kept.changed_since_base);
+        assert!(kept.base.is_some());
+    });
+    let after = &bench.proxy.commands()[resumed..];
+    assert_eq!(appends(after), 0, "ours appended over the phone's version");
+    assert_eq!(changing(after), Vec::<String>::new());
+    nothing_deleted(after);
+    assert_eq!(bench.dovecot.uids("Drafts"), [phone]);
+    assert_eq!(bench.dovecot.message_id("Drafts", phone), written);
+    assert_eq!(
+        bench.dovecot.uids("Trash"),
+        trash,
+        "ours there once at most"
+    );
+}
+
+#[test]
+fn a_kill_after_the_take_does_not_replay_over_the_phone_s_version_on_gmail() {
+    killed_after_reading_the_base(Kind::Gmail, Cut::Taken);
+}
+
+#[test]
+fn a_kill_after_the_take_does_not_replay_over_the_phone_s_version_on_a_plain_server() {
+    killed_after_reading_the_base(Kind::Plain, Cut::Taken);
+}
+
+#[test]
+fn a_kill_after_ours_yielded_does_not_replay_over_the_phone_s_version() {
+    killed_after_reading_the_base(Kind::Gmail, Cut::Yielded);
+}
+
+#[test]
+fn a_kill_after_the_conflict_does_not_replay_over_the_version_the_user_kept() {
+    killed_after_reading_the_base(Kind::Gmail, Cut::Asked);
 }

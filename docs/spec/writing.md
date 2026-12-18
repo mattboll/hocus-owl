@@ -563,6 +563,18 @@ successor, never ours to append in its place. When the conflict is
 answered "Garder l'autre version", ours is still in Drafts: it goes to
 the Trash with the draft's next upload, its send or Supprimer.
 
+**The record that read the base ends with what it found** (#272). A
+successor taken (in the place of ours, or beside ours yielding), the
+conflict raised, the draft found gone: the store keeps it and ends the
+upload's record in **one write**. Ended in a write of its own, a stop
+between the two left the record to be sent again at the next start, when
+the version taken is one of ours and the base: the record's own, older
+version was appended in its place and the one taken moved to the Trash;
+the same over the version the user chose, a conflict answered "Garder
+l'autre version" before that start. A stop before that write changes
+nothing in the store: the record reads the base again, and decides
+again.
+
 The phone's identity rules are what spike 7 saw on Gmail's web page (a
 new `X-GM-MSGID`, the same `X-GM-THRID`); the phone app's own offline
 drafts are checked on the test account first (section 14) [?: does the

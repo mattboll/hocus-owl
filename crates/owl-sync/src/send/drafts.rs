@@ -227,9 +227,9 @@ impl<S: Storage> Sender<'_, S> {
             match decide(&up.lineage, entries, server.gmail) {
                 Decision::Upload => {}
                 Decision::Gone => {
+                    // The record ends in that write, as in `elsewhere`.
                     self.store_draft(move |s| s.draft_gone(draft, Some(id)))
                         .await?;
-                    self.store(move |s| s.draft_record_done(id)).await?;
                     return Ok(());
                 }
                 Decision::Successor(uid) => {
@@ -447,6 +447,10 @@ impl<S: Storage> Sender<'_, S> {
             self.to_trash(session, folder.server, draft, &moving)
                 .await?;
         }
+        // The record ends in the write that takes the other, or raises the
+        // conflict: cut between the two and sent again, it would find the
+        // other a version of ours, in its place, and append its own older
+        // one over it (#272).
         self.store_draft(move |s| {
             let version = Elsewhere {
                 message_id: &message_id,
@@ -461,7 +465,6 @@ impl<S: Storage> Sender<'_, S> {
             }
         })
         .await?;
-        self.store(move |s| s.draft_record_done(id)).await?;
         tracing::info!(
             record = id.0,
             draft = draft.0,
