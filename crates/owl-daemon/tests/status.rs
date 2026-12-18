@@ -119,15 +119,82 @@ async fn status_says_a_reader_running_without_its_namespaces() {
         .await;
 }
 
+/// Every command that asks the background process says, when none runs,
+/// that none does and how to start it; and fails.
 #[test]
-fn status_says_plainly_that_no_background_process_runs() {
+fn each_command_says_plainly_that_no_background_process_runs() {
     let bench = Bench::new();
-    let (ok, said) = run(&bench, &["status"]);
-    assert!(!ok);
+    for args in [
+        &["status"][..],
+        &["status", "--json"],
+        &["status", "--wire"],
+        &["check"],
+        &["check", "travail"],
+    ] {
+        let out = bench
+            .sandbox
+            .ours("hocus-owl")
+            .args(args)
+            .output()
+            .expect("hocus-owl runs");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
+        assert!(
+            said.starts_with("No background process runs (nothing answers at ")
+                && said.ends_with("): start hocus-owl-daemon.\n"),
+            "{args:?}: {said}"
+        );
+    }
+}
+
+/// What the command cannot read is refused before anything is asked, with
+/// its reason in words, and the usage's exit code.
+#[test]
+fn the_command_refuses_what_it_cannot_read_in_words() {
+    let bench = Bench::new();
+    let (code, said) = refused(&bench, &["check", "Travail!"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert_eq!(
+        said,
+        "hocus-owl: `Travail!` is not an account id: lower-case letters, digits and single \
+         dashes, at most 40\n"
+    );
+    let (code, said) = refused(&bench, &["mcp", "--agent", "my agent"]);
+    assert_eq!(code, Some(2), "{said}");
     assert!(
-        said.starts_with("No background process runs (nothing answers at "),
+        said.starts_with("hocus-owl mcp: `my agent` is not an agent's name: "),
         "{said}"
     );
+    let (code, usage) = refused(&bench, &["--help"]);
+    assert_eq!(code, Some(2), "{usage}");
+    for wrong in [
+        &["status", "--verbose"][..],
+        &["check", "travail", "perso"],
+        &["mcp"],
+        &["mcp", "--agent"],
+    ] {
+        let (code, said) = refused(&bench, wrong);
+        assert_eq!(code, Some(2), "{wrong:?}: {said}");
+        assert_eq!(said, usage, "{wrong:?}");
+    }
+}
+
+/// An account the background process does not know: said in its words,
+/// never its code, and the command fails.
+#[tokio::test(flavor = "current_thread")]
+async fn check_says_an_unknown_account_in_words() {
+    let mut bench = Bench::new();
+    bench.configure(&[account("travail", "Travail")]);
+    let _daemon = bench.start().await;
+    let out = bench
+        .sandbox
+        .ours("hocus-owl")
+        .args(["check", "perso"])
+        .output()
+        .expect("hocus-owl runs");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert_eq!(said, "perso: There is no account \"perso\" in Hocus Owl.\n");
 }
 
 #[tokio::test(flavor = "current_thread")]
