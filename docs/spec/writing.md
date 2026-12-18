@@ -362,7 +362,7 @@ the composer says "Trop long pour un mail : 512 Ko de texte au plus".
 **An empty draft is never kept** (#234, #274), whether or not something
 was typed in it: it is not uploaded, and when its composer closes it ends
 here: no draft is left, in Brouillons, on its conversation or on the server
-(an empty reply beside the one written elsewhere was the duplicate this
+(an empty reply beside the one written elsewhere is the duplicate this
 removes). **Empty is about what the user put**, not about what the opening
 put. Opening the composer makes the draft with a reply's recipients and
 subject, its quote, a forward's files, a `mailto:` link's fields; the store
@@ -426,8 +426,10 @@ draft. Two things hold it, either enough alone:
   that takes its version to the Trash is cancelled if it still waits, and
   the version stays the draft's; gone or on its way, the version is in the
   Trash and the draft's next upload is a new draft. A draft the user
-  discarded is never brought back so. A connection that saves an open draft holds it as one that
-  opened it: it is closed with that connection too.
+  discarded is never brought back so.
+
+A connection that saves an open draft holds it as one that opened it: the
+draft is closed with that connection too.
 
 **Attachments** go through the daemon too: the window passes the
 file's path (the portal's document path), the daemon copies its bytes
@@ -470,17 +472,28 @@ editor has its own undo), with steps committed one by one (SYNC-06):
    place (spike 7). The previous one goes **after** the new one is
    confirmed (SYNC-04: never the source before the destination).
 
+**What proves a message ours** (#279): its Message-ID and its size, both,
+say a message of Drafts a copy of a version built here (what the copy
+links a version by, below). **One proof, for every path**: the version an
+upload finds already in Drafts (by its marker, or read before its
+APPEND), its extra copies, and the copies that leave at an upload, at
+Supprimer and at a send's end. The Message-ID alone proves nothing: a
+message under one of ours with another size (another client rewrote it)
+is neither taken for the version appended nor moved as a copy of it; the
+version, not found, is appended (again, where its copy is gone).
+
 **An APPEND whose answer was lost** (a cut before the tagged answer;
 SYNC-14) leaves the record `checking`: at the next connection, `UID
 SEARCH X-GM-RAW "rfc822msgid:<marker>"` (Gmail; elsewhere `UID SEARCH
 HEADER Message-ID <marker>` in Drafts) finds it once (done), never (sent
 again: one attempt more), or twice (the extra one moved to `\Trash`).
-The search goes by the Message-ID alone, and proves nothing: each message
-it finds is read, and counts only with the version's size too (#279,
-below). Never a second APPEND while the first may be in flight. A record
-left `checking` whose draft ended meanwhile (sent, discarded) still looks
-for its copy, which goes to `\Trash` (#236; before, it ended without
-looking, and the copy stayed in Drafts, unseen here).
+The search goes by the Message-ID alone: each message it finds is read,
+and counts only with the version's size too (above). Never a second
+APPEND while the first may be in flight. A record left `checking` whose
+draft ended meanwhile (sent, discarded) still looks for its copy, which
+goes to `\Trash` (#236). One whose draft is being sent, or waits for an
+answer (a conflict, gone elsewhere), moves nothing: the send's end,
+Supprimer or the next upload finds its copy.
 
 **An APPEND answered without its id** (#237: no `APPENDUID` and nothing
 under the marker yet, or Gmail not saying the version's `X-GM-MSGID`)
@@ -493,26 +506,14 @@ left then leaves Drafts with the next upload (below).
 **No stray copy of ours** (#236): at each upload, at Supprimer and at a
 send's end, every message of Drafts that is a version of the draft, but
 the one kept, is moved to `\Trash`. A version is found where the store
-knows it on the server, and, built here, wherever a message of Drafts
-carries its Message-ID and has its size (what the copy links a version
-by, below): a copy the store never knew, its APPEND's answer lost and its
-record ended since, leaves too. A message under one of our Message-IDs
-with another size is not provably ours, and a version taken from
-elsewhere is known by its place only: neither is touched on that account.
-**One proof, for every path** (#279): the Message-ID and the size, both,
-say a message a copy of a version built here, for the version an upload
-finds already in Drafts (by its marker, or read before its APPEND) and
-its extra copies as for the copies that leave at an upload, at Supprimer
-and at a send's end. Before, the upload's own version went by its
-Message-ID alone: a message another client had rewritten under it was
-moved to `\Trash` as an extra copy, or taken for the version appended and
-moved with the next upload. Now it is neither taken nor moved, and the
-version, not found, is appended (again, where its copy is gone).
-A send's end and Supprimer leave their record, for the sender to look,
-whenever a version built here went and was never confirmed. A record
-`checking` whose draft is being sent, or waits for an answer (a conflict,
-gone elsewhere), moves nothing: the send's end, Supprimer or the next
-upload finds its copy.
+knows it on the server, and, built here, wherever a message of Drafts is
+proved a copy of it (above): a copy the store never knew, its APPEND's
+answer lost and its record ended since, leaves too. A message under one
+of our Message-IDs with another size is not provably ours, and a version
+taken from elsewhere is known by its place only: neither is touched on
+that account. A send's end and Supprimer leave their record, for the
+sender to look, whenever a version built here went and was never
+confirmed.
 
 **On a plain server** the same, with its `\Drafts` and `\Trash`
 mailboxes (special-use flags only; SYNC-80, CONT-46). A server without
@@ -527,18 +528,17 @@ SYNC-02). The store keeps where a version is on a plain server with the
 UIDVALIDITY it was read under, and a version is found by its place only
 in Drafts read under that same UIDVALIDITY, by that same name. Once the
 server has rebuilt Drafts (a migration, the mailbox removed and made
-again), the UID a version had is any message's: before, the message
-that had taken it was moved to `\Trash` in the version's stead, at the
-next upload, at Supprimer and at a send's end. A place read under
-another UIDVALIDITY, or none, **says nothing**: no message is moved on
-its account, and the base is neither there nor gone: the draft is never
-said "supprimé ou envoyé ailleurs" for it, the base's reading before a
-send lets the send go, and the next upload goes as a first one does (a
-draft written elsewhere in its conversation is still read, as beside
-it). A version built here is still found, wherever it is now, by its
-Message-ID and size (above), and leaves as any other; one taken from
-elsewhere, known by its place only, stays in Drafts. On Gmail a version
-is known by its `X-GM-MSGID`, which no renumbering changes.
+again), the UID a version had is any message's, and that message is never
+moved in the version's stead. A place read under another UIDVALIDITY, or
+none, **says nothing**: no message is moved on its account, and the base
+is neither there nor gone: the draft is never said "supprimé ou envoyé
+ailleurs" for it, the base's reading before a send lets the send go, and
+the next upload goes as a first one does (a draft written elsewhere in
+its conversation is still read, as beside it). A version built here is
+still found, wherever it is now, by its Message-ID and size (above), and
+leaves as any other; one taken from elsewhere, known by its place only,
+stays in Drafts. On Gmail a version is known by its `X-GM-MSGID`, which
+no renumbering changes.
 
 **Old versions in the Trash** (confirmed): Gmail keeps each replaced
 version in its Trash for 30 days, then purges it. hocus-owl never
@@ -575,34 +575,35 @@ a new Message-ID, the other kept). Nothing is sent or overwritten
 before a choice. Flags and labels the other version carried (a star)
 are carried to the kept one (SYNC-13).
 
-**A draft written elsewhere beside ours** (#235; before, both stayed,
-here and on Gmail: an empty reply of ours beside the one written on the
-phone). "Not one of ours" is a version of none of our drafts, which the
-store knows by its Message-ID: two drafts of ours in one conversation
-stay two, and neither is the other's successor. It is read where the
-base is: by an upload's record. So that a draft in step, closed or open,
-is read too, the copy bringing a draft written elsewhere into the
-conversation of a draft of ours on the server makes ours due at once,
-once (`drafts.beside_read`, migration 0020): its record reads Drafts and
-appends nothing. The minute's reading of an open draft and the check
-before a send leave it to that record: they move nothing, and a send
-goes. Yielding, ours goes to the Trash **before** the store takes the
-other, so that a record cut there and sent again finds ours gone and a
-successor, never ours to append in its place. When the conflict is
-answered "Garder l'autre version", ours is still in Drafts: it goes to
-the Trash with the draft's next upload, its send or Supprimer.
+**A draft written elsewhere beside ours** (#235; the table's second and
+third rows). Without the rule both stay, here and on Gmail: an empty reply
+of ours beside the one written on the phone. "Not one of ours" is a
+version of none of our drafts, which the store knows by its Message-ID:
+two drafts of ours in one conversation stay two, and neither is the
+other's successor. It is read where the base is: by an upload's record.
+So that a draft in step, closed or open, is read too, the copy bringing a
+draft written elsewhere into the conversation of a draft of ours on the
+server makes ours due at once, once (`drafts.beside_read`, migration
+0020): its record reads Drafts and appends nothing. The minute's reading
+of an open draft and the check before a send leave it to that record:
+they move nothing, and a send goes. Yielding, ours goes to the Trash
+**before** the store takes the other, so that a record cut there and sent
+again finds ours gone and a successor, never ours to append in its place.
+When the conflict is answered "Garder l'autre version", ours is still in
+Drafts: it goes to the Trash with the draft's next upload, its send or
+Supprimer.
 
 **The record that read the base ends with what it found** (#272). A
 successor taken (in the place of ours, or beside ours yielding), the
 conflict raised, the draft found gone: the store keeps it and ends the
-upload's record in **one write**. Ended in a write of its own, a stop
-between the two left the record to be sent again at the next start, when
-the version taken is one of ours and the base: the record's own, older
-version was appended in its place and the one taken moved to the Trash;
-the same over the version the user chose, a conflict answered "Garder
-l'autre version" before that start. A stop before that write changes
-nothing in the store: the record reads the base again, and decides
-again.
+upload's record in **one write**. Were the record ended in a write of its
+own, a stop between the two would leave it to be sent again at the next
+start, when the version taken is one of ours and the base: the record's
+own, older version would be appended in its place and the one taken moved
+to the Trash; the same over the version the user chose, a conflict
+answered "Garder l'autre version" before that start. A stop before that
+write changes nothing in the store: the record reads the base again, and
+decides again.
 
 The phone's identity rules are what spike 7 saw on Gmail's web page (a
 new `X-GM-MSGID`, the same `X-GM-THRID`); the phone app's own offline
