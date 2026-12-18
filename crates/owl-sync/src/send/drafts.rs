@@ -2,9 +2,10 @@
 //! sent as the others are, one at a time, in order.
 //!
 //! An upload (`save_draft`; an agent's `create_draft` and `update_draft`
-//! with a version) reads Drafts first: its version already there by its
-//! marker (an `APPEND` whose answer was lost, SYNC-14) is taken as
-//! appended, an extra copy moved to `\Trash`; else the base is read
+//! with a version) reads Drafts first: its version already there, under
+//! its marker and of its size (an `APPEND` whose answer was lost, SYNC-14),
+//! is taken as appended, an extra copy moved to `\Trash`; else the base is
+//! read
 //! (SYNC-13): there, the version is appended (`(\Draft \Seen)`); gone with
 //! a successor (a `\Draft` of the same conversation, not one of ours), the
 //! successor becomes the draft, or, changed here too, the conflict is
@@ -20,6 +21,10 @@
 //! its Message-ID and size wherever the store does not ([`leaving`], #236):
 //! an `APPEND` whose answer was lost leaves no stray copy behind, and an
 //! upload "to verify" whose draft ended meanwhile still looks for its own.
+//! One function says a message a copy of a version built here
+//! ([`is_copy`]), for the upload's own version as for the others (#279):
+//! under our Message-ID with another size, it was written elsewhere, and is
+//! neither taken as appended nor moved.
 //! An `APPEND` answered whose place the server then does not say (Gmail
 //! without its id for it) is "to verify" too, never refused, and its bytes
 //! count in the day's uploads from that answer ([`to_verify`], #237).
@@ -220,16 +225,16 @@ impl<S: Storage> Sender<'_, S> {
             read: &read,
         };
         let entries = &read.entries;
+        let size = up.bytes.len() as u64;
         let mut mine: Vec<u32> = entries
             .iter()
-            .filter(|e| e.message_id.as_deref() == Some(up.message_id.as_str()))
+            .filter(|e| is_copy(e, &up.message_id, size))
             .map(|e| e.uid)
             .collect();
         if record.state == RecordState::Checking {
             // An APPEND whose answer was lost (SYNC-14): found once, done;
             // never, sent again; twice, the extra one to the Trash.
-            mine = session
-                .find_by_marker(&up.message_id)
+            mine = marked(session, &up)
                 .await
                 .map_err(|e| self.stop(failure(e, None), false))?;
         }
@@ -261,7 +266,6 @@ impl<S: Storage> Sender<'_, S> {
                         .await;
                 }
             }
-            let size = up.bytes.len() as u64;
             if size > session.append_limit() {
                 tracing::info!(
                     draft = draft.0,
@@ -293,8 +297,7 @@ impl<S: Storage> Sender<'_, S> {
             let uid = match appended.uid {
                 Some((_, uid)) => uid,
                 None => {
-                    let found = session
-                        .find_by_marker(&up.message_id)
+                    let found = marked(session, &up)
                         .await
                         .map_err(|e| to_verify(draft, self.stop(failure(e, None), true)))?;
                     let Some(&uid) = found.first() else {
@@ -339,7 +342,8 @@ impl<S: Storage> Sender<'_, S> {
     }
 
     /// The upload's version is in Drafts at `uid` (its `APPEND` answered
-    /// OK, or found by its Message-ID): the store keeps where, and it is
+    /// OK, or found by its Message-ID and size): the store keeps where, and
+    /// it is
     /// the draft's base. A server that does not say where (Gmail without
     /// its id for it) leaves the record "to verify" ([`to_verify`]).
     async fn confirmed(
@@ -635,8 +639,49 @@ impl<S: Storage> Sender<'_, S> {
     }
 }
 
+/// Whether a message of Drafts is a copy of the version built here under
+/// `message_id`, `size` bytes long: it carries that Message-ID and has that
+/// size, both, as the copy links a version (section 4). The one test of it,
+/// for every path that takes a message as a version of ours or moves it on
+/// that account (#279): the upload's own version found already there, its
+/// extra copies, and the copies that leave ([`leaving`]). The Message-ID
+/// alone proves nothing: another client that rewrites a draft of ours may
+/// keep it, and that message is the user's, written elsewhere. A size the
+/// reading did not ask for is no proof either.
+fn is_copy(e: &Entry, message_id: &str, size: u64) -> bool {
+    e.message_id.as_deref() == Some(message_id) && e.size == Some(size)
+}
+
+/// The copies of an upload's version in Drafts (selected), looked for by
+/// its marker (SYNC-14). The server's search goes by the Message-ID alone:
+/// each message it finds is read, and counts only if it is a copy
+/// ([`is_copy`]).
+async fn marked(session: &mut GestureSession, up: &Upload) -> owl_imap::Result<Vec<u32>> {
+    let found = session.find_by_marker(&up.message_id).await?;
+    if found.is_empty() {
+        return Ok(found);
+    }
+    let set: Vec<String> = found.iter().map(u32::to_string).collect();
+    let items = [
+        Item::Size,
+        Item::HeaderFields(vec!["Message-ID".to_owned()]),
+    ];
+    let fetched = session
+        .read()
+        .uid_fetch(&set.join(","), &items, None)
+        .await?;
+    let size = up.bytes.len() as u64;
+    Ok(fetched
+        .iter()
+        .map(entry)
+        .filter(|e| found.contains(&e.uid) && is_copy(e, &up.message_id, size))
+        .map(|e| e.uid)
+        .collect())
+}
+
 /// How an upload stops once the server holds its version (its `APPEND`
-/// answered OK, or found by its Message-ID), for what the server then left
+/// answered OK, or found by its Message-ID and size), for what the server
+/// then left
 /// unsaid: never refused, but "to verify", for the next connection to find
 /// the version by its Message-ID. Refused, its draft would be due again and
 /// appended once more at each pass, a copy each time (#237).
@@ -657,7 +702,10 @@ fn to_verify(draft: DraftId, stop: Stop) -> Stop {
 }
 
 /// Marks the messages read of Drafts that are versions of a draft of
-/// ours: the store knows each by its Message-ID.
+/// ours: the store knows each by its Message-ID. That mark only keeps a
+/// message out of the drafts written elsewhere that [`decide`] reads; it
+/// proves no copy, and nothing is taken or moved on its account
+/// ([`is_copy`] says those).
 async fn mark_ours<S: Storage>(storage: &S, entries: &mut [Entry]) -> Result<(), CopyError> {
     let ids: Vec<String> = entries
         .iter()
@@ -734,9 +782,7 @@ fn leaving(
             Sought::At(uid) => Some((Some(v.number), uid)),
             Sought::Gone | Sought::Unknown => None,
         });
-    let copy_of = |e: &Entry, v: &ServerVersion| {
-        v.here && e.message_id.as_deref() == Some(v.message_id.as_str()) && e.size == Some(v.size)
-    };
+    let copy_of = |e: &Entry, v: &ServerVersion| v.here && is_copy(e, &v.message_id, v.size);
     let copies = entries
         .iter()
         .filter(|e| versions.iter().any(|v| copy_of(e, v)))
@@ -1189,6 +1235,18 @@ mod tests {
             size: Some(size),
             ..entry
         }
+    }
+
+    /// #279: a copy is a message under the version's Message-ID that has
+    /// its size, both read.
+    #[test]
+    fn a_copy_has_the_version_s_message_id_and_its_size() {
+        let e = sized(draft(1, 11, 7, "v1@example.com"), 100);
+        assert!(is_copy(&e, "v1@example.com", 100));
+        assert!(!is_copy(&e, "v1@example.com", 140), "rewritten elsewhere");
+        assert!(!is_copy(&e, "v2@example.com", 100));
+        let unread = Entry { size: None, ..e };
+        assert!(!is_copy(&unread, "v1@example.com", 100));
     }
 
     /// #236: every copy of a version built here leaves, known to the store
