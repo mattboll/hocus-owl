@@ -76,6 +76,13 @@ no warning colour, no "vider".
   chip) still shows where it applies.
 - **The reader**, opened from Spam, shows the conversation's messages
   in `\Junk`; opened elsewhere, its other messages, as for the Trash.
+- **A conversation half in Spam** (a reply arrived after the user
+  reported it; #278, 2026-12-19) is "in Spam" in Spam and `in:spam`
+  only, as one half in the Trash is in Corbeille only (triage.md,
+  section 11, item 6). Everywhere else its row is its mail's out of
+  Spam (unread, in the inbox, waiting, refused, as that mail is) and
+  offers every gesture, each acting on that mail only; in Spam, Spam's
+  gestures, on its mail in Spam.
 - **Search**: unchanged. Spam stays out unless the query says
   `in:spam` or `in:anywhere` (search-mcp.md section 2); a result in
   Spam offers "Pas un spam" where others offer "Ranger".
@@ -139,7 +146,9 @@ no warning colour, no "vider".
   **row's hover**' first button (in place of "Ranger"; Plus
   tard leaves it), the **reader's top bar**'s first (in place of Plus
   tard and Ranger), the **batch bar**'s first, filled button. In Spam the batch bar is "Pas un spam", "Lu",
-  "Décocher": no Plus tard, no Corbeille (gestures skip spam, below).
+  "Décocher": no Plus tard, no Corbeille (gestures skip spam, below);
+  `b` and `#` do nothing there either, over the rows checked or on the
+  conversation open (#278: a key does what its bar offers).
 - **Keys**: `!` (free today, in the window and the mockup) reports
   spam; on a conversation in Spam it is "Pas un spam". It joins the `?` sheet under "Trier": "Signaler comme
   spam, ou pas un spam dans Spam".
@@ -197,10 +206,10 @@ no warning colour, no "vider".
 | owl-sync, undo | report, then `z`: back in INBOX with their labels, unread ones unread; "Pas un spam" then `z`: back in Spam |
 | owl-sync, SYNC-06, SYNC-14 | a kill between the move and its commit, the connection cut after the server answered: `checking`, found in the destination, no second move |
 | owl-sync, plain IMAP (Dovecot) | with `\Junk`: both gestures and their undo; without `\Junk`, or without UIDPLUS: no entry, a `spam` record refused |
-| owl-store | Spam's list and unread count on a seeded store; a conversation half in Spam |
+| owl-store | Spam's list and unread count on a seeded store; a conversation half in Spam, its row of the side that shows it (#278) |
 | Safety, the erase | the user reports a conversation and the Gmail layer then purges it from `\Junk`: its rows, index entry and blob gone; spam Gmail filed and purged, a report undone then purged, an enumeration cut: each kept, `deleted_on_server` |
 | Rights, MCP | an agent's `spam` or `not_spam` cannot be recorded; `move_to_inbox` on an `in:spam` conversation leaves it in Spam (`moot`); `search in:spam` unchanged; still sixteen tidying tools |
-| Window (simulator) | the entry last, its count, absent on a server without `\Junk`; the Spam list's head with no line under it, its hover, batch bar and reader buttons; `!` in the inbox and in Spam; both toasts in French and English; `z` |
+| Window (simulator) | the entry last, its count, absent on a server without `\Junk`; the Spam list's head with no line under it, its hover, batch bar and reader buttons; `!` in the inbox and in Spam; a conversation half in Spam, every gesture in the inbox, Spam's in Spam, `#` and `b` doing nothing there; both toasts in French and English; `z` |
 | Gmail test account, on purpose (`gmail::`) | report, read back from a second connection and in Gmail's web page; labels after the move; "Pas un spam"; both undos; `X-GM-MSGID` kept or re-read |
 
 ## 9. Choices, confirmed

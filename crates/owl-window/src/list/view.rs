@@ -651,6 +651,12 @@ impl<M> Batch<M> {
             close,
         }
     }
+
+    /// What it offers: what it draws, and what the keys over the rows
+    /// checked do.
+    pub(crate) fn tools(&self) -> BatchTools {
+        BatchTools::of(self.first, self.offers)
+    }
 }
 
 /// The bar over a list: how many, the first gesture, "Lu", "Plus tard"
@@ -674,7 +680,13 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
     } = batch;
     // In Spam: "Pas un spam", "Lu", "Décocher" (spam.md, section 5). In the
     // Trash: "Remettre", "Décocher" (triage.md, section 11).
-    let BatchTools { first, read, rest } = BatchTools::of(first, offers);
+    let BatchTools {
+        first,
+        read,
+        later: later_offered,
+        trash: trash_offered,
+        report,
+    } = BatchTools::of(first, offers);
     let first = first.map(|a| {
         let face = a.face(lang);
         let button = ui::button(look, face.words)
@@ -707,10 +719,10 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
                 .on_press(act(Act::Read)),
         );
     }
-    if offers.later && rest {
+    if later_offered {
         bar = bar.action(later);
     }
-    if offers.trash && rest {
+    if trash_offered {
         bar = bar.action(
             ui::button(look, triage::TRASH.get(lang))
                 .small()
@@ -719,7 +731,7 @@ pub(crate) fn batch_bar<'a, M: Clone + 'a>(
                 .on_press(trash),
         );
     }
-    if offers.spam && rest {
+    if report {
         bar = bar.action(
             ui::button(look, triage::SPAM.get(lang))
                 .small()

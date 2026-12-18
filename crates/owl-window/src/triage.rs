@@ -182,9 +182,10 @@ impl Tools {
     pub fn of(row: &owl_store::RowRead, offers: Offers) -> Tools {
         // In the Trash, the way back and nothing else (section 11): the
         // server's Trash takes no command but the move out. A conversation
-        // half in it is in the Trash where a mail in the Trash shows it,
-        // and the store's row says so there only (item 6): everywhere
-        // else it offers what follows, on its mail out of the Trash.
+        // half in it, or half in Spam, is there where its mail there
+        // shows it, and the store's row says so there only (item 6;
+        // spam.md, section 3): everywhere else it offers what follows, on
+        // its other mail.
         if row.trashed && !row.spam {
             return Tools {
                 moving: Some(Act::Untrash),
@@ -277,23 +278,30 @@ impl Offers {
 /// What the bar over the rows checked offers (section 6), from its first
 /// gesture ([`crate::list::first_act`]): in Spam, "Pas un spam" and "Lu"
 /// (spam.md, section 5); in the Trash, "Remettre" alone (section 11).
+/// The bar draws it and the keys over the rows checked ask it, so that
+/// both say the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatchTools {
     /// Its first button, filled.
     pub first: Option<Act>,
     /// "Lu".
     pub read: bool,
-    /// Plus tard, Corbeille and Spam, each where the accounts checked
-    /// allow it.
-    pub rest: bool,
+    /// "Plus tard", "Corbeille" (its sheet) and "Spam", each where the
+    /// accounts checked allow it, never in Spam nor the Trash.
+    pub later: bool,
+    pub trash: bool,
+    pub report: bool,
 }
 
 impl BatchTools {
     pub fn of(first: Act, offers: Offers) -> BatchTools {
+        let rest = !matches!(first, Act::NotSpam | Act::Untrash);
         BatchTools {
             first: offers.allows(first).then_some(first),
             read: first != Act::Untrash,
-            rest: !matches!(first, Act::NotSpam | Act::Untrash),
+            later: rest && offers.later,
+            trash: rest && offers.trash,
+            report: rest && offers.spam,
         }
     }
 }

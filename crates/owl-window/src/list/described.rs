@@ -346,7 +346,8 @@ pub(crate) fn batch_bar<M: Clone>(
         close: _,
     } = batch;
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
-    let BatchTools { first, read, rest } = BatchTools::of(first, offers);
+    let tools = BatchTools::of(first, offers);
+    let BatchTools { first, read, .. } = tools;
     for a in first.into_iter().chain(read.then_some(Act::Read)) {
         let face = a.face(lang);
         let mut node = Node::new(format!("{key}:{}", face.name), Role::Button, face.words);
@@ -360,21 +361,21 @@ pub(crate) fn batch_bar<M: Clone>(
             "later",
             owl_words::later::TITLE.get(lang),
             later,
-            offers.later && rest,
+            tools.later,
             Some(shortcut::LATER),
         ),
         (
             "trash",
             triage::TRASH.get(lang),
             trash,
-            offers.trash && rest,
+            tools.trash,
             Some(shortcut::TRASH),
         ),
         (
             "spam",
             triage::REPORT_SPAM.get(lang),
             act(Act::Spam),
-            offers.spam && rest,
+            tools.report,
             Some(shortcut::SPAM),
         ),
         ("uncheck", triage::UNCHECK.get(lang), uncheck, true, None),
