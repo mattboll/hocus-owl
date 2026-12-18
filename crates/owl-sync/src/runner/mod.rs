@@ -50,9 +50,9 @@ mod posting;
 mod session;
 mod timing;
 
+pub use timing::Backoff;
 use timing::{
-    Backoff, Due, SUSPEND_SLACK, link_broke, planned_close, sleep_until_instant, until_false,
-    until_true,
+    Due, SUSPEND_SLACK, link_broke, planned_close, sleep_until_instant, until_false, until_true,
 };
 
 /// When things happen (copy.md section 7). Tests shrink it.

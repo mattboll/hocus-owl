@@ -90,6 +90,21 @@ impl Tasks {
     }
 }
 
+/// `work`'s output, or `None` when it panicked: a part that may fail
+/// alone (an account's sync, #287) goes on after its own panic. The panic
+/// hook has logged the place; the message is dropped unread.
+pub async fn caught<T>(work: impl Future<Output = T>) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    poll_fn(|cx| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx))) {
+            Ok(Poll::Ready(out)) => Poll::Ready(Some(out)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(_) => Poll::Ready(None),
+        }
+    })
+    .await
+}
+
 /// Test-only (docs/dev/reference.md, "Test-only features"): a task made
 /// to die, by its name, as it starts. Absent from a release build, so
 /// from the package.
