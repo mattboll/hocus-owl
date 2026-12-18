@@ -710,21 +710,25 @@ impl Reader {
                             .ok_or_else(|| "the conversation is gone".to_owned())?;
                         // Opened from Spam, its mail in Spam; elsewhere,
                         // its other mail (spam.md, section 3).
-                        let spam = conversation
-                            .messages
-                            .iter()
-                            .find(|m| m.id == chosen)
-                            .map_or_else(
-                                || conversation.messages.iter().all(|m| m.view.spam),
-                                |m| m.view.spam,
-                            );
+                        let spam = side(&conversation.messages, chosen, |m| m.view.spam);
                         conversation.messages.retain(|m| m.view.spam == spam);
                         let newest = conversation
                             .messages
                             .last()
                             .map(|m| m.id)
                             .ok_or_else(|| "an empty conversation".to_owned())?;
-                        let asked = [(id, newest)];
+                        // Its row is the one the list opened it from: of
+                        // a conversation half in the Trash, the Trash's
+                        // when opened on a mail in it, else its other
+                        // mail's (triage.md, section 11, item 6).
+                        let trashed = side(&conversation.messages, chosen, |m| m.view.trashed);
+                        let shows = conversation
+                            .messages
+                            .iter()
+                            .rev()
+                            .find(|m| m.view.trashed == trashed)
+                            .map_or(newest, |m| m.id);
+                        let asked = [(id, shows)];
                         let row = r
                             .rows(&asked, apart.as_ref())
                             .map_err(|e| e.to_string())?
@@ -1068,6 +1072,16 @@ impl Reader {
             }
         }
     }
+}
+
+/// Whether a conversation is read from the side `there` names (Spam, the
+/// Trash): its chosen mail's side, and every mail's when it is not among
+/// them.
+fn side(messages: &[MessageRead], chosen: LocalId, there: fn(&MessageRead) -> bool) -> bool {
+    messages
+        .iter()
+        .find(|m| m.id == chosen)
+        .map_or_else(|| messages.iter().all(there), there)
 }
 
 /// `request` sent; its answer only logged when it is a refusal.

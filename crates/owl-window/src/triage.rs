@@ -181,7 +181,10 @@ pub struct Tools {
 impl Tools {
     pub fn of(row: &owl_store::RowRead, offers: Offers) -> Tools {
         // In the Trash, the way back and nothing else (section 11): the
-        // server's Trash takes no command but the move out.
+        // server's Trash takes no command but the move out. A conversation
+        // half in it is in the Trash where a mail in the Trash shows it,
+        // and the store's row says so there only (item 6): everywhere
+        // else it offers what follows, on its mail out of the Trash.
         if row.trashed && !row.spam {
             return Tools {
                 moving: Some(Act::Untrash),

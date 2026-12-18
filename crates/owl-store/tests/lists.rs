@@ -477,10 +477,14 @@ fn the_trash_lists_what_is_in_it_and_nothing_else() {
     assert!(trash.iter().all(|r| r.trashed), "{trash:?}");
     let all = listed(List::AllMail);
     assert_eq!(all.len(), 6, "the Trash stays out of All Mail");
-    assert_eq!(all.iter().filter(|r| r.trashed).count(), 1, "the half");
+    assert!(
+        all.iter().all(|r| !r.trashed),
+        "the half, there by its other mail"
+    );
 
     // One of All Mail's goes to the Trash here: listed there at once.
-    let one = all.iter().find(|r| !r.trashed).unwrap().conversation;
+    let whole = |r: &&RowRead| trash.iter().all(|t| t.conversation != r.conversation);
+    let one = all.iter().find(whole).unwrap().conversation;
     let mut store = bench.open();
     let mut record = |kind| {
         store
@@ -505,4 +509,155 @@ fn the_trash_lists_what_is_in_it_and_nothing_else() {
     assert_eq!(trash.len(), 3);
     assert!(trash.iter().all(|r| r.conversation != one));
     assert_eq!(listed(List::AllMail).len(), 6);
+}
+
+/// A conversation the user trashed, a reply to it arrived since (#276):
+/// its first mail in the Trash, unread; its reply in the inbox, read. The
+/// conversation, the mail in the Trash and the reply.
+fn half_trashed(bench: &Bench) -> (ConversationId, LocalId, LocalId) {
+    use std::num::NonZeroU32;
+
+    use owl_store::Listed;
+    use owl_types::{Uid, UidValidity};
+
+    let mut store = bench.open();
+    store.set_apart_version(1).unwrap();
+    store
+        .mailboxes_listed(&[Listed {
+            name: "[Gmail]/Trash",
+            special_use: Some("\\Trash"),
+            synced: true,
+        }])
+        .unwrap();
+    let mail = Mail::new(21);
+    let mut first = mail.message();
+    first.gm_thrid = Some(70);
+    first.labels = Vec::new();
+    first.flags = Vec::new();
+    first.locations = vec![Uid {
+        mailbox: "[Gmail]/Trash".to_owned(),
+        validity: UidValidity(NonZeroU32::new(7).unwrap()),
+        uid: NonZeroU32::new(21).unwrap(),
+    }];
+    let trashed = store.put(&first).unwrap().id();
+    let reply = put(&mut store, 22, 70, None, true, &["\\Inbox"]);
+    drop(store);
+    (thread_of(&reader(bench), reply), trashed, reply)
+}
+
+/// A conversation half in the Trash (triage.md, section 11, item 6) is in
+/// the inbox and All Mail by its mail out of the Trash, and in the Trash
+/// by the rest: its row says, in each, what the mail on that side says
+/// (unread, in the inbox, a gesture waiting). A gesture acts on its
+/// side's mail, and its undo puts back that mail and no other.
+#[test]
+fn a_conversation_half_in_the_trash_is_of_the_list_that_shows_it() {
+    use std::time::Instant;
+
+    use owl_store::{Pace, Who};
+    use owl_types::{Gesture, GestureKind};
+
+    let bench = Bench::new();
+    let (conversation, trashed, reply) = half_trashed(&bench);
+    let row = |list: List| -> Option<RowRead> {
+        let reader = reader(&bench);
+        let listing = reader.list(list, None).unwrap();
+        let newest = listing.entries.iter().find_map(|e| match e.kind {
+            EntryKind::Conversation { id, newest, .. } if id == conversation => Some(newest),
+            _ => None,
+        })?;
+        reader.rows(&[(conversation, newest)], None).unwrap().pop()
+    };
+    let out_of_the_trash = |list: List| {
+        let row = row(list).unwrap_or_else(|| panic!("not in {list:?}"));
+        assert_eq!(row.message, reply, "{list:?}");
+        // The unread mail in the Trash is not this row's.
+        assert!(!row.trashed && !row.unread, "{list:?}: {row:?}");
+        row
+    };
+    let in_the_trash = || {
+        let row = row(List::Trash).expect("not in the Trash");
+        assert_eq!(row.message, trashed);
+        assert!(row.trashed && row.unread && !row.inbox, "{row:?}");
+    };
+    assert!(out_of_the_trash(List::Inbox).inbox);
+    assert!(out_of_the_trash(List::AllMail).inbox);
+    in_the_trash();
+
+    // A search's result is of the side of the newest mail it found: the
+    // Trash's for `in:trash`, and for `in:anywhere` when only the mail in
+    // the Trash holds the word.
+    let found = |words: &str| -> Option<(LocalId, bool)> {
+        use owl_query::{Clock, Day};
+
+        let reader = reader(&bench);
+        let query = owl_query::parse(words, Clock::new(Day::new(2026, 12, 17).unwrap())).unwrap();
+        let newest = reader
+            .searched(&query, None)
+            .unwrap()
+            .entries
+            .iter()
+            .find_map(|e| match e.kind {
+                EntryKind::Conversation { id, newest, .. } if id == conversation => Some(newest),
+                _ => None,
+            })?;
+        let row = reader
+            .rows(&[(conversation, newest)], None)
+            .unwrap()
+            .pop()?;
+        Some((row.message, row.trashed))
+    };
+    assert_eq!(found("jeton22"), Some((reply, false)));
+    assert_eq!(found("jeton21"), None, "the Trash stays out of a search");
+    assert_eq!(found("in:trash"), Some((trashed, true)));
+    assert_eq!(found("in:anywhere"), Some((reply, false)));
+    assert_eq!(found("in:anywhere jeton21"), Some((trashed, true)));
+
+    // What a gesture of the user's on the conversation acts on.
+    let mut store = bench.open();
+    let record = |store: &mut Store, kind| -> Vec<LocalId> {
+        let recorded = store
+            .record(
+                &Who::user(),
+                &Gesture::on(kind, vec![conversation]),
+                &crate::journal::TIDY,
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .unwrap();
+        let record = store.record_of(recorded.id).unwrap().unwrap();
+        record.targets.iter().map(|t| t.message).collect()
+    };
+    let undo = |store: &mut Store| store.undo(&Who::user(), &crate::journal::TIDY).unwrap();
+
+    // "Ranger" from the inbox: the reply. Annuler puts it back, alone.
+    assert_eq!(record(&mut store, GestureKind::Archive), [reply]);
+    assert!(row(List::Inbox).is_none());
+    let archived = out_of_the_trash(List::AllMail);
+    assert!(
+        !archived.inbox && archived.pending.is_some(),
+        "{archived:?}"
+    );
+    in_the_trash();
+    assert_eq!(row(List::Trash).unwrap().pending, None, "the reply's wait");
+    undo(&mut store);
+    assert!(out_of_the_trash(List::Inbox).inbox);
+
+    // "Corbeille" from the inbox: the reply, the first mail being in the
+    // Trash already. Annuler puts the reply back, and the first mail stays.
+    assert_eq!(record(&mut store, GestureKind::Trash), [reply]);
+    assert!(row(List::Inbox).is_none() && row(List::AllMail).is_none());
+    assert_eq!(row(List::Trash).map(|r| r.message), Some(reply));
+    undo(&mut store);
+    assert!(out_of_the_trash(List::Inbox).inbox);
+    in_the_trash();
+
+    // "Remettre" from the Trash: the mail in it. Annuler puts it back there.
+    assert_eq!(record(&mut store, GestureKind::Untrash), [trashed]);
+    assert!(row(List::Trash).is_none());
+    let whole = row(List::Inbox).unwrap();
+    assert!(!whole.trashed && whole.unread, "its unread mail is back");
+    undo(&mut store);
+    out_of_the_trash(List::Inbox);
+    in_the_trash();
 }
