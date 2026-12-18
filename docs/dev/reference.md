@@ -25,7 +25,10 @@ use (`crates/owl-daemon/src/test_timers.rs`): `OWL_TEST_HOLD_MS`
 (Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's 2 s gathering),
 `OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s looks),
 `OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS` (the
-drafts' 5 s upload pass); `hocus-owl mcp` reads
+drafts' 5 s upload pass); `OWL_TEST_TASK_PANICS` and
+`OWL_TEST_TASK_ENDS` name a long task (`serving`, `rescanning`,
+`pruning`… in `main.rs`) that panics, or returns, as it starts, in debug
+builds only (absent from the package; `tasks::`); `hocus-owl mcp` reads
 `OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait). owl-harness sets the
 daemon's for every daemon it starts (`owl_harness::TIMERS`: hold 2 s,
 gather 300 ms, looks 200 ms, toast 2 s, uploads 500 ms), a test passing

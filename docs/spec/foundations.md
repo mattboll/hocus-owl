@@ -184,7 +184,9 @@ the keyring; later it also syncs and owns the tray and the notifications.
   what recovery is for). **No panic on purpose**: errors logged with
   context to stderr through `tracing`; logs hold ids, never content, an
   address, a password or a token (a token is the first 8 hex digits of its
-  SHA-256, spike 12).
+  SHA-256, spike 12). A panic logs its place, never its message; one in
+  a long task stops the process with a failure (daily-use.md, section
+  3.1).
 - **Time**: monotonic for timeouts, backoff and token expiry; UTC
   instants only for what people read (SYNC-90). **Started** by hand or by
   tests now; by the window (Sprint 5) and the session (Sprint 8,
