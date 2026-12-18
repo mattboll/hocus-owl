@@ -75,7 +75,7 @@ async fn the_settings_key_does_nothing_where_something_else_has_the_keyboard() {
         assert!(window.sheets().is_open() && settings_of(&window).is_none());
         update(&mut window, Message::Sheet(sheets::Msg::Close)).await;
 
-        // The search's field takes the key (a comma is its text).
+        // The search's field takes the key, and types nothing (`typing::`).
         assert!(taken_by(
             &window,
             owl_window::search::field_id(),

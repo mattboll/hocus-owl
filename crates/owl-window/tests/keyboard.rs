@@ -8,10 +8,10 @@
 //! held and locked. `modifiers` holds Shift, Ctrl, Alt and Super, never
 //! AltGr nor a lock. `text` is what a field would type: with Ctrl held,
 //! xkb makes a control character of a letter, which no field types, and
-//! leaves `,` a comma, which a field types as without Ctrl
-//! ([`with_ctrl`]). An event written by hand with the same key twice
-//! hides every key that needs Shift or AltGr: the tests press through
-//! here.
+//! leaves `,` a comma, which the window's root keeps from its fields
+//! (`ui::typing`; [`with_ctrl`]). An event written by hand with the same
+//! key twice hides every key that needs Shift or AltGr: the tests press
+//! through here.
 //!
 //! The window's own tests take this file too (`src/lib.rs`).
 
@@ -21,7 +21,8 @@ use iced::keyboard::{Event, Key, Location, Modifiers};
 /// A layout: what each place types alone, with Shift, with AltGr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// xkb's `fr`: AZERTY, the digits behind Shift, `#` behind AltGr.
+    /// xkb's `fr`: AZERTY, the digits behind Shift, `#` and `€` behind
+    /// AltGr.
     French,
     /// xkb's `us`: QWERTY, nothing behind AltGr.
     Us,
@@ -104,7 +105,7 @@ const FRENCH: Levels = [
         "wxcvbn,;:!",
     ],
     ["1234567890°+", "AZERTYUIOP £", "QSDFGHJKLM%µ", "WXCVBN?./§"],
-    [" ~#{[|`\\^@]}", "", "", ""],
+    [" ~#{[|`\\^@]}", "  €", "", ""],
 ];
 
 const US: Levels = [

@@ -22,7 +22,7 @@ use crate::common::{
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 
-fn paris(y: i32, m: u32, d: u32, h: u32, min: u32) -> chrono::DateTime<FixedOffset> {
+pub(crate) fn paris(y: i32, m: u32, d: u32, h: u32, min: u32) -> chrono::DateTime<FixedOffset> {
     FixedOffset::east_opt(3600)
         .unwrap()
         .with_ymd_and_hms(y, m, d, h, min, 0)
@@ -34,7 +34,7 @@ fn at(y: i32, m: u32, d: u32, h: u32) -> i64 {
     paris(y, m, d, h, 0).timestamp()
 }
 
-async fn world_at(bench: &Bench, clock: Clock) -> (Window, FakeDaemon, Linked) {
+pub(crate) async fn world_at(bench: &Bench, clock: Clock) -> (Window, FakeDaemon, Linked) {
     bench.configure_world();
     bench.seed_world("travail", TRAVAIL);
     linked_at(
@@ -187,7 +187,7 @@ async fn type_hour(window: &mut Window, words: &str) {
 }
 
 /// `b 4`: the picker, then its chooser.
-async fn open_chooser(window: &mut Window) -> ConversationId {
+pub(crate) async fn open_chooser(window: &mut Window) -> ConversationId {
     let first = open_picker(window).await;
     update(window, chooser(later::Msg::Key(3))).await;
     first
