@@ -691,20 +691,21 @@ async fn no_corbeille_in_the_reader_where_the_server_has_no_trash() {
     assert_eq!(asked(&fake), []);
 }
 
-/// The bar on one line where the reader has the room, on two where it is
-/// narrower (the mockup's `.rtool` wraps): its last button under its
-/// first ones, nothing cut.
+/// The bar's six on one line in a 1280 px window and in a wider one
+/// (decided 2026-12-17), on two where it is narrower (the mockup's
+/// `.rtool` wraps): "Pas pour les agents" under the first ones, its
+/// separator before it, nothing cut.
 #[tokio::test]
-async fn the_reader_s_bar_wraps_when_narrow() {
+async fn the_reader_s_bar_is_one_line_at_1280_and_wraps_under_it() {
     use iced_test::selector::Candidate;
 
     let bench = Bench::new();
     let (mut window, _fake, _link, rows) = inbox(&bench, Scheme::Light).await;
     open(&mut window, rows[0]).await;
-    let mut tops = |size: (f32, f32)| {
+    let mut bounds = |size: (f32, f32)| {
         let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
         let mut ui = crate::common::simulator(&window, size);
-        ["Non lu", "Spam", "Pas pour les agents"].map(|words| {
+        ["Plus tard", "Spam", "Pas pour les agents"].map(|words| {
             // In the reader: the sidebar's places say the same words.
             let bounds = ui
                 .find(move |candidate: Candidate<'_>| match candidate {
@@ -715,26 +716,36 @@ async fn the_reader_s_bar_wraps_when_narrow() {
                 })
                 .unwrap_or_else(|e| panic!("{words} at {size:?}: {e:?}"));
             assert!(bounds.x + bounds.width <= size.0, "{words} is cut");
-            bounds.y
+            bounds
         })
     };
-    let [first, spam, last] = tops(WIDE);
+    for size in [WIDE, USUAL] {
+        let [first, spam, last] = bounds(size).map(|b| b.y);
+        assert!(
+            first == spam && spam == last,
+            "one line at {size:?}: {first} {spam} {last}"
+        );
+    }
+    let [first, spam, last] = bounds(NARROW);
     assert!(
-        first == spam && spam == last,
-        "one line: {first} {spam} {last}"
+        first.y == spam.y && last.y > first.y && last.y - first.y < 48.0,
+        "two lines, the last button alone on the second: {first:?} {spam:?} {last:?}"
     );
-    let [first, _, last] = tops(NARROW);
+    // Both words come after their button's margin and icon: the last
+    // one's further in by what stands before its button, the separator.
     assert!(
-        last > first && last - first < 48.0,
-        "two lines: {first} {last}"
+        last.x - first.x > 8.0,
+        "the separator before it: {first:?} {last:?}"
     );
 }
 
-/// A window whose reader has the room for its bar on one line (French,
-/// every button: about 680 px), and one where it takes two: the three
-/// panes, the reader 968 then 468 px wide.
+/// Windows whose reader has the room for its bar on one line (French,
+/// every button: about 622 px), the second with 25 px to spare, and one
+/// where it takes two: the three panes, the reader 967, 647 then 607 px
+/// wide. The bar wraps where the window is under about 1256 px.
 const WIDE: (f32, f32) = (1600.0, 800.0);
-const NARROW: (f32, f32) = (1100.0, 800.0);
+const USUAL: (f32, f32) = (1280.0, 800.0);
+const NARROW: (f32, f32) = (1240.0, 800.0);
 /// Where the reader begins, after the sidebar and the list.
 const READER: f32 = owl_window::sidebar::WIDTH + list::WIDTH;
 
@@ -753,11 +764,7 @@ async fn reader_trash_shots() {
         let look = window.look();
         let name = scheme_name(scheme);
         open(&mut window, rows[0]).await;
-        for (size, width) in [
-            (WIDE, "wide"),
-            ((1280.0, 800.0), "1280"),
-            (NARROW, "narrow"),
-        ] {
+        for (size, width) in [(WIDE, "wide"), (USUAL, "1280"), (NARROW, "narrow")] {
             let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
             shoot(
                 &dir,
@@ -767,7 +774,7 @@ async fn reader_trash_shots() {
                 window.view(),
             );
         }
-        let size = (1280.0, 800.0);
+        let size = USUAL;
         let _ = window.update(Message::Resized(iced::Size::new(size.0, size.1)));
         click(&mut window, "reader:trash").await;
         shoot(

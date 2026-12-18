@@ -351,11 +351,17 @@ impl Reader {
     /// "Remettre" alone in the Trash (S52); then "Pas pour les agents",
     /// pressed when set apart by hand. Writing is at the foot; "Texte
     /// brut" is its key `t` alone.
+    ///
+    /// The six hold on one line in a 1280 px window, where the pane is
+    /// 647 px wide (decided 2026-12-17): no room between the buttons (the
+    /// mockup's `.rtool` has 2 px), each one 10 px of margin a side (its
+    /// `.tb` has 12). In French they need about 622 px: the bar wraps
+    /// where the window is under about 1256 px.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
         };
-        let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        let mut tools = row![].align_y(Alignment::Center);
         let vsep = || {
             // `.vsep`: 1 px, 4 px of room each side.
             let div = cx.look.t.div;
@@ -405,15 +411,21 @@ impl Reader {
             for act in offered.bar() {
                 tools = tools.push(tool(act));
             }
-            tools = tools.push(vsep());
         }
+        let triage = shown.read.as_ref().is_some_and(|r| r.row.is_some());
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
         let mut apart = ui::tool_button(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
             .pressed(by_hand || self.popover);
         if cx.linked {
             apart = apart.on_press(Msg::Apart);
         }
-        tools = tools.push(apart);
+        // The separator goes to the next line with the button after it,
+        // never left at the end of the triage's.
+        tools = if triage {
+            tools.push(row![vsep(), apart].align_y(Alignment::Center))
+        } else {
+            tools.push(apart)
+        };
         // `.rtool` wraps when the pane is narrow.
         container(tools.wrap().vertical_spacing(2))
             .width(Length::Fill)

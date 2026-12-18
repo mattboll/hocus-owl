@@ -1,6 +1,8 @@
 //! `ToolButton`: a button of the reader's toolbar (the mockup's `.tb`): an
 //! icon and its words, without a frame until hovered; pressed, on the
-//! account's tint ("Pas pour les agents" set by hand). Its key is said in
+//! account's tint ("Pas pour les agents" set by hand). 10 px of margin a
+//! side, where the mockup has 12: the bar's six on one line in a 1280 px
+//! window (`reader/view.rs`'s `toolbar`). Its key is said in
 //! its tip, never drawn (opening.md, section 6.4.1). Without words,
 //! [`tool`](crate::ui::tool), or [`ToolButton::bare`]: its words then in
 //! the tip too (daily-use.md, section 9).
@@ -113,7 +115,7 @@ impl<'a, Message: Clone + 'a> From<ToolButton<'a, Message>> for Element<'a, Mess
         let content = container(content).center_y(Length::Fill);
         let button = button(content)
             .height(32)
-            .padding([0, 12])
+            .padding([0, 10])
             .on_press_maybe(b.on_press)
             .style(move |_, status| {
                 let background = match (pressed, status) {
