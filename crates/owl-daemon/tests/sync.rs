@@ -880,9 +880,13 @@ async fn changed_is_paced_while_a_copy_runs() {
     let mut new_mail_told = false;
     let deadline = Instant::now() + PATIENCE;
     loop {
-        let event = tokio::time::timeout(Duration::from_secs(10), subscriber.next_event())
+        // No bound between two events: the daemon tells only what moved
+        // (copy.md section 10), and nothing moves while the copy fetches
+        // and stores a range of 2,000 headers (section 6): under load,
+        // over 10 s. The copy as a whole has its deadline.
+        let event = tokio::time::timeout_at(deadline.into(), subscriber.next_event())
             .await
-            .unwrap_or_else(|_| panic!("no event for 10 s\n{}", daemon.log()))
+            .unwrap_or_else(|_| panic!("the copy did not end: {phase:?}\n{}", daemon.log()))
             .expect("the subscriber's link ended");
         match event {
             Event::Sync { sync, .. } => {
