@@ -3,15 +3,36 @@
 //! it that reads at 4.5:1 on what it is drawn on.
 
 use iced::Color;
-use owl_config::Colour;
+use owl_config::{Appearance, Colour};
 
-/// Light or dark: the desktop's, through the Settings portal; dark when
-/// there is no portal.
+/// Light or dark: the user's choice ("Apparence"), else the desktop's,
+/// through the Settings portal; light when the desktop says neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Scheme {
-    Light,
     #[default]
+    Light,
     Dark,
+}
+
+impl Scheme {
+    /// What `appearance` makes of a window on a desktop that says
+    /// `desktop`.
+    pub fn chosen(appearance: Appearance, desktop: Scheme) -> Scheme {
+        match appearance {
+            Appearance::Desktop => desktop,
+            Appearance::Light => Scheme::Light,
+            Appearance::Dark => Scheme::Dark,
+        }
+    }
+
+    /// The reader's theme for this scheme: the mail is drawn as the
+    /// window is.
+    pub fn reader(self) -> owl_reader::Theme {
+        match self {
+            Scheme::Light => owl_reader::Theme::Light,
+            Scheme::Dark => owl_reader::Theme::Dark,
+        }
+    }
 }
 
 /// The mockup's tokens (`:root` and `[data-theme="dark"]`), by their CSS

@@ -261,8 +261,8 @@ impl fmt::Display for Refusal {
             ),
             Refusal::SetApart { account } => write!(
                 f,
-                "This conversation is set apart for agents in {account}: it can be neither \
-                 read nor tidied."
+                "This conversation is not for agents in {account}: it can be neither read nor \
+                 tidied."
             ),
             Refusal::ClosedToAgents { account } => write!(
                 f,

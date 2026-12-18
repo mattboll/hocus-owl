@@ -41,7 +41,7 @@ writing, no bubbles: absent, not greyed. The `dev` commands go.
 |---|---|
 | S1, S2, S3 | "Ajouter un compte" (the desktop's accounts or an IMAP server), "Avant de copier", the copy panel; accounts apart; on-demand accounts caught up when opened |
 | S4, in part | Each refused sign-in in words, naming the account, with what to do; reconnecting (the notification is Sprint 8's: [daily-use](daily-use.md) section 4) |
-| S8, in part | Automated mail folded by source, counted, opened, every mail read ("Lire et ranger" and the detail an agent adds are Sprint 6's) |
+| S8, in part | Automated mail folded by source, counted, opened, every mail read ("Ranger" and the detail an agent adds are Sprint 6's) |
 | S21, S22, S23 | Search with chips, scope and years; offline reading and search |
 | S31 | Remote images off, links' real targets, plain text on `t`, hidden text counted, the two checks |
 | S32, S33 | Account settings, agents' read rights, set apart by rule, sender, domain or hand, the kill switch, removing an account |
@@ -113,11 +113,20 @@ surface; a canvas only where the look draws (the copy's ring, the dots).
 | `Sheet`, `Choice`, `Field`, `Facts` | a modal with step dots; radio and check cards; inputs, password inputs; the key and value grid |
 | `MessageHead`, `Attachment`, `StatusLine` | a message's head, open or folded; an attachment's card; a link's real target |
 
-**Theme and fonts.** Light and dark, the mockup's tokens as constants,
-following the desktop through the Settings portal (`color-scheme`),
-live; dark without a portal. The account's colour gives the accent and
-its text variant, darkened to read at 4.5:1. The mockup's motion, none
-with reduced motion. Bundled fonts (SIL OFL 1.1, with their notices):
+**Theme and fonts.** Light and dark, the mockup's tokens as constants.
+"Apparence" (section 9; Sprint 12, #247, mockup S55) chooses: "Comme le
+bureau", a new configuration's, follows the desktop through the
+Settings portal (`color-scheme`), live, and is light when the desktop
+says neither (no preference, a portal without the key, no portal);
+"Clair" and "Sombre" hold whatever the desktop says. The choice is one
+value of the configuration (`[window]` `appearance`: `desktop`, `light`
+or `dark`), written by the background process and told in `accounts`:
+the window that asked and any other follow its event at once, the mail
+shown drawn again by the reader in the new theme, and the window reads
+it again at each start, light or as the desktop until the background
+process answers. The account's colour gives the accent and its text
+variant, darkened to read at 4.5:1. The mockup's motion, none with
+reduced motion. Bundled fonts (SIL OFL 1.1, with their notices):
 Manrope (interface), Literata (subjects, plain mail), Unbounded
 (counts), the weights used only; the reader gets them, and aliases from
 Arial and Helvetica to Liberation Sans or the bundled sans (spike 4).
@@ -143,12 +152,23 @@ sidebar goes and the list or the reader fills the window (the reader
 with a back button); accounts stay on Alt+1…9.
 
 **The sidebar**: "Comptes" with "+", the accounts that notify or show in
-the window; "À la demande"; "Copies gardées" (section 9). Then "Régler
-<compte>" and the account's places: Boîte de réception (unread count,
-red when an important mail is unread), Envoyés, Tout le courrier (its
-count), "Pas pour les agents" (with its count, when agents read "all but
-set apart" and something is). At the bottom, the copy panel while it
-runs, and "Ouvrir <compte> dans Gmail" for a Gmail account.
+the window; "À la demande"; "Copies gardées" (section 9). An account's
+settings open from its own row: a gear after the row's marks, a control
+of its own that says "Régler <compte>" on hover and to screen readers,
+and opens that account's sheet (section 9) without opening the account.
+The gear shows on the open account's row and on the row under the
+pointer; the other rows keep their whole width, and no line under the
+accounts says "Régler". The gear is pressed by the pointer or a screen
+reader: no row takes the keyboard's focus (no Tab order in the window
+yet), and the keyboard opens the open account's settings with Ctrl+`,`
+(section 12; #275, 2026-12-17). Then the open account's places: Boîte
+de réception (unread count, red when an important mail is unread),
+Envoyés, Tout le courrier (its count), "Pas pour les agents" (with its
+count, when agents read "all but set apart" and something is), then
+Corbeille (never counted; triage.md, section 11) and Spam (spam.md,
+section 2), each where the account's server has it. At the bottom, the
+copy panel while it runs, and "Ouvrir <compte> dans Gmail" for a Gmail
+account.
 
 **A room's right side**, the first that applies: a warning (a state
 needing the user), the copy's ring, pause (paused, waiting, our budget),
@@ -161,7 +181,8 @@ once, without "Annuler".
 ## 5. The list
 
 **Lists**: the inbox (`\Inbox`, or INBOX), Envoyés (`\Sent`), Tout le
-courrier (all but trash and spam), "Pas pour les agents", search results
+courrier (all but trash and spam), "Pas pour les agents", Corbeille
+(triage.md, section 11), Spam (spam.md, section 3), search results
 (section 7). Conversations newest first, under day headers (Aujourd'hui
 with the date, Hier, Cette semaine, Plus tôt; in search, older years).
 
@@ -431,12 +452,12 @@ language, results and paging, the user's audience).
 Three steps in one sheet (decision 0006; the mockup puts the desktop's
 accounts and any IMAP server on equal footing).
 
-1. **Which account.** "Un compte des comptes en ligne de ton bureau":
+1. **Which account.** "Un compte des comptes en ligne de GNOME":
    GNOME's accounts with mail (`desktop_accounts`), address and "Gmail"
    or "Google Workspace", those added greyed. "Ton compte n'y est pas ?
-   L'ajouter aux comptes en ligne" starts GNOME's Settings there
-   (`XDG_CURRENT_DESKTOP=GNOME` outside GNOME, spike 12) and waits for
-   the daemon to report it. No GNOME accounts: no block. Then "Ou un
+   L'ajouter aux comptes en ligne de GNOME" starts GNOME's Settings
+   there (`XDG_CURRENT_DESKTOP=GNOME` outside GNOME, spike 12) and waits
+   for the daemon to report it. No GNOME accounts: no block. Then "Ou un
    serveur de courrier": **"Un serveur IMAP"**, address, server,
    password. The server is **found from the address** by the daemon
    (`find_server`): `gmail.com`, `googlemail.com`; DNS SRV `_imaps._tcp`
@@ -470,21 +491,40 @@ est reconnecté"; the copy resumes where it was.
 
 ## 9. Account settings
 
-"Régler <compte>", a sheet in the account's colour:
+"Régler <compte>", a sheet in the account's colour, in three parts
+(Sprint 12, #245; mockup S54). It opens on "Le compte"; a refusal shows
+the part that holds what was asked.
 
-- **The connection**: address, how it signs in, state, size, "Se
-  reconnecter". **Nom**, **Couleur** (the window follows at once), **"Ce
-  compte"** (the three modes).
-- **"Ce que les agents (MCP) peuvent lire dans <compte>"**: "Tout",
-  "Tout, sauf ce qui est mis à part", "Rien" (a new account's). "Ce
-  qu'ils peuvent faire" is absent, not greyed, until Sprint 6 brings
-  agents' gestures (the maintainer's answer).
-- With "Tout, sauf…": "Les mots de passe, codes et clés" and "Ce qui est
-  marqué confidentiel", checks with one line each of what counts; "Et
-  tout ce qui vient de ces expéditeurs", chips with ✕ and a field ("une
-  adresse, ou @domaine"); the count by reason and "Voir lesquelles".
-- **"Les agents, dans tous les comptes"** — "Tout couper"; once cut, "Les
-  agents sont coupés, dans tous les comptes" — "Rebrancher".
+- **The connection**, above the parts and whatever the part: address,
+  how it signs in, state, size, "Se reconnecter" (a plain server's
+  servers and "Modifier les serveurs", opening.md section 3.3).
+- **The parts**: "Le compte", "Écrire", "Les agents", a `Seg` across
+  the sheet's width, the one shown in the account's colour; one is shown
+  at a time. What was typed in a part and not yet sent stays typed when
+  another is shown, and is sent as the sheet closes.
+- **"Le compte"**: **Nom**, **Couleur** (the window follows at once),
+  **"Ce compte"** (the three modes); on a plain server, "Ranger" (where
+  its mail, its sent mail and its drafts go); "Retirer <compte> de
+  hocus-owl" (below).
+- **"Écrire"**: "Tes adresses", "Nom affiché" and the signature of the
+  address picked ([writing](writing.md) section 12,
+  [richer-writing](richer-writing.md) sections 2 and 3).
+- **"Les agents"**: **"Ce que les agents (MCP) peuvent lire dans
+  <compte>"**: "Tout", "Tout, sauf ce qui n'est pas pour les agents",
+  "Rien" (a new account's); "Ce qu'ils peuvent faire", unless they read
+  nothing, and "Jamais : envoyer, supprimer". With "Tout, sauf…": "Les
+  mots de passe, codes et clés" and "Ce qui est marqué confidentiel",
+  checks with one line each of what counts; "Et tout ce qui vient de ces
+  expéditeurs", chips with ✕ and a field ("une adresse, ou @domaine");
+  the count by reason and "Voir lesquelles".
+- **"Tous les comptes"**, one framed block pinned at the sheet's foot
+  with "Fermer", whatever the part: what holds for every account, a
+  line each, always on the screen (#247). In a window too short for the
+  sheet, the part shown scrolls alone, between the parts' titles and the
+  block, its bar at its right. "Les agents" — "Tout couper"; once cut,
+  "Les agents sont coupés" — "Rebrancher". "Apparence" — a `Seg` of
+  "Comme le bureau", "Clair", "Sombre" (section 3), the daemon's value
+  shown.
 - **"Retirer <compte> de hocus-owl"**: a second step with the facts
   ("Sur Gmail : rien ne change"; it no longer connects; its password
   leaves the keyring, or it stays in GNOME's accounts) and its copy:
@@ -571,23 +611,84 @@ the next or previous conversation, opened; Enter or `o` opens (a
 conversation, a fold, a folded message, the focused link); → and ←
 open and close a fold; `u` or Escape back to the list (Escape also
 closes a sheet, a popover, the search); `/` the search; `t` an HTML
-mail's plain text and back; Tab through every control, and the reader's
-links; Space, Page Up/Down and arrows scroll the reader; Alt+1…9 the
-accounts; Ctrl+C copies the selection. Sprints 6 and 7's keys (`x e I U
-b z r a f c`) do nothing yet and are not in the sheet.
+mail's plain text and back; Tab through the reader's links (and a
+composer's controls; no Tab order for the whole window yet); Space, Page
+Up/Down and arrows scroll the reader; Alt+1…9 the accounts; Ctrl+`,` the
+open account's settings; Ctrl+C copies the selection. Sprints 6 and 7's
+keys (`x e I U b z r a f c`) do nothing yet and are not in the sheet.
+
+**How a key is read** (#280, 2026-12-18): by the character it types,
+whatever it takes to type it: `#` is AltGr and `"` on a French
+keyboard, Shift and `3` on a QWERTY one; `?` needs Shift on both, `/`
+and the digits on a French one. A letter is its key, whatever Caps Lock
+makes of it; `⇧i` and `⇧u` are Shift held with the letter's key, and
+Shift with any other letter is no key. Alt+1…9 alone go by the place:
+the top row's first nine keys, whatever they type (#244); the numeric
+keypad's digits, Num Lock on, by the digit typed. The Plus tard
+picker's `1`…`4` go by the place too (#275, 2026-12-18): the top row's
+first four keys alone, which type & é " ' on a French keyboard, so that
+they need no Shift there; and by the digit typed, wherever it is typed
+(Shift and those keys on a French keyboard, the numeric keypad). A key
+that is another key by what it types stays that key: `#` and `!`, typed
+on the top row, are the Trash and Spam under the picker as elsewhere.
+With Ctrl, Alt or Super held, a key is another key (Ctrl+C, Ctrl+`,`
+and Alt+1…9 apart).
+
+**The open account's settings** (#275, 2026-12-17): Ctrl+`,` opens the
+settings sheet of the account open ("Régler <compte>", section 9), from
+the list and the reader; in the `?` sheet under "Lire", after Alt+1…9.
+The comma is read as typed: its own key on a QWERTY keyboard, the key
+at that keyboard's `m` on a French one, without Shift on both. Nothing
+while a sheet, the Plus tard picker, the Trash's sheet or a sheet of
+the reader's has the keyboard. A field that has the focus (the
+search's, the composer's) takes the key as it takes every character
+typed with Ctrl that is no control character: it types a comma.
+
+**Going to a place** (#243, 2026-12-18; the mockup's S56): `g`, then
+the place's key, in the sheet under "Aller", after "Chercher": `g i`
+Boîte de réception, `g b` Plus tard, `g d` Brouillons, `g t` Envoyés,
+`g a` Tout le courrier (Gmail's own letters), `g #` Corbeille, `g !`
+Spam (the key of their gesture). Boîte d'envoi and "Pas pour les
+agents" have no key.
+
+- It does what pressing the place in the sidebar does, no more. A place
+  the account shown does not have (Corbeille or Spam where the server
+  has none) does nothing: neither the place nor the key's own gesture.
+- **The wait**: `g` waits 2 seconds for its key (`GO_WAIT`, on the
+  monotonic clock), and is forgotten at the next key, whatever it is.
+  Past the wait, or after another key, a key does what it does alone
+  (`#` is the Trash's gesture again); a key that is not one of the seven
+  does its own thing at once. `g` again starts the wait again. Nothing
+  shows while it waits.
+- Both keys go by the character typed, capitals apart: `#` is AltGr and
+  `"` on a French keyboard, Shift and `3` on a QWERTY one. A modifier
+  pressed alone on the way is not a key and leaves `g` waiting; with
+  Ctrl, Alt or Super held, a key is another key.
+- Nothing while a sheet, the Plus tard picker, the Trash's sheet, the
+  search's field or a composer's field has the keyboard, as for every
+  key of the list. A composer open with the keyboard out of its fields
+  leaves `g` to the list, as its other keys.
 
 ## 13. Accessibility
 
 Our own AccessKit tree, built from the model, handed to AT-SPI by
 `accesskit_unix` (spike 3); Hocuspanda's `hocus-a11y` read and ported
 where it holds up. The window ("hocus-owl, Travail"); the search field;
-rooms as buttons (name, state, counts); the list as a list box with its
-size, rows on screen with their position ("3 sur 48 213"), each named by
-who, subject, "non lu", "important", "suspect", time; folds expandable;
-the reader's subject a heading, each message a group holding the body's
+rooms as buttons (name, state, counts), each followed by its settings'
+button ("Régler <compte>", there whether its gear shows or not); the
+list as a list box with its size, rows on screen with their position
+("3 sur 48 213"), each named by who, subject, "non lu", "important",
+"suspect", time; folds expandable; the reader's subject a heading, each
+message a group holding the body's
 subtree from the reader process (ids namespaced, links with their real
 targets), attachments as buttons; the status line and banners polite
-live regions; sheets modal dialogs. **Orca's two gaps** (spike 3): a
+live regions; sheets modal dialogs; the settings' parts a tab list, each
+a tab named by its title, the one shown selected, what it holds a panel
+of that name, "Tous les comptes" a group, "Apparence" a radio group in
+it. In a sheet the keyboard types in the field that has the focus and
+Escape closes: the parts, like the sheet's cards and buttons, are
+pressed by the pointer or a screen reader (no Tab order in the window
+yet). **Orca's two gaps** (spike 3): a
 table's row and column counts and a heading's level reach AT-SPI; if
 `accesskit_unix` drops them, the fix goes upstream with its test, never
 a vendored copy, and meanwhile the node's name says them.
@@ -598,13 +699,13 @@ a vendored copy, and meanwhile the node's name says them.
 
 | Request | What it does |
 |---|---|
-| `accounts` (+ event) | each account's settings: name, address, colour, presence, provider, sign-in, `kept`, agents' rights, set apart, `images-from` |
+| `accounts` (+ event) | each account's settings: name, address, colour, presence, provider, sign-in, `kept`, agents' rights, set apart, `images-from`; for the user's programs, `appearance` (#247) |
 | `desktop_accounts` (+ event) | GNOME's Google accounts with mail: id, address, Gmail or Workspace, already added |
 | `find_server {address}` | `{server, found_by: gmail\|srv\|mx\|guess, answered}` |
 | `try_sign_in {address, sign_in, goa_account?, server?, app_password?}` | `{attempt, gmail}`, then `survey` events; forgotten after 30 minutes or with its connection |
 | `forget_attempt {attempt}` | the attempt dropped and its password wiped at once: the sheet closed, or gone back, before `add_account` (added in #73) |
 | `add_account {attempt, name, colour, presence}` | Sprint 3's answer; the old form stays |
-| `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images` | sections 6 and 9, written to `config.toml` |
+| `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images`, `set_appearance {appearance}` (#247) | sections 3, 6 and 9, written to `config.toml` |
 | `reconnect {account, app_password?}` | signs in again |
 | `remove_account {account, keep}`, `erase_copy {account}` | section 9 |
 | `catch_up {account}`, `fetch_now {account, message}` | an on-demand account caught up now; a header-only message whole, in the budget |
@@ -680,7 +781,7 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 
 | What | When |
 |---|---|
-| Triage, checkboxes, "Lire et ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
+| Triage, checkboxes, "Ranger" a fold, an agent's detail on a fold, undo and toasts, the Trash; "always" and "never important", the assistant's mark; what agents may do | Sprint 6 |
 | The composer, replies, drafts, `mailto:`, "Nouveau message", Brouillons | Sprint 7; `mailto:` Sprint 8 ([daily-use](daily-use.md) section 6) |
 | Notifications and quiet hours; the bubbles in "Me prévient" | Sprint 8: [daily-use](daily-use.md) section 1; quiet hours dropped (2026-11-25) |
 | "Ce qui attend", Plus tard | with Sprint 6, if chosen |
@@ -692,7 +793,7 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 Approved with the spec by the maintainer on 2026-11-22.
 
 1. The inbox is by date only in Sprint 5; "Ce qui attend" is decided later.
-2. Light or dark, French or English: the window follows the desktop, with no setting of its own.
+2. Light or dark, French or English: the window follows the desktop, with no setting of its own. Amended 2026-12-18 (#247): light or dark is the window's own choice, "Apparence" in the settings' "Tous les comptes" — "Comme le bureau" (the start), "Clair", "Sombre"; a desktop that says neither is light. The language still follows the desktop.
 3. The desktop's title bar stays; hocus-owl's header strip sits under it, with no window controls. Amended 2026-12-07 (#209): the strip moves the window and ends with ✕, for desktops that draw no title bar.
 4. The index keeps Sprint 3's visible text (from styles); the reader counts hidden text for display only.
 5. `hocus-owl copy pause|resume` goes with the `dev` commands.

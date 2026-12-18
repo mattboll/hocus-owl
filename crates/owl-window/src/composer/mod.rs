@@ -344,6 +344,14 @@ pub enum Msg {
     },
     /// "Réessayer" after a save refused.
     Retry,
+    /// The link is back: the background process closed the draft with the
+    /// connection that went, or started since and knows no composer's. The
+    /// draft is taken back (writing.md, section 4).
+    Relinked,
+    TakenBack {
+        draft: i64,
+        answer: Result<(), Problem>,
+    },
     /// Fermer, Échap: the draft kept.
     Close,
     /// Supprimer: the draft discarded, which the toast's Annuler undoes.
@@ -1002,7 +1010,8 @@ impl Composing {
     }
 
     /// The composer closed, its draft kept: saved now if it changed, then
-    /// closed at the background process.
+    /// closed at the background process, which keeps none the user never
+    /// changed (writing.md section 4).
     fn close(&mut self, cx: &Ctx<'_>) -> Task<Msg> {
         let Some(closing) = self.closing(cx) else {
             return Task::none();
@@ -1440,6 +1449,16 @@ impl Composer {
                 draft.pace.dirty = true;
                 draft.save(&account, cx)
             }
+            Msg::Relinked => draft.take_back(&account, cx),
+            Msg::TakenBack { draft: id, answer } if id == draft.id.0 => match answer {
+                // What was typed while the link was down, or refused as it
+                // went: saved now, not at the next change.
+                Ok(()) => draft.save(&account, cx),
+                Err(problem) => {
+                    tracing::warn!(code = %problem.code, "a draft was not taken back");
+                    Task::none()
+                }
+            },
             Msg::Send => draft.send(&account, cx),
             Msg::Changed(event) if event.draft == draft.id.0 && event.account == account => {
                 draft.saved_at = event.saved_at;
@@ -1703,6 +1722,31 @@ impl Draft {
         });
         let id = self.id.0;
         Task::perform(tokio::time::sleep(wait), move |()| Msg::SaveDue(id))
+    }
+
+    /// The draft opened again for this composer, named: open, and this
+    /// connection's, in a background process that closed it or never knew
+    /// it open. What the composer holds stays: the answer's fields are not
+    /// read. Under the draft's lock, as its saves are.
+    fn take_back(&mut self, account: &AccountId, cx: &Ctx<'_>) -> Task<Msg> {
+        let Some(client) = cx.client.clone() else {
+            return Task::none();
+        };
+        let (account, id, mode, lock) = (account.clone(), self.id, self.mode, self.lock.clone());
+        Task::perform(
+            async move {
+                let _held = lock.lock().await;
+                client
+                    .draft_open(account, mode, None, None, Some(id), None)
+                    .await
+                    .map(drop)
+                    .map_err(crate::words::problem)
+            },
+            move |answer| Msg::TakenBack {
+                draft: id.0,
+                answer,
+            },
+        )
     }
 
     /// The draft saved now, when it changed since the last save.

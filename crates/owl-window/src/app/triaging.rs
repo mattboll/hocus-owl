@@ -5,6 +5,7 @@
 //! a refused record sent again or left.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use iced::Task;
 use owl_link::{GestureEvent, RecordState};
@@ -15,7 +16,7 @@ use crate::later::{self, From, Picker};
 use crate::list;
 use crate::search;
 use crate::states::AccountState;
-use crate::triage::{self, Act, Key, Msg, Prepared, Toast};
+use crate::triage::{self, Act, Key, Msg, Prepared, Toast, Tools};
 
 /// What triage keeps between messages.
 #[derive(Debug, Default)]
@@ -32,10 +33,23 @@ pub(super) struct Triaging {
     back: HashMap<AccountId, u64>,
     /// The conversation last marked read by opening it.
     opening: Option<(AccountId, ConversationId)>,
+    /// The unread conversation shown that the window opened by itself.
+    staying: Option<Staying>,
     /// The Plus tard picker, open.
     pub(super) picker: Option<Picker>,
     /// The Trash's sheet, asking.
     pub(super) trash: Option<TrashAsk>,
+}
+
+/// A conversation the window opened by itself after a gesture, shown
+/// unread (section 2): his, and read, once he stayed on it
+/// [`triage::STAY`].
+#[derive(Debug)]
+struct Staying {
+    this: (AccountId, ConversationId),
+    /// Since when it is shown and the window has the keyboard: time
+    /// spent elsewhere is not spent on it.
+    since: Option<Instant>,
 }
 
 /// The Trash's sheet (section 11): what it puts in the trash, and where.
@@ -174,6 +188,7 @@ impl Window {
                 {
                     self.triage.toast = None;
                 }
+                self.stayed();
                 Task::none()
             }
             Msg::Shift(held) => {
@@ -377,7 +392,33 @@ impl Window {
         offers.is_some_and(what)
     }
 
-    /// "Corbeille", `#`: its sheet asks first, for what is checked.
+    /// `#` out of the Trash (section 11): what is checked goes once its
+    /// sheet asked; with nothing checked, the conversation open goes at
+    /// once, where its bar offers "Corbeille" ([`Tools`]).
+    fn trash_key(&mut self) -> Task<Message> {
+        if self.checked_count() > 0 {
+            return self.ask_trash();
+        }
+        let offered = self.opened().is_some_and(|(account, opened)| {
+            // Its row as the reader shows it: the one its bar was drawn
+            // from, never another's while this one loads.
+            let row = self
+                .reader
+                .shown()
+                .filter(|s| s.conversation == opened.conversation)
+                .and_then(|s| s.read.as_ref())
+                .and_then(|r| r.row.as_ref());
+            row.is_some_and(|row| Tools::of(row, self.offers(&account)).trash)
+        });
+        if offered {
+            self.act_on_open(Act::Trash)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// "Corbeille" over the rows checked: its sheet asks first. (In the
+    /// Trash, `#` is "Remettre": [`Window::triage_key`].)
     pub(super) fn ask_trash(&mut self) -> Task<Message> {
         let n = self.checked_count();
         if n == 0 || !self.offered(From::Batch, |o| o.trash) {
@@ -414,25 +455,30 @@ impl Window {
         if !self.offered(from, |o| o.spam) {
             return Task::none();
         }
-        let in_spam = match self.search.shown() {
-            Some(shown) => {
-                let hits = match shown.checked() {
-                    hits if hits.is_empty() => shown
-                        .cursor()
-                        .and_then(|id| shown.hit(id))
-                        .into_iter()
-                        .copied()
-                        .collect(),
-                    hits => hits,
-                };
-                !hits.is_empty() && hits.iter().all(|h| shown.row(h).is_some_and(|r| r.spam))
-            }
-            None => self.list.place() == list::Place::Spam,
-        };
+        let in_spam = self.target_in(list::Place::Spam, |r| r.spam);
         self.act_on_target(if in_spam { Act::NotSpam } else { Act::Spam })
     }
 
-    /// A fold's "Lire et ranger": its conversations as the list shows
+    /// Whether what a key acts on, the conversations checked or else the
+    /// one open, is all in `place`: the list's own, or in a search every
+    /// such result's row saying so.
+    fn target_in(&self, place: list::Place, there: impl Fn(&owl_store::RowRead) -> bool) -> bool {
+        let Some(shown) = self.search.shown() else {
+            return self.list.place() == place;
+        };
+        let hits = match shown.checked() {
+            hits if hits.is_empty() => shown
+                .cursor()
+                .and_then(|id| shown.hit(id))
+                .into_iter()
+                .copied()
+                .collect(),
+            hits => hits,
+        };
+        !hits.is_empty() && hits.iter().all(|h| shown.row(h).is_some_and(&there))
+    }
+
+    /// A fold's "Ranger": its conversations as the list shows
     /// them, in one gesture (section 7).
     pub(super) fn archive_fold(&mut self, source: &str) -> Task<Message> {
         let Some(account) = self.list.account().cloned() else {
@@ -453,7 +499,14 @@ impl Window {
 
     fn triage_key(&mut self, key: Key) -> Task<Message> {
         let star = std::mem::take(&mut self.triage.star);
+        // In the Trash, the way back and nothing else (section 11).
+        let trashed = matches!(
+            key,
+            Key::Archive | Key::Read | Key::Unread | Key::Later | Key::Trash | Key::Spam
+        ) && self.target_in(list::Place::Trash, |r| r.trashed && !r.spam);
         match key {
+            Key::Trash if trashed => self.act_on_target(Act::Untrash),
+            _ if trashed => Task::none(),
             Key::Star => {
                 self.triage.star = true;
                 Task::none()
@@ -478,7 +531,7 @@ impl Window {
                 };
                 self.on_later(later::Msg::Open(from))
             }
-            Key::Trash => self.ask_trash(),
+            Key::Trash => self.trash_key(),
             Key::Spam => self.spam_key(),
         }
     }
@@ -632,6 +685,21 @@ impl Window {
         if targets.is_empty() {
             return Task::none();
         }
+        // "Non lu" on the conversation shown: it stays unread while
+        // shown, one the window opened by itself too.
+        let shown = self
+            .reader
+            .shown()
+            .map(|shown| (shown.account.clone(), shown.conversation));
+        if let Some((account, conversation)) = shown
+            && act == Act::Unread
+            && targets
+                .iter()
+                .any(|(a, c)| a == &account && c.contains(&conversation))
+        {
+            self.his();
+            self.triage.opening = Some((account, conversation));
+        }
         let n: u64 = targets.iter().map(|(_, c)| c.len() as u64).sum();
         let words = triage::done(self.lang, act, n, subject.as_deref(), &self.clock);
         // Offline: it shows here, and leaves when the network is back.
@@ -721,20 +789,74 @@ impl Window {
         )
     }
 
+    /// The conversation the reader shows, when the window opened it by
+    /// itself after a gesture and it is not his yet: the reader's view
+    /// then says his first press or scroll in it.
+    pub(super) fn unasked(&self) -> Option<(AccountId, ConversationId)> {
+        if self.search.is_shown() {
+            let (account, opened) = self.search.unasked()?;
+            return Some((account.clone(), opened.conversation));
+        }
+        Some((self.current.clone()?, self.list.unasked()?))
+    }
+
+    /// He acted in the conversation the window opened by itself, or
+    /// stayed on it: it is read as one he opened.
+    pub(super) fn his(&mut self) {
+        self.list.his();
+        self.search.his();
+    }
+
+    /// The window has the keyboard, or lost it: he stays on what it
+    /// shows from now, or no longer.
+    pub(super) fn staying_focused(&mut self, on: bool) {
+        let now = self.pace.now();
+        if let Some(staying) = &mut self.triage.staying {
+            staying.since = on.then_some(now);
+        }
+    }
+
+    /// The window counts the time he stays on a conversation.
+    pub(super) fn stays(&self) -> bool {
+        self.triage
+            .staying
+            .as_ref()
+            .is_some_and(|s| s.since.is_some())
+    }
+
+    /// Time went by on the conversation the window opened by itself.
+    fn stayed(&mut self) {
+        let now = self.pace.now();
+        let since = self.triage.staying.as_ref().and_then(|s| s.since);
+        if since.is_some_and(|since| now.saturating_duration_since(since) >= triage::STAY) {
+            self.his();
+        }
+    }
+
     /// The reader shows an unread conversation: it is marked read, once
-    /// (section 2); `j` and `k` too.
+    /// (section 2); `j` and `k` too. One the window opened by itself
+    /// after a gesture waits until it is his.
     pub(super) fn send_opening(&mut self) -> Task<Message> {
-        let Some(shown) = self.reader.shown() else {
+        let unread = self.reader.shown().and_then(|shown| {
+            let read = shown.read.as_ref()?;
+            let unread = read.row.as_ref().is_some_and(|row| row.unread);
+            unread.then(|| ((shown.account.clone(), shown.conversation), read.spam))
+        });
+        let Some((this, spam)) = unread else {
+            self.triage.staying = None;
             return Task::none();
         };
-        let unread = shown
-            .read
-            .as_ref()
-            .and_then(|r| r.row.as_ref())
-            .is_some_and(|row| row.unread);
-        let spam = shown.read.as_ref().is_some_and(|r| r.spam);
-        let this = (shown.account.clone(), shown.conversation);
-        if !unread || self.triage.opening.as_ref() == Some(&this) {
+        if self.unasked().as_ref() == Some(&this) {
+            if self.triage.staying.as_ref().map(|s| &s.this) != Some(&this) {
+                self.triage.staying = Some(Staying {
+                    this,
+                    since: self.focused.then(|| self.pace.now()),
+                });
+            }
+            return Task::none();
+        }
+        self.triage.staying = None;
+        if self.triage.opening.as_ref() == Some(&this) {
             return Task::none();
         }
         let Some(client) = self.link.client() else {

@@ -14,7 +14,7 @@ use owl_store::SentFrom;
 use owl_types::same_identity;
 use owl_words::{Lang, settings as words};
 
-use super::{Leave, Msg, Part, Settings, on, signature::Sig};
+use super::{Leave, Msg, Settings, Under, on, signature::Sig};
 use crate::a11y::{Acts, Node, Role};
 use crate::app::Message;
 use crate::clock::Clock;
@@ -305,12 +305,12 @@ impl Settings {
             }
             Msg::AddAddress => {
                 self.addresses.adding = Some(String::new());
-                self.drop_refusal(Part::Addresses);
+                self.drop_refusal(Under::Addresses);
                 Effect::None
             }
             Msg::NewAddress(typed) => {
                 self.addresses.adding = Some(typed);
-                self.drop_refusal(Part::Addresses);
+                self.drop_refusal(Under::Addresses);
                 Effect::None
             }
             Msg::KeepAddress => {
@@ -323,7 +323,7 @@ impl Settings {
                 }
                 let lang = ctx.lang;
                 if !owl_types::address::valid(&typed) {
-                    self.refusal = Some((Part::Addresses, words::address_not_one(lang, &typed)));
+                    self.refusal = Some((Under::Addresses, words::address_not_one(lang, &typed)));
                     return Effect::None;
                 }
                 let found = self
@@ -342,7 +342,7 @@ impl Settings {
                     } else {
                         words::address_not_found(lang, &domain)
                     };
-                    self.refusal = Some((Part::Addresses, words));
+                    self.refusal = Some((Under::Addresses, words));
                     return Effect::None;
                 }
                 if is_own(s, &typed) || alias(s, &typed).is_some() {
@@ -385,8 +385,8 @@ impl Settings {
         }
     }
 
-    fn drop_refusal(&mut self, part: Part) {
-        if self.refusal.as_ref().is_some_and(|(p, _)| *p == part) {
+    fn drop_refusal(&mut self, under: Under) {
+        if self.refusal.as_ref().is_some_and(|(p, _)| *p == under) {
             self.refusal = None;
         }
     }

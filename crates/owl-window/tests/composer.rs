@@ -14,16 +14,18 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
-use iced::keyboard::{Key, Location, Modifiers, key};
+use iced::keyboard::{Modifiers, key};
 use owl_link::{DraftAnswer, DraftFieldsLine, DraftFile, Event, Person, Request};
 use owl_store::Audience;
 use owl_types::{ConversationId, DraftMode, LocalId};
+use owl_window::app::Link;
 use owl_window::composer::{Line, Msg, Open, subject_id, text_id};
 use owl_window::desktop::Desktop;
 use owl_window::link::LinkEvent;
 use owl_window::{Message, Window};
 
 use crate::common::{Bench, FakeDaemon, Linked, id, linked, new_draft, simulator, up_to_date};
+use crate::keyboard::{Layout, named};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 
@@ -132,21 +134,9 @@ fn ctrl(window: &Window, field: iced::widget::Id, c: &str, shift: bool) -> Vec<M
     } else {
         Modifiers::CTRL
     };
-    ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        key: Key::Character(c.into()),
-        modified_key: Key::Character(c.into()),
-        // The composer's format keys go by their place (richer-writing.md
-        // 4.1).
-        physical_key: match c {
-            "b" => key::Physical::Code(key::Code::KeyB),
-            "8" => key::Physical::Code(key::Code::Digit8),
-            _ => key::Physical::Unidentified(key::NativeCode::Unidentified),
-        },
-        location: Location::Standard,
-        modifiers,
-        text: None,
-        repeat: false,
-    })]);
+    // The composer's format keys go by their place (richer-writing.md
+    // 4.1), its undo by the letter.
+    ui.simulate([iced::Event::Keyboard(Layout::French.holding(modifiers, c))]);
     ui.into_messages().collect()
 }
 
@@ -426,15 +416,10 @@ async fn undo_and_redo_go_by_word() {
     let enter = {
         let mut ui = simulator(&window, (1280.0, 800.0));
         ui.click(text_id()).expect("the text");
-        ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key: Key::Named(key::Named::Enter),
-            modified_key: Key::Named(key::Named::Enter),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: Location::Standard,
-            modifiers: Modifiers::CTRL,
-            text: None,
-            repeat: false,
-        })]);
+        ui.simulate([iced::Event::Keyboard(named(
+            key::Named::Enter,
+            Modifiers::CTRL,
+        ))]);
         ui.into_messages().collect::<Vec<_>>()
     };
     assert!(
@@ -618,6 +603,65 @@ async fn runs_to_its_end(pump: &mut Pump, window: &mut Window, task: Task<Messag
 /// #133: the tray's click on the window in front (the background
 /// process's `close`) closes it as its frame's close does: the draft
 /// saved at once, then closed, and only then the window ends.
+/// The link back under a composer (writing.md section 4, #238): the
+/// background process closed its draft with the connection that went, or
+/// started since. The draft is opened again, named, before anything else
+/// of it is asked, and what was typed meanwhile is saved then, not at the
+/// next change.
+#[tokio::test]
+async fn the_link_back_takes_the_composer_s_draft_back_and_saves_what_was_typed() {
+    let bench = Bench::new();
+    let (mut window, fake, _link, _) = world(&bench, Desktop::none()).await;
+    let mut pump = Pump::new();
+    open(&mut pump, &mut window, Open::new(id("travail"))).await;
+    let draft = window.composer().draft().unwrap().id;
+    let Link::Up(connection) = window.link() else {
+        panic!("not linked");
+    };
+    let connection = connection.clone();
+
+    // The link goes; a letter typed has nowhere to go.
+    pump.send(&mut window, Message::Link(LinkEvent::Gone));
+    pump.send(
+        &mut window,
+        Message::Composer(Msg::Edit(iced::widget::text_editor::Action::Edit(
+            iced::widget::text_editor::Edit::Insert('B'),
+        ))),
+    );
+    pump.settle(&mut window, Duration::from_millis(300)).await;
+    let before = fake.drafts().len();
+
+    pump.send(&mut window, Message::Link(LinkEvent::Connected(connection)));
+    pump.settle(&mut window, Duration::from_millis(300)).await;
+    let after: Vec<Request> = fake.drafts()[before..]
+        .iter()
+        .map(|(_, r)| r.clone())
+        .collect();
+    match &after[..] {
+        [
+            Request::DraftOpen { draft: again, .. },
+            Request::DraftSave { fields, .. },
+        ] => {
+            assert_eq!(*again, Some(draft));
+            assert_eq!(fields.text, "B");
+        }
+        other => panic!("at the link's return: {other:?}"),
+    }
+    assert!(window.composer().draft().is_some(), "the composer stays");
+
+    // No composer open: nothing of a draft is asked.
+    pump.send(&mut window, Message::Composer(Msg::Close));
+    pump.settle(&mut window, Duration::from_millis(300)).await;
+    let Link::Up(connection) = window.link() else {
+        panic!("not linked");
+    };
+    let connection = connection.clone();
+    let before = fake.drafts().len();
+    pump.send(&mut window, Message::Link(LinkEvent::Connected(connection)));
+    pump.settle(&mut window, Duration::from_millis(300)).await;
+    assert_eq!(fake.drafts().len(), before);
+}
+
 #[tokio::test]
 async fn closing_the_window_saves_the_draft_first() {
     let bench = Bench::new();

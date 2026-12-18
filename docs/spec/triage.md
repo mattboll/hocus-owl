@@ -24,10 +24,10 @@ expunges, nothing empties; the two deletions this sprint allows are
 narrow and named (section 12, "Safety").
 
 In the window: **checkboxes** and "Tout cocher" (in the list and in
-search results), a **batch bar** ("Lire et ranger", "Lu", "Plus tard",
+search results), a **batch bar** ("Ranger", "Lu", "Plus tard",
 "Corbeille"), Gmail's keys (`x e ⇧I ⇧U b # z`), **toasts with
-Annuler**, opening a mail **marks it read**, a fold's **"Lire et
-ranger"**, **Plus tard** (a reminder: a label the phone sees, brought
+Annuler**, opening a mail **marks it read**, a fold's **"Ranger"**,
+**Plus tard** (a reminder: a label the phone sees, brought
 back by hocus-owl, late if the computer was off), the **Trash** as the
 user's own confirmed gesture, and **importance**: written to you
 directly (Sprint 5), or an agent's mark, which "Pas important" removes. Through
@@ -42,7 +42,7 @@ is checked against the server and finished, never done twice (S30).
 
 | Scenario | What this sprint gives it |
 |---|---|
-| S8 | "Lire et ranger" a whole fold; agents' labels counted on its line |
+| S8 | "Ranger" a whole fold; agents' labels counted on its line |
 | S10 | The reason line; an agent's mark (a label), and "Pas important" to remove it. His own rules are dropped (2026-11-22): finer importance is the assistant's |
 | S12, S13 | Plus tard: tomorrow 9:00, next week, a date months away; back at the top, unread, "revenu"; late after the computer was off |
 | S14 | Mark unread: kept at the top, unread, no other ceremony |
@@ -94,26 +94,33 @@ without).
 |---|---|---|---|---|
 | **Lu** (`mark_read`) | read | `+FLAGS (\Seen)` | `+FLAGS (\Seen)` | `-FLAGS (\Seen)` where it was unread |
 | **Non lu** (`mark_unread`) | unread, kept at the top until opened | `-FLAGS (\Seen)` on the newest message received: never a reply the user sent nor a draft, so a plain server's INBOX shows it unread too (the maintainer, 2026-11-23) | the same | `+FLAGS (\Seen)` |
-| **Lire et ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (below) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
+| **Ranger** (`archive`) | read, out of the inbox | step 1 `+FLAGS (\Seen)`; step 2 `-X-GM-LABELS (\Inbox)` | step 1 `+FLAGS (\Seen)` in INBOX; step 2 `UID MOVE` INBOX → the archive folder (below) | `+X-GM-LABELS (\Inbox)`, or `UID MOVE` back to INBOX; `-FLAGS (\Seen)` where it was unread |
 | **Remettre dans la boîte** (`move_to_inbox`) | in the inbox | `+X-GM-LABELS (\Inbox)`, and `-X-GM-LABELS` of a Plus tard label | `UID MOVE` to INBOX from the archive or a Plus tard folder | the reverse |
 | **Plus tard** (`later`) | out of the inbox, in Plus tard, with its time | step 1 `+X-GM-LABELS ("Plus tard/2026-12-03")`; step 2 `-X-GM-LABELS (\Inbox)` | `UID MOVE` INBOX → `Plus tard/2026-12-03` (created when missing) | back to the inbox, the label removed |
 | **Label** (`add_label`, `remove_label`; agents only) | the label | `±X-GM-LABELS ("name")` | not offered (section 10) | the reverse |
 | **Important** (`mark_important` by agents; `unmark_important` by agents or the user's "Pas important") | the red dot | `±X-GM-LABELS ("Marqué important")` (section 9) | `±FLAGS ($Important)` (RFC 8457), where the server keeps keywords | the reverse |
-| **Corbeille** (`trash`; the user only) | out of every list but `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
+| **Corbeille** (`trash`; the user only) | out of every list but Corbeille, its place (section 11), and `in:trash` | `UID MOVE` `\All` → `\Trash` | `UID MOVE` → `\Trash` | section 11 |
 
 - **Order inside a gesture**: what adds comes before what removes
   (SYNC-04's rule applied to labels): a crash between the steps of
   Plus tard leaves a mail with both labels, still in the inbox, never a
   mail in neither. Each step's completion is committed before the next
   (SYNC-06).
-- **"Lire et ranger" reads and archives**, in the window and through
+- **"Ranger" reads and archives**, in the window and through
   MCP's `archive` (the mockup's `e`): one gesture, one undo. Archiving
   without reading is not offered (confirmed).
 - **Opening a conversation marks it read** from this sprint on, at
   once, `j` and `k` included, as Gmail does (confirmed): a `Lu`
   record of origin `window`, marked as not undoable (z skips it; "Non
   lu" is its inverse), without a toast. Opening also ends "kept at the
-  top" and "revenu".
+  top" and "revenu". One exception (the maintainer, 2026-12-17): the
+  conversation the window opens by itself after a gesture (the next one
+  down, section 6) is not read by being shown. It is marked read once
+  the user acts in it (a scroll or a click in it, one of the reader's
+  keys, an answer) or stays on it 5 seconds, counted on the monotonic
+  clock while the window has the keyboard; until then it stays unread,
+  so that the last gesture of a run does not take a mail never read out
+  of bold (S14, S27). "Non lu" on it keeps it unread while it is shown.
 - **Non lu keeps the conversation at the top** of the inbox until it is
   opened or archived: a local mark only (the phone shows it unread at
   its date). It is S14's "two-minute snooze"; the mockup's "Dans 2
@@ -225,6 +232,13 @@ recorded, online or not.
 "Gmail" is said only for a Gmail account, else "le serveur" (Sprint 5's
 rule).
 
+**A conversation half in the Trash** (a reply arrived after the user
+trashed it; section 11, item 6) is shown by its mail out of the Trash
+in every list and search, and by its mail in the Trash in Corbeille and
+`in:trash`. Its row says, in each, what the mail of that side says:
+unread, in the inbox, waiting, refused. Never "in the Trash" in the
+inbox.
+
 ## 5. Undo and toasts
 
 **The toast**: one at a time, at the bottom of the list, 10 seconds, a
@@ -233,11 +247,12 @@ gesture replaces it.
 
 | Gesture | Toast |
 |---|---|
-| Lire et ranger | "« <objet> » lue et rangée" · "<n> conversations lues et rangées" |
+| Ranger | "« <objet> » lue et rangée" · "<n> conversations lues et rangées" |
 | Lu, Non lu | "Lue" · "<n> conversations lues" · "Non lu, gardé en haut" |
 | Plus tard | "Revient demain 9:00" · "<n> conversations : reviennent lun. 30 nov., 9:00" |
 | Remettre dans la boîte | "Remise dans la boîte" |
-| Corbeille | "<n> conversations à la corbeille" |
+| Corbeille | "« <objet> » mise à la corbeille" · "<n> conversations à la corbeille" |
+| Remettre | "Sortie de la corbeille" · "<n> conversations sorties de la corbeille" |
 | An agent's | "<agent> a rangé 4 conversations" · "<agent> a mis « <objet> » à plus tard : revient demain 9:00" |
 | Offline | the same, and "Ici seulement pour l'instant : partira sur <Gmail> au retour du réseau" |
 | After Annuler | "Annulé : <what>", without Annuler |
@@ -262,34 +277,50 @@ itself a record, which Annuler never picks (no redo).
 - **Checkboxes** on every row of a list (the inbox, Plus tard, Tout le
   courrier, search results), shown on hover and on every row once one
   is checked. `x` checks the current row; Shift+click checks a range.
-  A fold has no checkbox (it has its own "Lire et ranger").
+  A fold has no checkbox (it has its own "Ranger").
 - **"Tout cocher"** in the list's head: every conversation of the list,
   off-screen ones included, folded mail excepted; in search results,
   every result of every page (the count is the search's). Pressed
   again: "Tout décocher". At most 10,000 conversations a gesture: past
   it, the head says "les 10 000 plus récentes".
 - **The batch bar**, above the list while something is checked: "<n>
-  cochées" · **Lire et ranger** `e` · **Lu** `⇧I` · **Plus tard** `b` ·
+  cochées" · **Ranger** `e` · **Lu** `⇧I` · **Plus tard** `b` ·
   **Corbeille** `#` · **Décocher**. In "Plus tard" and in search
-  results, "Remettre dans la boîte" replaces "Lire et ranger" for
+  results, "Remettre dans la boîte" replaces "Ranger" for
   conversations out of the inbox. The bar acts on the checked
   conversations; without any, keys act on the open one.
-- **A row's hover**: Lire et ranger (or Remettre dans la boîte), Plus
+- **A row's hover**: Ranger (or Remettre dans la boîte), Plus
   tard, Lu or Non lu. **The reader's toolbar**: Plus tard `b`, Ranger
-  `e` (or Remettre dans la boîte), Non lu `⇧U`, then Sprint 5's Texte
-  brut and Pas pour les agents. The Trash is in the batch bar only, as
-  in the mockup.
+  `e` (or Remettre dans la boîte), Non lu `⇧U`, Corbeille `#` (#241,
+  2026-12-17; the mockup's S53: the conversation open, with no sheet,
+  section 11), Spam `!` (spam.md, section 5), then Pas pour les
+  agents. The six hold on one line in a 1280 px window (decided
+  2026-12-17: no room between the buttons and 10 px of margin a side
+  in each, where the mockup has 2 and 12). Where the window is
+  narrower (in French, under about 1256 px) the bar wraps: Pas pour
+  les agents goes on a second line, its separator with it. A row's
+  hover has no Corbeille.
+- **On a conversation in the Trash** (in Corbeille, section 11, or a
+  result of `in:trash`): "Remettre" `#` alone, on the row's hover, in
+  the reader's toolbar (then Pas pour les agents) and in the batch bar
+  (then "Décocher"). No other gesture shows there, and the other
+  triage keys (`e`, `⇧I`, `⇧U`, `b`, `!`) do nothing. A conversation
+  half in the Trash is "in the Trash" there only: in the inbox and
+  every other list it offers what every conversation does, `#`
+  included, for its mail out of the Trash (#276; section 11, item 6).
 - **After a gesture on the open conversation**, the reader opens the
-  next one down the list (the previous at its end), as the mockup does.
+  next one down the list (the previous at its end), as the mockup does;
+  that one stays unread until it is the user's (section 2).
 - **Keys** (Gmail's): `x`, `e`, `⇧I`, `⇧U`, `b` (then `1`–`4` in the
   picker; in its chooser, the arrows, the hour's digits and `↵`:
-  section 8, #129), `#`, `z`, `* a` (tout cocher), `* n` (tout décocher). They
-  join the `?` sheet under "Trier". Sprint 7's `r a f c` still do
-  nothing.
+  section 8, #129), `#` (the conversation open, with no sheet; those
+  checked, once the sheet asked; in the Trash, "Remettre", with no
+  sheet), `z`, `* a` (tout cocher), `* n` (tout décocher). They join
+  the `?` sheet under "Trier". Sprint 7's `r a f c` still do nothing.
 
 ## 7. Folds
 
-**"Lire et ranger" on a fold** reads and archives, in one record, the
+**"Ranger" on a fold** reads and archives, in one record, the
 conversations the fold lists at that moment: the window sends their
 ids, never "the fold", so mail arriving between the frame and the click
 is not archived unseen. The fold leaves; one toast, one undo (S8).
@@ -463,7 +494,7 @@ exactly these sixteen):
 | Tool | Arguments | Does, as the agent reads it |
 |---|---|---|
 | `mark_read`, `mark_unread` | `account`, `conversations` (1–200 ids) | Marks them read, or unread, as the user would. |
-| `archive` | the same | Reads and archives them (the user's "Lire et ranger"). |
+| `archive` | the same | Reads and archives them (the user's "Ranger"). |
 | `move_to_inbox` | the same | Puts them back in the inbox, ending a "later". |
 | `later` | the same, `until` (a local date, or date and time; at 9:00 when only a date) | Takes them out of the inbox until then; they come back unread. |
 | `add_label`, `remove_label` | the same, `label` | A Gmail label. System labels (`\Inbox`, `\Trash`…), Gmail's own folders and hocus-owl's own labels are refused: other tools do those. |
@@ -495,9 +526,18 @@ exactly these sixteen):
 ## 11. The Trash
 
 **Only the user's own gesture** (needs §6.3): from the batch bar
-("Corbeille", `#`), typically after a search and "Tout cocher".
+("Corbeille", `#`), typically after a search and "Tout cocher", or on
+the one conversation open in the reader ("Corbeille" in its bar, or `#`
+with nothing checked).
 
-1. **A sheet asks**, with the count: "Mettre <n> conversations à la
+1. **A sheet asks for the conversations checked**, with the count, were
+   it one. **The conversation open goes with no sheet** (#241,
+   2026-12-17; the mockup's S53), as "Signaler comme spam" does: the
+   same gesture and journal record, the toast "« <objet> » mise à la
+   corbeille" with "Annuler", `z`, and the next one opens (section 6).
+   Its button and its key are absent where the server has no Trash
+   (item 2: a plain server without UIDPLUS or a `\Trash` mailbox) and
+   on a conversation in Spam. The sheet: "Mettre <n> conversations à la
    corbeille ?" — "Elles quittent ta boîte et tes recherches, ici et sur
    <Gmail>. Elles restent 30 jours dans la corbeille, puis Gmail les
    supprime : d'ici là, « Remettre » les rend. Ta copie les garde
@@ -511,10 +551,11 @@ exactly these sixteen):
    **Never `\Deleted`, never `EXPUNGE`**, never a command in `\Trash`
    but the move out. **On a plain server**: `UID MOVE` to `\Trash`; a
    server without a `\Trash` mailbox gets no Corbeille (absent).
-3. **Undo** (the toast, `z`, or later "Remettre" on a row found with
-   `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to INBOX when it
-   was in the inbox, else to `\All` [?: Gmail's answer to a move into
-   All Mail, checked on the test account first]), then its labels back
+3. **Undo** (the toast, `z`, or later "Remettre" in Corbeille or on a
+   row found with `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to
+   INBOX when it was in the inbox, else to `\All` [?: Gmail's answer to
+   a move into All Mail, checked on the test account first]), then its
+   labels back
    (`+X-GM-LABELS`); its `X-GM-MSGID` is read again from `COPYUID`'s
    UID (the catalogue's open question 3: does it survive?).
 4. **hocus-owl never empties the Trash** and never deletes from it.
@@ -522,6 +563,45 @@ exactly these sixteen):
    (Gmail after its 30 days), its local copy is erased too: the one
    narrow exception to "absence is never deletion", section 12,
    "Safety"; the sheet's last sentence says it.
+5. **Corbeille, the place** (#240, 2026-12-17; the mockup's S52): in
+   the sidebar's places before "Spam", with the bin's icon and **no
+   count**, where the Trash's gesture is offered (Gmail; a plain server
+   with UIDPLUS and a `\Trash` mailbox, else no entry); `g #` goes to
+   it (window-reading.md, section 12). Its list is built as Spam's
+   (spam.md, section 3): the conversations with a
+   message in `\Trash` and those a `trash` of the user's waits to move
+   there, newest first, under day headers, no folds, checkboxes and
+   "Tout cocher"; the head says "Corbeille" and the account's name,
+   nothing under it, no banner. A conversation there offers
+   **"Remettre"** (`untrash`: item 3, a journal record as every gesture,
+   its toast, Annuler and `z`) by the row's hover, the reader's toolbar,
+   the batch bar and `#`, **and nothing else**: nothing there deletes,
+   empties, archives, sets aside, marks or reports (item 4, needs
+   §6.3). After "Remettre" on the open conversation, the next one down
+   opens, as after every gesture that leaves a list (section 6).
+6. **A conversation half in the Trash** (#276, 2026-12-17): some of its
+   mail in `\Trash`, some out of it, as when a reply arrives after the
+   user trashed it. Lists and searches hold it message by message, as
+   they always did: Corbeille and `in:trash` by its mail in the Trash,
+   the inbox and every other list or search by its other mail. **Its
+   row is its side's**: the side of the mail that shows it, and the
+   reader's bar the side of the mail it was opened on.
+   - **Out of the Trash** it offers what every conversation does
+     (section 6), and each gesture acts on its mail out of the Trash
+     only, as section 2's kinds always chose: "Corbeille" moves the
+     reply, and the mail already in the Trash is not in its record;
+     "Ranger", "Plus tard", "Lu", "Non lu" and "Spam" likewise.
+   - **In Corbeille** and in `in:trash` it offers "Remettre" and
+     nothing else (item 5), which acts on its mail in the Trash only.
+   - **A record names the mail its gesture changed and no other**, so
+     Annuler puts back exactly that: after "Corbeille" from the inbox,
+     the reply is back in the inbox and the older mail stays in the
+     Trash; after "Remettre", the mail it took out goes back in.
+   - A result of `in:anywhere` is of the side of the newest mail the
+     search found in it.
+   - The reader still shows every mail of the conversation, whichever
+     side it was opened from [?: whether the mail in the Trash should
+     be left out or marked there].
 
 ## 12. The background process's side
 
@@ -635,7 +715,7 @@ two commands of a gesture, at the proxy's signal.
 | SYNC-03, CONT-31 | archive on Gmail: only `-X-GM-LABELS (\Inbox)` and `+FLAGS (\Seen)`, labels kept; trash: one `UID MOVE` to `\Trash`, no `EXPUNGE` or `CLOSE` anywhere in the proxy's record; undo restores the labels |
 | SYNC-04 | a plain server without MOVE: the copy answered, then the connection cut before the `STORE`: resumed at "check the destination", nothing lost or doubled |
 | SYNC-05 | ten archived offline; meanwhile the phone expunges two, and the proxy answers `NO` to the seventh: 7 done, 2 moot, 1 refused and shown, "Réessayer" works |
-| SYNC-06, S30 | a kill at each step of Lire et ranger, Plus tard, the Trash and an undo, and between two chunks of 500: at the next start each ends done once |
+| SYNC-06, S30 | a kill at each step of Ranger, Plus tard, the Trash and an undo, and between two chunks of 500: at the next start each ends done once |
 | SYNC-14 | the proxy cuts after the server answered a `UID STORE`, then a `UID MOVE`: `checking`, the server read, no second command |
 | SYNC-34 | a conversation of three in the inbox archived: all three lose `\Inbox`; a fourth arrives: back in the inbox, only the fourth with `\Inbox` |
 | SYNC-35, S12, S13 | Plus tard to T on a test clock; the daemon stopped before T and started at T+2 h: back once, `late`, at the top, unread; two daemons on two stores of one Dovecot account: one effect, no flapping; the label removed by the phone: nothing comes back |
@@ -649,7 +729,7 @@ two commands of a gesture, at the proxy's signal.
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
-| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
+| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there; a conversation half in the Trash, with every gesture in the inbox and "Remettre" alone in Corbeille); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,
 the `hocus-owl-test-account` label checked first): each gesture,
@@ -730,8 +810,8 @@ The maintainer's answers of 2026-11-22.
 6. **Trash**: when the server purges a mail the user himself put in the Trash, its local copy is erased too; the narrow exception of section 12's "Safety", every other absence still deleting nothing.
 7. **No "Ce qui attend"** in Sprint 6: the inbox stays by date.
 8. **No "La veille du concert"**: "Choisir une date…" covers S13.
-9. **"Lire et ranger" always reads and archives**, in the window and through MCP's `archive`; archiving without reading is not offered.
-10. **Opening a conversation marks it read** at once, `j`/`k` included; `z` does not undo an opening.
+9. **"Ranger" always reads and archives**, in the window and through MCP's `archive`; archiving without reading is not offered.
+10. **Opening a conversation marks it read** at once, `j`/`k` included; `z` does not undo an opening. The one the window opens by itself after a gesture is read only once the user acts in it or stays on it 5 seconds (2026-12-17).
 11. **"Non lu" keeps the conversation at the top** until it is opened or archived; the picker has no "Dans 2 minutes".
 12. **No importance rules**: "Toujours important" and "Jamais important" are dropped ("complexité inutile, géré avec l'assistant"). Important = written to you directly, or an agent's `Marqué important`, which "Pas important" removes.
 

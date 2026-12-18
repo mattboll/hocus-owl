@@ -21,7 +21,7 @@ use owl_link::{
     AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
     Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
 };
-use owl_store::{Fetch, NewMessage, Options, Store};
+use owl_store::{EntryKind, Fetch, NewMessage, Options, Store};
 use owl_types::{
     AccountId, AgentsDo, AgentsRead, ConversationId, GmMsgId, LocalId, Uid, UidValidity,
 };
@@ -287,6 +287,17 @@ impl Bench {
     /// long past.
     pub fn sql(&self, account: &str) -> rusqlite::Connection {
         rusqlite::Connection::open(self.store_dir(account).join(owl_store::DATABASE)).unwrap()
+    }
+
+    /// `account`'s store knows the mailbox `name`, with its special use
+    /// (`\Trash`, `\Junk`).
+    pub fn mailbox(&self, account: &str, name: &str, special_use: &str) {
+        self.sql(account)
+            .execute(
+                "INSERT OR IGNORE INTO mailboxes (name, special_use, uidvalidity) VALUES (?1, ?2, 9)",
+                [name, special_use],
+            )
+            .unwrap();
     }
 
     /// `conversation` set aside until `due` under `label`, as a Plus tard
@@ -669,6 +680,26 @@ pub async fn run(window: &mut Window, task: Task<Message>) {
     drive(task, |message| window.update(message)).await;
 }
 
+/// `message` given to `window`, and what it asks run.
+pub async fn update(window: &mut Window, message: Message) {
+    let task = window.update(message);
+    run(window, task).await;
+}
+
+/// The list's conversations, newest first.
+pub fn conversations(window: &Window) -> Vec<ConversationId> {
+    window
+        .list()
+        .listing()
+        .entries
+        .iter()
+        .filter_map(|e| match e.kind {
+            EntryKind::Conversation { id, .. } => Some(id),
+            EntryKind::Fold(_) => None,
+        })
+        .collect()
+}
+
 /// The internal date the copy would take: the `Date` field's.
 fn date_of(raw: &[u8]) -> i64 {
     let text = String::from_utf8_lossy(raw);
@@ -800,6 +831,7 @@ pub fn accounts(colour: &str) -> Event {
     };
     Event::Accounts(AccountsAnswer {
         agents_on: true,
+        appearance: None,
         accounts: vec![
             AccountRights {
                 agents_read: AgentsRead::AllButSetApart,

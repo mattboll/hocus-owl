@@ -12,7 +12,7 @@ use super::view::{Cx, auth_words, important_said, refused_said, text_status};
 use super::{Body, FetchNow, Mail, Msg, Reader, files};
 use crate::a11y::{self, Acts, Node, Role, join};
 use crate::shortcut;
-use crate::triage::Act;
+use crate::triage::{Act, Tools};
 use crate::ui::suspect::CODE;
 
 /// The reader described: its node, the subtrees its grafts name, and the
@@ -34,7 +34,8 @@ impl Reader {
         // The toolbar.
         let mut tools = Node::new("reader:tools", Role::Toolbar, "");
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
-            if !row.trashed && !row.spam && cx.offers.later {
+            let offered = Tools::of(row, cx.offers);
+            if offered.later {
                 let node = Node::new(
                     "reader:later",
                     Role::Button,
@@ -51,45 +52,11 @@ impl Reader {
                     node
                 });
             }
-            let (key, words, act, first) = if row.spam {
-                (
-                    "reader:not-spam",
-                    triage::NOT_SPAM,
-                    Act::NotSpam,
-                    Some(shortcut::SPAM),
-                )
-            } else if row.trashed {
-                ("reader:untrash", triage::UNTRASH, Act::Untrash, None)
-            } else if row.inbox {
-                (
-                    "reader:archive",
-                    triage::ARCHIVE,
-                    Act::Archive,
-                    Some(shortcut::ARCHIVE),
-                )
-            } else {
-                ("reader:to-inbox", triage::TO_INBOX, Act::ToInbox, None)
-            };
-            for (key, words, act, shortcut) in [
-                (key, words, act, first),
-                (
-                    "reader:unread",
-                    triage::UNREAD,
-                    Act::Unread,
-                    Some(shortcut::unread(lang)),
-                ),
-                (
-                    "reader:spam",
-                    triage::REPORT_SPAM,
-                    Act::Spam,
-                    Some(shortcut::SPAM),
-                ),
-            ] {
-                if !cx.offers.allows(act) || (act == Act::Spam && (row.spam || row.trashed)) {
-                    continue;
-                }
-                let mut node = Node::new(key, Role::Button, words.get(lang)).disabled(!cx.linked);
-                if let Some(k) = shortcut {
+            for act in offered.bar() {
+                let face = act.face(lang);
+                let mut node = Node::new(format!("reader:{}", face.name), Role::Button, face.words)
+                    .disabled(!cx.linked);
+                if let Some(k) = face.key {
                     node = node.shortcut(lang, k);
                 }
                 tools = tools.child(if cx.linked {

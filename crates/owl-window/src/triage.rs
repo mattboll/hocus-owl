@@ -12,6 +12,8 @@ use owl_types::{AccountId, Actor, GestureKind};
 use owl_words::{Count, Lang, number, toast as words};
 
 use crate::clock::Clock;
+use crate::shortcut;
+use crate::ui::Icon;
 use crate::ui::motion::{self, Pose, Tween};
 
 /// At most this many conversations a gesture (section 6).
@@ -22,10 +24,15 @@ pub const TOAST: Duration = Duration::from_secs(10);
 /// motion): it goes once its time is over.
 pub const TICK: Duration = Duration::from_millis(250);
 
+/// How long he stays on a conversation the window opened by itself after
+/// a gesture before it is marked read as one he opened (section 2), the
+/// window having the keyboard.
+pub const STAY: Duration = Duration::from_secs(5);
+
 /// A gesture the window offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
-    /// "Lire et ranger", `e`.
+    /// "Ranger", `e`.
     Archive,
     /// "Lu", `⇧I`.
     Read,
@@ -36,9 +43,10 @@ pub enum Act {
     /// "Plus tard", `b`: back at `until` (seconds since the epoch), as the
     /// picker chose.
     Later { until: i64 },
-    /// "Corbeille", `#`, once its sheet asked.
+    /// "Corbeille", `#`: the conversation open at once, those checked
+    /// once its sheet asked (section 11).
     Trash,
-    /// "Remettre", out of the trash.
+    /// "Remettre", `#` in the Trash: out of it, where it was.
     Untrash,
     /// "Pas important", on a mail an agent marked (section 9).
     Unimportant,
@@ -82,8 +90,134 @@ impl Act {
             Act::ToInbox => place == Place::Later,
             Act::Trash | Act::Spam => true,
             Act::NotSpam => place == Place::Spam,
-            Act::Untrash | Act::Read | Act::Unread | Act::Unimportant => false,
+            Act::Untrash => place == Place::Trash,
+            Act::Read | Act::Unread | Act::Unimportant => false,
         }
+    }
+
+    /// Its button, wherever one offers it: a row's hover, the bar over the
+    /// rows checked, the reader's.
+    pub fn face(self, lang: Lang) -> Face {
+        use owl_words::triage as words;
+        let (words, icon, key, name) = match self {
+            Act::Archive => (
+                words::ARCHIVE,
+                Icon::Archive,
+                Some(shortcut::ARCHIVE),
+                "archive",
+            ),
+            Act::Read => (words::READ, Icon::Check, Some(shortcut::read(lang)), "read"),
+            Act::Unread => (
+                words::UNREAD,
+                Icon::Unread,
+                Some(shortcut::unread(lang)),
+                "unread",
+            ),
+            Act::ToInbox => (words::TO_INBOX, Icon::Inbox, None, "to-inbox"),
+            Act::Later { .. } => (
+                owl_words::later::TITLE,
+                Icon::Clock,
+                Some(shortcut::LATER),
+                "later",
+            ),
+            Act::Trash => (words::TRASH, Icon::Trash, Some(shortcut::TRASH), "trash"),
+            // The Trash's own key, there (section 11).
+            Act::Untrash => (words::UNTRASH, Icon::Undo, Some(shortcut::TRASH), "untrash"),
+            // A link among the reader's facts, never a button.
+            Act::Unimportant => (
+                owl_words::reader::NOT_IMPORTANT,
+                Icon::X,
+                None,
+                "unimportant",
+            ),
+            Act::Spam => (words::REPORT_SPAM, Icon::Spam, Some(shortcut::SPAM), "spam"),
+            Act::NotSpam => (
+                words::NOT_SPAM,
+                Icon::Inbox,
+                Some(shortcut::SPAM),
+                "not-spam",
+            ),
+        };
+        Face {
+            words: words.get(lang),
+            icon,
+            key,
+            name,
+        }
+    }
+}
+
+/// How a gesture's button shows and is said: one place, so that what is
+/// drawn and what a screen reader hears name the same words and key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Face {
+    pub words: &'static str,
+    pub icon: Icon,
+    /// Its key, said in its tip.
+    pub key: Option<&'static str>,
+    /// Its node's name, after its owner's key (`reader:archive`).
+    pub name: &'static str,
+}
+
+/// What a conversation offers where it shows, on its row's hover and in
+/// the reader's bar (section 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tools {
+    /// The gesture that moves it: "Pas un spam" in Spam, "Remettre" in
+    /// the Trash, "Remettre dans la boîte" out of the inbox, else "Ranger"
+    /// where the server archives.
+    pub moving: Option<Act>,
+    /// "Plus tard".
+    pub later: bool,
+    /// "Lu" and "Non lu".
+    pub marks: bool,
+    /// "Corbeille", with no sheet (section 11), and "Signaler comme spam"
+    /// (spam.md, section 5): the reader's bar only, a row's hover stays
+    /// three buttons.
+    pub trash: bool,
+    pub report: bool,
+}
+
+impl Tools {
+    pub fn of(row: &owl_store::RowRead, offers: Offers) -> Tools {
+        // In the Trash, the way back and nothing else (section 11): the
+        // server's Trash takes no command but the move out. A conversation
+        // half in it is in the Trash where a mail in the Trash shows it,
+        // and the store's row says so there only (item 6): everywhere
+        // else it offers what follows, on its mail out of the Trash.
+        if row.trashed && !row.spam {
+            return Tools {
+                moving: Some(Act::Untrash),
+                later: false,
+                marks: false,
+                trash: false,
+                report: false,
+            };
+        }
+        let moving = if row.spam {
+            Act::NotSpam
+        } else if row.inbox {
+            Act::Archive
+        } else {
+            Act::ToInbox
+        };
+        Tools {
+            moving: offers.allows(moving).then_some(moving),
+            later: !row.spam && offers.later,
+            marks: true,
+            trash: !row.spam && offers.trash,
+            report: !row.spam && offers.spam,
+        }
+    }
+
+    /// The reader's bar after "Plus tard", in its order (the mockup's
+    /// S53): what moves it, "Non lu", "Corbeille", "Spam".
+    pub fn bar(self) -> impl Iterator<Item = Act> {
+        self.moving
+            .into_iter()
+            .chain(self.marks.then_some(Act::Unread))
+            .chain(self.trash.then_some(Act::Trash))
+            .chain(self.report.then_some(Act::Spam))
     }
 }
 
@@ -140,6 +274,30 @@ impl Offers {
     }
 }
 
+/// What the bar over the rows checked offers (section 6), from its first
+/// gesture ([`crate::list::first_act`]): in Spam, "Pas un spam" and "Lu"
+/// (spam.md, section 5); in the Trash, "Remettre" alone (section 11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchTools {
+    /// Its first button, filled.
+    pub first: Option<Act>,
+    /// "Lu".
+    pub read: bool,
+    /// Plus tard, Corbeille and Spam, each where the accounts checked
+    /// allow it.
+    pub rest: bool,
+}
+
+impl BatchTools {
+    pub fn of(first: Act, offers: Offers) -> BatchTools {
+        BatchTools {
+            first: offers.allows(first).then_some(first),
+            read: first != Act::Untrash,
+            rest: !matches!(first, Act::NotSpam | Act::Untrash),
+        }
+    }
+}
+
 /// The triage keys (section 6), when no field has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -153,7 +311,8 @@ pub enum Key {
     Undo,
     /// `b`: the Plus tard picker.
     Later,
-    /// `#`: the Trash's sheet, for what is checked.
+    /// `#`: the conversation open to the Trash, or its sheet for what is
+    /// checked; in the Trash, "Remettre".
     Trash,
     /// `!`: report as spam; in Spam, not spam.
     Spam,
@@ -178,7 +337,8 @@ pub enum Msg {
     Undone(Vec<(AccountId, Result<UndoAnswer, Problem>)>),
     /// The toast's ✕.
     Close,
-    /// The countdown moves.
+    /// Time went by: the countdown moves, and he stays on the
+    /// conversation the window opened by itself.
     Tick(Instant),
     /// Shift held or not: a box pressed with it checks a range.
     Shift(bool),
@@ -325,6 +485,7 @@ pub fn done(lang: Lang, act: Act, n: u64, subject: Option<&str>, clock: &Clock) 
                 words::later_n(lang, words::LaterN { n: n_, when })
             }
         }
+        (Act::Trash, 1, Some(subject)) => words::trash_one(lang, quoted(subject)),
         (Act::Trash, ..) => words::trash(lang, n_),
         (Act::Untrash, 1, _) => words::UNTRASH_ONE.get(lang).to_owned(),
         (Act::Untrash, ..) => words::untrash(lang, n_),

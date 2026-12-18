@@ -46,13 +46,47 @@ pub(crate) fn shoot(
 }
 
 /// The same, the pointer at `pointer`: what shows on hover.
-fn shoot_at(
+pub(crate) fn shoot_at(
     dir: &Path,
     name: &str,
     size: (f32, f32),
     look: Look,
     view: Element<'_, Message>,
     pointer: Option<iced::Point>,
+) {
+    shoot_after(dir, name, size, look, view, |simulator| {
+        if let Some(at) = pointer {
+            simulator.point_at(at);
+        }
+    });
+}
+
+/// The same, the wheel turned by `by` pixels at `at` first: what scrolls
+/// there, scrolled.
+pub(crate) fn shoot_scrolled(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    (at, by): (iced::Point, f32),
+) {
+    shoot_after(dir, name, size, look, view, |simulator| {
+        simulator.point_at(at);
+        let _ = simulator.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -by },
+        })]);
+    });
+}
+
+/// [`shoot`], after `before` did what it does on the view.
+fn shoot_after(
+    dir: &Path,
+    name: &str,
+    size: (f32, f32),
+    look: Look,
+    view: Element<'_, Message>,
+    before: impl FnOnce(&mut iced_test::Simulator<'_, Message>),
 ) {
     let settings = iced::Settings {
         fonts: fonts::all(),
@@ -62,9 +96,7 @@ fn shoot_at(
         ..iced::Settings::default()
     };
     let mut simulator = iced_test::Simulator::with_size(settings, size, view);
-    if let Some(at) = pointer {
-        simulator.point_at(at);
-    }
+    before(&mut simulator);
     let snapshot = simulator.snapshot(&look.theme()).unwrap();
     // `matches_image` writes the file when it is not there.
     let written = dir.join(format!("{name}-tiny-skia.png"));
@@ -421,7 +453,18 @@ fn kit_seg(look: Look, lang: Lang) -> Element<'static, Message> {
         ("Léo".to_owned(), 2),
         (say(lang, "Tous les comptes", "Every account"), 3),
     ];
-    page(look, vec![ui::seg(look, scopes, &0, |_| Message::Done)])
+    let parts = vec![
+        (say(lang, "Le compte", "The account"), 0),
+        (say(lang, "Écrire", "Writing"), 1),
+        (say(lang, "Les agents", "Agents"), 2),
+    ];
+    page(
+        look,
+        vec![
+            ui::seg(look, scopes, &0, |_| Message::Done),
+            ui::seg::parts(look, parts, &0, |_| Message::Done),
+        ],
+    )
 }
 
 fn kit_choice(look: Look, lang: Lang) -> Element<'static, Message> {
@@ -946,6 +989,7 @@ mod sheets {
                     Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
                         AccountsAnswer {
                             agents_on: true,
+                            appearance: None,
                             accounts: Vec::new(),
                         },
                     )))),
@@ -1144,17 +1188,20 @@ mod settings {
     use owl_store::ApartCounts;
     use owl_types::AgentsRead;
     use owl_window::link::LinkEvent;
+    use owl_window::sheets::settings::Part;
     use owl_window::sheets::{Answer, Msg, Setting, settings};
     use owl_window::theme::Scheme;
     use owl_window::{Message, Window};
     use owl_words::Lang;
 
     use super::sheets::{answer, send, sheet, window};
-    use super::{scheme_name, shoot, shots};
+    use super::{scheme_name, shoot, shoot_scrolled, shots};
     use crate::common::id;
 
     /// Tall enough for the whole sheet.
     const SIZE: (f32, f32) = (1280.0, 1500.0);
+    /// The window as it opens: what a part taller than it does.
+    const WINDOW: (f32, f32) = (1280.0, 800.0);
 
     /// The world's accounts, `edit` applied, as the daemon tells them;
     /// agents on or cut off.
@@ -1166,6 +1213,7 @@ mod settings {
             Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
                 AccountsAnswer {
                     agents_on,
+                    appearance: Some(window.appearance()),
                     accounts,
                 },
             )))),
@@ -1176,10 +1224,11 @@ mod settings {
         accounts.iter_mut().find(|a| a.id == id(account)).unwrap()
     }
 
-    /// The settings of `account` open, its size and what is set apart as
-    /// the daemon and the store would say.
-    fn open(window: &mut Window, account: &str) {
+    /// The settings of `account` open at `part`, its size and what is set
+    /// apart as the daemon and the store would say.
+    fn open(window: &mut Window, account: &str, part: Part) {
         sheet(window, Msg::OpenSettings(id(account)));
+        sheet(window, Msg::Settings(settings::Msg::Part(part)));
         let status = StatusAnswer {
             accounts: ["travail", "perso", "leo"]
                 .into_iter()
@@ -1235,6 +1284,159 @@ mod settings {
         ];
     }
 
+    /// The sheet's three parts and "Tous les comptes" under each (section
+    /// 9, S54), in a window of the usual size: Travail's (Gmail), its
+    /// addresses and its signature in "Écrire", what is not for the
+    /// agents in "Les agents", the agents cut off; the club's (a plain
+    /// server), its folders in "Le compte".
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_settings_parts() {
+        use owl_window::sheets::Folders;
+
+        use super::opening::club;
+
+        let dir = shots();
+        let lang = Lang::French;
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let shoot_at = |name: &str, window: &Window, size: (f32, f32)| {
+                shoot(
+                    &dir,
+                    &format!("parts-{name}-{suffix}"),
+                    size,
+                    window.look(),
+                    window.view(),
+                );
+            };
+            let shot = |name: &str, window: &Window| shoot_at(name, window, WINDOW);
+            // A part taller than the window scrolls there, above "Tous
+            // les comptes": whole too.
+            let tall = |name: &str, window: &Window| {
+                shot(name, window);
+                shoot_at(&format!("{name}-whole"), window, SIZE);
+            };
+            let mut w = window(lang, scheme, true);
+            told(&mut w, true, |a| {
+                senders(a);
+                let settings = of(a, "travail").settings.as_mut().unwrap();
+                settings.display_name = "Alex Martin".to_owned();
+                settings.signature =
+                    "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+            });
+            open(&mut w, "travail", Part::Account);
+            shot("gmail-account", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Writing)));
+            shot("gmail-writing", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Agents)));
+            tall("gmail-agents", &w);
+            told(&mut w, false, senders);
+            tall("gmail-agents-cut", &w);
+
+            let mut w = window(lang, scheme, true);
+            club(&mut w);
+            open(&mut w, "leo", Part::Account);
+            answer(
+                &mut w,
+                Answer::Folders(
+                    id("leo"),
+                    Folders {
+                        archive: Some("Archive".to_owned()),
+                        sent: Some("Sent".to_owned()),
+                        drafts: Some(Some("Drafts".to_owned())),
+                    },
+                ),
+            );
+            tall("server-account", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Writing)));
+            shot("server-writing", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Agents)));
+            shot("server-agents", &w);
+        }
+    }
+
+    /// "Tous les comptes" and "Fermer" pinned at the sheet's foot (section
+    /// 9, #247): "Les agents", taller than the window as it opens, at its
+    /// top then scrolled to its end, the block on the screen in both.
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_block_for_every_account_stays_on_the_screen() {
+        let dir = shots();
+        let lang = Lang::French;
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut w = window(lang, scheme, true);
+            told(&mut w, true, senders);
+            open(&mut w, "travail", Part::Agents);
+            shoot(
+                &dir,
+                &format!("pinned-agents-top-{suffix}"),
+                WINDOW,
+                w.look(),
+                w.view(),
+            );
+            shoot_scrolled(
+                &dir,
+                &format!("pinned-agents-scrolled-{suffix}"),
+                WINDOW,
+                w.look(),
+                w.view(),
+                (iced::Point::new(640.0, 400.0), 2000.0),
+            );
+        }
+    }
+
+    /// "Apparence" (section 3, #247, S55): "Sombre" chosen on a light
+    /// desktop and "Clair" on a dark one, as the daemon tells the choice;
+    /// the window with a mail the reader drew, then the settings sheet
+    /// over it, its choice shown in "Tous les comptes".
+    #[tokio::test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    async fn the_window_s_own_look() {
+        use owl_config::Appearance;
+        use owl_window::reader::{self, Body};
+
+        use crate::reader::{mail_of, scene};
+
+        let dir = shots();
+        for (name, desktop, appearance) in [
+            ("dark-on-a-light-desktop", Scheme::Light, Appearance::Dark),
+            ("light-on-a-dark-desktop", Scheme::Dark, Appearance::Light),
+        ] {
+            let mut s = scene(false).await;
+            s.w.update(Message::Reader(reader::Msg::Scale(2.0)));
+            s.w.update(Message::Scheme(desktop));
+            let accounts = s.w.window.accounts().to_vec();
+            s.w.update(Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
+                AccountsAnswer {
+                    agents_on: true,
+                    appearance: Some(appearance),
+                    accounts,
+                },
+            )))));
+            let mail = s.mail("inbox-01-lenoir.eml");
+            s.open("inbox-01-lenoir.eml").await;
+            s.w.until("the mail drawn", move |w| {
+                mail_of(w, mail).is_some_and(
+                    |m| matches!(&m.body, Body::Read { doc: Some(d), .. } if !d.tiles.is_empty()),
+                )
+            })
+            .await;
+            let shot = |part: &str, window: &Window| {
+                shoot(
+                    &dir,
+                    &format!("look-{name}-{part}-fr"),
+                    WINDOW,
+                    window.look(),
+                    window.view(),
+                );
+            };
+            shot("window", &s.w.window);
+            open(&mut s.w.window, "travail", Part::Account);
+            shot("sheet", &s.w.window);
+        }
+    }
+
     #[test]
     #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
     fn the_settings_sheet() {
@@ -1256,7 +1458,7 @@ mod settings {
                 // senders, its counts and "Voir lesquelles".
                 let mut w = window(lang, scheme, true);
                 told(&mut w, true, senders);
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("read-most", &w);
                 // A sender the daemon refuses, under the field.
                 sheet(
@@ -1281,7 +1483,7 @@ mod settings {
                     settings.signature =
                         "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Writing);
                 shot("name-signature", &w);
 
                 // Everything; nothing (a new account's), the agents cut.
@@ -1289,10 +1491,10 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_read = AgentsRead::All;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("read-all", &w);
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "perso");
+                open(&mut w, "perso", Part::Agents);
                 shot("read-nothing", &w);
                 told(&mut w, false, |_| {});
                 shot("agents-cut", &w);
@@ -1302,14 +1504,14 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_do = owl_types::AgentsDo::Tidy;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("do-tidy", &w);
                 // Agents may prepare drafts in Travail.
                 let mut w = window(lang, scheme, true);
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_do = owl_types::AgentsDo::Drafts;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("do-drafts", &w);
                 // Léo: where its drafts live, on its server or here.
                 for (name, drafts) in [
@@ -1317,7 +1519,7 @@ mod settings {
                     ("server-drafts-here", Some(None)),
                 ] {
                     let mut w = window(lang, scheme, true);
-                    open(&mut w, "leo");
+                    open(&mut w, "leo", Part::Account);
                     answer(
                         &mut w,
                         Answer::Folders(
@@ -1333,7 +1535,7 @@ mod settings {
                 }
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "leo");
+                open(&mut w, "leo", Part::Account);
                 answer(
                     &mut w,
                     Answer::Folders(id("leo"), owl_window::sheets::Folders::default()),
@@ -1342,14 +1544,14 @@ mod settings {
 
                 // Removing Travail (GNOME's): kept, then erased.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Account);
                 sheet(&mut w, Msg::Settings(settings::Msg::Remove));
                 shot("remove-keep", &w);
                 sheet(&mut w, Msg::Settings(settings::Msg::Keep(false)));
                 shot("remove-erase", &w);
                 // Léo, at its school's server with a password.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "leo");
+                open(&mut w, "leo", Part::Account);
                 sheet(&mut w, Msg::Settings(settings::Msg::Remove));
                 shot("remove-server", &w);
 
@@ -1358,7 +1560,7 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").settings.as_mut().unwrap().kept = true;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Account);
                 shot("kept", &w);
                 sheet(&mut w, Msg::Settings(settings::Msg::Erase));
                 shot("kept-erase", &w);
@@ -1426,7 +1628,7 @@ mod settings {
                         ),
                     ];
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Writing);
                 answer(&mut w, Answer::FoundAliases(id("travail"), found.clone()));
                 shot("addresses", &w);
 
@@ -1597,6 +1799,77 @@ fn say_state(window: &mut Window, account: &str, sync: owl_link::SyncStatus) {
         account: id(account),
         sync: Box::new(sync),
     }))));
+}
+
+/// An account's settings from its own room (window-reading.md, section 4;
+/// the mockup's S51): the sidebar at rest, the gear on the account shown
+/// and on no other; Perso's room under the pointer, its gear and what it
+/// says; Perso's settings opened from it, Travail still the account shown.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_room_s_gear() {
+    use crate::common::world_window;
+    use crate::sidebar::{click_at, gear_of, point_at};
+    use owl_window::desktop::Desktop;
+
+    let dir = shots();
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", "alex.martin@ondine.example");
+    bench.seed_world("perso", "alex.martin@example.com");
+    bench.seed_world("leo", "leo.martin@lycee-jean-moulin.example");
+    let size = (1280.0, 800.0);
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let mut window = world_window(&bench, lang, scheme, Desktop::none()).await;
+            let look = window.look();
+            say_state(&mut window, "perso", up_to_date());
+            say_state(&mut window, "leo", up_to_date());
+            shoot(
+                &dir,
+                &format!("gear-rest-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+
+            let gear = gear_of(&window, "Perso");
+            // The pointer on Perso's name, then on its gear.
+            let name = iced::Point::new(90.0, gear.y);
+            point_at(&mut window, name).await;
+            shoot_at(
+                &dir,
+                &format!("gear-room-hovered-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(name),
+            );
+            shoot_at(
+                &dir,
+                &format!("gear-hovered-{suffix}"),
+                size,
+                look,
+                window.view(),
+                Some(gear),
+            );
+
+            click_at(&mut window, gear).await;
+            assert_eq!(
+                window.sheets().settings().map(|s| s.account()),
+                Some(&id("perso"))
+            );
+            assert_eq!(window.current(), Some(&id("travail")));
+            shoot(
+                &dir,
+                &format!("gear-settings-of-perso-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
 }
 
 /// The sidebar and every account state (window-reading.md, sections 4 and
@@ -4073,7 +4346,7 @@ mod opening {
     }
 
     /// Léo's account told as the club's, at Fastmail, on its own domain.
-    fn club(window: &mut Window) {
+    pub(super) fn club(window: &mut Window) {
         let accounts = accounts_with(|accounts| {
             let leo = accounts.iter_mut().find(|a| a.id == id("leo")).unwrap();
             leo.name = "Club".to_owned();
@@ -4616,6 +4889,9 @@ async fn the_signature() {
             };
 
             w.update(Message::Sheet(Msg::OpenSettings(id("travail"))));
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Part(
+                owl_window::sheets::settings::Part::Writing,
+            ))));
             w.until("the kept signature drawn", drawn).await;
             shot(&w, "kept");
 

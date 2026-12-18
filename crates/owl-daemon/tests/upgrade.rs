@@ -37,6 +37,20 @@ fn rows(bench: &Bench, account: &str) -> (i64, i64) {
     (count("journal"), count("outbox"))
 }
 
+/// [`rows`], the uploads of `draft` left out of the journal's: read in one
+/// statement, so that an upload recorded meanwhile is not half counted.
+fn rows_but_uploads(bench: &Bench, draft: DraftId) -> (i64, i64) {
+    store(bench)
+        .query_row(
+            "SELECT (SELECT count(*) FROM journal
+                     WHERE NOT (kind = 'save_draft' AND json_extract(args, '$.draft') = ?1)),
+                    (SELECT count(*) FROM outbox)",
+            [draft.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
 /// The `upgrading` event, once `client` is told it.
 pub async fn upgrading(daemon: &Daemon, client: &Client) -> String {
     let deadline = Instant::now() + 3 * WAIT;
@@ -543,7 +557,13 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         })
         .await
         .unwrap();
-    let before = rows(&bench, "travail");
+    // The kept draft's upload is counted apart, at the end: its composer's
+    // connection ends with the old process, and the draft is closed then,
+    // or as the new one's store opens (writing.md section 4, #238). Its
+    // `save_draft` is due at once, and the first upload pass after that
+    // records it: before or after the count the exec is held to, as the
+    // machine goes (#277).
+    let before = rows_but_uploads(&bench, kept);
 
     upgrade(&bench);
     draining(&daemon, &window).await;
@@ -563,7 +583,13 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     assert_eq!(entry_state(&bench, held), OutboxState::Held);
     drop(window);
     daemon.upgraded().await;
-    assert_eq!(rows(&bench, "travail"), before);
+    assert_eq!(
+        rows_but_uploads(&bench, kept),
+        before,
+        "{:?}\n{}",
+        records(&bench),
+        daemon.log()
+    );
     proxy.thaw();
 
     // After: each sent once (the one looked for found by the new
@@ -587,6 +613,14 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         "{received:#?}"
     );
     assert_eq!(archived(&proxy), 1);
+    // The kept draft, closed with its composer's connection: on the server
+    // once, whichever process recorded its upload.
+    until(&daemon, "the draft uploaded", || {
+        records(&bench)
+            .iter()
+            .any(|(kind, state)| kind == "save_draft" && state == "done")
+    })
+    .await;
     let user = daemon.connect(Origin::Window, None).await;
     let reopened = user
         .draft_open(
@@ -601,6 +635,17 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
         .unwrap();
     assert_eq!(reopened.fields.subject, "Brouillon");
     assert_eq!(reopened.fields.text, "À finir.");
+    let uploads: Vec<_> = records(&bench)
+        .into_iter()
+        .filter(|(kind, _)| kind == "save_draft")
+        .collect();
+    assert_eq!(uploads.len(), 1, "{uploads:?}");
+    let appends: Vec<_> = proxy
+        .commands()
+        .into_iter()
+        .filter(|c| c.verb == "APPEND")
+        .collect();
+    assert_eq!(appends.len(), 1, "{appends:#?}");
     assert!(!daemon.log().contains(BOB), "{}", daemon.log());
     daemon.stop().await;
 }

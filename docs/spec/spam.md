@@ -41,7 +41,9 @@ is not taken for one.
 ## 2. The sidebar entry and its count
 
 - **"Spam"** (EN "Spam"), the last of the account's places: after
-  "Tout le courrier" and "Pas pour les agents" when it shows. Its icon
+  "Tout le courrier", "Pas pour les agents" when it shows, and
+  "Corbeille" (triage.md, section 11); `g !` goes to it
+  (window-reading.md, section 12). Its icon
   is an octagon with an exclamation mark, in the kit's line style (the
   shield is "Pas pour les agents"'s).
 - **Its count**: the unread conversations in Spam, in the kit's plain
@@ -76,7 +78,7 @@ no warning colour, no "vider".
   in `\Junk`; opened elsewhere, its other messages, as for the Trash.
 - **Search**: unchanged. Spam stays out unless the query says
   `in:spam` or `in:anywhere` (search-mcp.md section 2); a result in
-  Spam offers "Pas un spam" where others offer "Lire et ranger".
+  Spam offers "Pas un spam" where others offer "Ranger".
 
 ## 4. The gestures
 
@@ -127,13 +129,14 @@ no warning colour, no "vider".
 
 - **"Signaler comme spam"**, everywhere but Spam: in the **batch bar**
   after "Corbeille" (a ghost button in Corbeille's colour), and in the
-  **reader's top bar**, after "Non lu", before the separator (one mail
-  at a time is the usual case). Both read **"Spam"** with the octagon
+  **reader's top bar**, after "Non lu" and "Corbeille" (triage.md,
+  section 6), before the separator (one mail at a time is the usual
+  case). Both read **"Spam"** with the octagon
   (the full words would wrap the reader's bar), the tooltip and the
   screen reader saying "Signaler comme spam (!)". Not on a row's hover
   (three buttons stay three).
 - **"Pas un spam"**, in Spam (and on a Spam result of a search): the
-  **row's hover**' first button (in place of "Lire et ranger"; Plus
+  **row's hover**' first button (in place of "Ranger"; Plus
   tard leaves it), the **reader's top bar**'s first (in place of Plus
   tard and Ranger), the **batch bar**'s first, filled button. In Spam the batch bar is "Pas un spam", "Lu",
   "Décocher": no Plus tard, no Corbeille (gestures skip spam, below).

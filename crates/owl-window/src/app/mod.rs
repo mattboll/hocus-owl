@@ -1,10 +1,10 @@
 //! The window's state, its messages and its frame (window-reading.md,
 //! sections 2, 3, 4 and 10): the link to the background process and its
-//! banners, the stores opened read-only, the scheme from the portal and
-//! the account's accent, the header strip under the desktop's title bar,
-//! the sidebar and the account's state, the narrow layout. Drawn in
-//! [`view`], told to screen readers in [`described`], its keys in
-//! [`keys`].
+//! banners, the stores opened read-only, the scheme from the user's choice
+//! and the portal, the account's accent, the header strip under the
+//! desktop's title bar, the sidebar and the account's state, the narrow
+//! layout. Drawn in [`view`], told to screen readers in [`described`], its
+//! keys in [`keys`].
 
 mod composing;
 mod described;
@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
-use owl_config::Paths;
+use owl_config::{Appearance, Paths};
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
 use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
@@ -43,7 +43,8 @@ use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
-use keys::{account_key, chooser_key, escape_from_field, key, key_with_composer, slash_key};
+pub use keys::{GO_WAIT, Go};
+use keys::{Map, chooser_key, escape_from_field};
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -129,6 +130,8 @@ impl Link {
 #[derive(Debug, Clone)]
 pub enum Message {
     Link(LinkEvent),
+    /// What the desktop says, light or dark (`portal`): the window's own
+    /// with "Comme le bureau".
     Scheme(Scheme),
     /// The desktop's reduced motion, on or off (opening.md, section 6.2).
     Motion(bool),
@@ -179,6 +182,8 @@ pub enum Message {
     Act(AccountId, Action),
     /// "Régler <compte>": the settings sheet.
     Settings(AccountId),
+    /// Ctrl+`,`: the settings sheet of the account open.
+    SettingsKey,
     /// The background process's report, to copy.
     Report(Result<String, String>),
     /// The window's new size.
@@ -199,6 +204,9 @@ pub enum Message {
     LinkSeen,
     /// A key a composer open takes first, and what it does without it.
     ComposerKey(composer::Key, Option<Box<Message>>),
+    /// A key no field took: what it is to `g`'s wait (window-reading.md,
+    /// section 12), and what it does without it.
+    Key(Go, Option<Box<Message>>),
     /// An address's signature as kept, read for the composer's block:
     /// none for a text one.
     SignatureRead(
@@ -238,7 +246,14 @@ pub struct Window {
     paths: Paths,
     setup: Setup,
     session_bus: Option<String>,
+    /// What the window is in: the user's choice over the desktop's.
     scheme: Scheme,
+    /// What the desktop says, light until it does and when it says
+    /// neither (`portal`).
+    desktop_says: Scheme,
+    /// "Apparence", as the daemon last said the configuration has it:
+    /// as the desktop until it does.
+    appearance: Appearance,
     link: Link,
     accounts: Vec<AccountRights>,
     /// "Les agents (MCP)", in every account, as the daemon last said.
@@ -301,6 +316,8 @@ pub struct Window {
     signatures: HashMap<(AccountId, String), Option<std::sync::Arc<owl_store::KeptSignature>>>,
     /// Those being read.
     signatures_asked: HashSet<(AccountId, String)>,
+    /// `g` pressed, and when: its place's key comes (section 12).
+    going: Option<std::time::Instant>,
     /// The clock motion runs on.
     pace: Pace,
     /// The desktop's reduced motion, once it said (opening.md, section
@@ -329,7 +346,9 @@ impl Window {
             },
             paths: boot.paths,
             session_bus: boot.session_bus,
-            scheme: Scheme::Dark,
+            scheme: portal::UNSAID,
+            desktop_says: portal::UNSAID,
+            appearance: Appearance::Desktop,
             link: Link::Starting,
             accounts: Vec::new(),
             agents_on: true,
@@ -375,6 +394,7 @@ impl Window {
             beside_composer: None,
             signatures: HashMap::new(),
             signatures_asked: HashSet::new(),
+            going: None,
             pace: Pace::system(),
             reduced: None,
             sheet_shown: false,
@@ -433,6 +453,25 @@ impl Window {
     /// "Les agents (MCP)", in every account, as the daemon last said.
     pub fn agents_on(&self) -> bool {
         self.agents_on
+    }
+
+    /// "Apparence", as the daemon last said.
+    pub fn appearance(&self) -> Appearance {
+        self.appearance
+    }
+
+    /// "Apparence" as the daemon says it, in its `accounts`: the window
+    /// follows at once, and the mail it shows.
+    pub(super) fn told_appearance(&mut self, appearance: Option<Appearance>) {
+        self.appearance = appearance.unwrap_or_default();
+        self.apply_scheme();
+    }
+
+    /// The user's choice over what the desktop says, for the window and
+    /// for the reader.
+    fn apply_scheme(&mut self) {
+        self.scheme = Scheme::chosen(self.appearance, self.desktop_says);
+        self.reader.set_scheme(self.scheme);
     }
 
     /// The accounts, as the background process last told them.
@@ -495,6 +534,24 @@ impl Window {
         owl_types::NAME.to_owned()
     }
 
+    /// Which map reads a key no field took: none while a sheet has the
+    /// keyboard; a composer open takes Tab, Enter and Space first.
+    fn key_map(&self) -> Option<Map> {
+        if self.sheets.is_open() {
+            None
+        } else if self.composing.is_open() {
+            Some(Map::BesideComposer)
+        } else {
+            Some(Map::Alone)
+        }
+    }
+
+    /// What a key no field took gives, as the window's subscription
+    /// reads it: for the tests, which run no subscription.
+    pub fn key_pressed(&self, event: iced::keyboard::Event) -> Option<Message> {
+        self.key_map()?.read(event)
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
@@ -528,8 +585,10 @@ impl Window {
             );
         }
         // The toast goes once its time is over; frames move its
-        // countdown, but with reduced motion, where it is still.
-        if self.triage.toast.is_some() && self.still() {
+        // countdown, but with reduced motion, where it is still. The time
+        // he stays on a conversation the window opened by itself is
+        // counted so too.
+        if (self.triage.toast.is_some() && self.still()) || self.stays() {
             all.push(
                 iced::time::every(crate::triage::TICK)
                     .map(|at| Message::Triage(crate::triage::Msg::Tick(at))),
@@ -537,21 +596,18 @@ impl Window {
         }
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
-        if !self.sheets.is_open() {
-            // A composer open takes Tab, Enter and Space first.
-            if self.composing.is_open() {
-                all.push(iced::keyboard::listen().filter_map(key_with_composer));
-            } else {
-                all.push(iced::keyboard::listen().filter_map(key));
-            }
+        if let Some(map) = self.key_map() {
+            all.push(
+                iced::keyboard::listen()
+                    .with(map)
+                    .filter_map(|(map, event)| map.read(event)),
+            );
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
             } else if self.search.is_shown() {
                 all.push(iced::event::listen_with(escape_from_field));
             }
-            all.push(iced::keyboard::listen().filter_map(slash_key));
-            all.push(iced::keyboard::listen().filter_map(account_key));
         }
         all.push(iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(iced::window::Event::Focused) => Some(Message::Focused(true)),
@@ -590,9 +646,10 @@ impl Window {
     fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Link(event) => self.on_link(event),
-            Message::Scheme(scheme) => {
-                self.scheme = scheme;
-                self.reader.set_scheme(scheme).map(Message::Reader)
+            Message::Scheme(desktop) => {
+                self.desktop_says = desktop;
+                self.apply_scheme();
+                Task::none()
             }
             Message::Motion(reduced) => {
                 self.set_reduced(reduced);
@@ -672,6 +729,7 @@ impl Window {
             }
             Message::Composer(msg) => self.on_composer(msg),
             Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
+            Message::Key(go, otherwise) => self.go_key(go, otherwise.map(|m| *m)),
             Message::SignatureRead(account, address, kept) => {
                 self.signature_read(account, address, kept)
             }
@@ -684,7 +742,13 @@ impl Window {
             Message::Sending(msg) => self.on_sending(msg),
             // A sheet open takes the keyboard.
             Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
-            Message::Write(write) => self.write(write),
+            Message::Write(write) => {
+                // An answer to the conversation shown: he acts in it.
+                if write != Write::New {
+                    self.his();
+                }
+                self.write(write)
+            }
             Message::LinkSeen => {
                 self.bad_link = false;
                 Task::none()
@@ -752,6 +816,11 @@ impl Window {
             }
             Message::Triage(msg) => self.on_triage(msg),
             Message::Reader(msg) => {
+                // A press or a scroll in the conversation, a key of the
+                // reader's: he acts in it.
+                if matches!(msg, reader::Msg::Touched | reader::Msg::Key(_)) {
+                    self.his();
+                }
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
             }
@@ -766,6 +835,7 @@ impl Window {
             }
             Message::Focused(on) => {
                 self.focused = on;
+                self.staying_focused(on);
                 self.on_a11y(A11yMsg::Focused(on))
             }
             Message::Close => self.close("its frame's close"),
@@ -802,6 +872,13 @@ impl Window {
             }
             Message::Act(account, action) => self.act(account, action),
             Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+            // The picker, the Trash's sheet or the reader's has the
+            // keyboard (a sheet of the window's: no map reads the key).
+            Message::SettingsKey if self.triage_modal() || self.reader.modal() => Task::none(),
+            Message::SettingsKey => match self.current.clone() {
+                Some(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+                None => Task::none(),
+            },
             Message::Report(report) => match report {
                 Ok(report) => iced::clipboard::write(report),
                 Err(e) => {
@@ -814,6 +891,7 @@ impl Window {
                 self.size = size;
                 self.width = size.width;
                 let pane = if self.narrow() {
+                    self.sidebar.hidden();
                     size.width
                 } else {
                     size.width - sidebar::WIDTH - list::WIDTH - list::LINE
@@ -924,9 +1002,9 @@ impl Window {
                 self.counted(&account);
                 task
             }
-            message @ sidebar::Message::Frame(_) => {
-                self.sidebar.update(message).map(Message::Sidebar)
-            }
+            message @ (sidebar::Message::Frame(_)
+            | sidebar::Message::Over(_)
+            | sidebar::Message::Left(_)) => self.sidebar.update(message).map(Message::Sidebar),
         }
     }
 
@@ -1220,6 +1298,7 @@ impl Window {
             states: &self.states,
             clock: self.clock,
             agents_on: self.agents_on,
+            appearance: self.appearance,
             still: self.still(),
             pose: self.sheet_pose(),
             asides: self.reader.asides(),
@@ -1254,6 +1333,7 @@ impl Window {
                 .shown()
                 .and_then(|shown| self.sending.going_in(&shown.account, shown.conversation)),
             still: self.still(),
+            unasked: self.unasked().is_some(),
         }
     }
 
@@ -1298,6 +1378,34 @@ impl Window {
         match account {
             Some(a) => window::search_in(self.lang, a.name.as_str()),
             None => window::SEARCH.get(self.lang).to_owned(),
+        }
+    }
+
+    /// `g`, then a place's key (section 12): what pressing that place in
+    /// the sidebar does, and nothing where the account shown has no such
+    /// place. `g` is forgotten at the next key and after [`GO_WAIT`]:
+    /// the key then does what it does without it.
+    fn go_key(&mut self, go: Go, otherwise: Option<Message>) -> Task<Message> {
+        let now = self.pace.now();
+        let waited = self
+            .going
+            .take()
+            .is_some_and(|since| now.saturating_duration_since(since) < GO_WAIT);
+        // The picker or the Trash's sheet has the keyboard.
+        let go = if self.triage_modal() { Go::Other } else { go };
+        match go {
+            Go::Wait => {
+                self.going = Some(now);
+                Task::none()
+            }
+            Go::To(place) if waited => {
+                if self.sidebar.has(self.side_context(self.look()), place) {
+                    self.on_sidebar(sidebar::Message::Place(place))
+                } else {
+                    Task::none()
+                }
+            }
+            Go::To(_) | Go::Other => otherwise.map_or_else(Task::none, |m| self.update(m)),
         }
     }
 

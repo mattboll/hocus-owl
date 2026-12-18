@@ -16,7 +16,9 @@ use owl_window::list::{self, Place, Spot};
 use owl_window::triage::{Key, Msg};
 use owl_window::{Message, Window, search};
 
-use crate::common::{Bench, FakeDaemon, Linked, id, linked_at, press, run, up_to_date};
+use crate::common::{
+    Bench, FakeDaemon, Linked, conversations, id, linked_at, press, up_to_date, update,
+};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 
@@ -42,24 +44,6 @@ async fn world_at(bench: &Bench, clock: Clock) -> (Window, FakeDaemon, Linked) {
         clock,
     )
     .await
-}
-
-async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
-}
-
-fn conversations(window: &Window) -> Vec<ConversationId> {
-    window
-        .list()
-        .listing()
-        .entries
-        .iter()
-        .filter_map(|e| match e.kind {
-            EntryKind::Conversation { id, .. } => Some(id),
-            EntryKind::Fold(_) => None,
-        })
-        .collect()
 }
 
 /// The gestures asked: their kind, conversations and time to come back.
@@ -641,7 +625,8 @@ async fn the_trash_asks_first_and_sends_only_after_its_button() {
         )
         .await;
     }
-    press(&mut window, "Corbeille").await;
+    // By its node: the sidebar's place says "Corbeille" too.
+    click_node(&mut window, "list:batch:trash").await;
     assert_eq!(window.trash_ask().map(|a| (a.n, a.gmail)), Some((3, true)));
     assert!(shows(
         &window,

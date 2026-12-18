@@ -17,7 +17,7 @@ use crate::clock::Clock;
 use crate::fonts;
 use crate::states::{AccountState, Said};
 use crate::theme::Look;
-use crate::triage::Act;
+use crate::triage::{Act, Tools};
 use crate::ui::{self, Icon, line::Mark, message_head::INDENT, suspect::CODE};
 
 /// What the view reads besides the reader.
@@ -44,6 +44,9 @@ pub struct Cx<'a> {
     /// The desktop's reduced motion: a still spinner, no carry after a
     /// flick.
     pub still: bool,
+    /// The window opened the conversation by itself after a gesture, and
+    /// it is not his yet: his first press or scroll in it is said.
+    pub unasked: bool,
 }
 
 impl Cx<'_> {
@@ -177,7 +180,8 @@ impl Reader {
             shown.mails.iter().map(|m| m.read.id),
             Msg::Settled,
         )
-        .opening(shown.to_read.filter(|_| shown.opening));
+        .opening(shown.to_read.filter(|_| shown.opening))
+        .on_touched(cx.unasked.then_some(Msg::Touched));
         let mut layers = stack![scroll].width(Length::Fill).height(Length::Fill);
         if let Some(status) = self.status(cx) {
             layers = layers.push(
@@ -343,14 +347,21 @@ impl Reader {
 
     /// The toolbar (`.rtool`, S40): the triage, flat. "Plus tard" (its
     /// picker hangs under it), "Ranger" (or "Remettre dans la boîte" out
-    /// of the inbox, "Restaurer" out of the trash) and "Non lu", then "Pas
-    /// pour les agents", pressed when set apart by hand. Writing is at the
-    /// foot; "Texte brut" is its key `t` alone.
+    /// of the inbox), "Non lu", "Corbeille" (S53) and "Spam", or
+    /// "Remettre" alone in the Trash (S52); then "Pas pour les agents",
+    /// pressed when set apart by hand. Writing is at the foot; "Texte
+    /// brut" is its key `t` alone.
+    ///
+    /// The six hold on one line in a 1280 px window, where the pane is
+    /// 647 px wide (decided 2026-12-17): no room between the buttons (the
+    /// mockup's `.rtool` has 2 px), each one 10 px of margin a side (its
+    /// `.tb` has 12). In French they need about 622 px: the bar wraps
+    /// where the window is under about 1256 px.
     fn toolbar<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
         let Some(shown) = &self.shown else {
             return Space::new().into();
         };
-        let mut tools = row![].spacing(2).align_y(Alignment::Center);
+        let mut tools = row![].align_y(Alignment::Center);
         let vsep = || {
             // `.vsep`: 1 px, 4 px of room each side.
             let div = cx.look.t.div;
@@ -364,16 +375,23 @@ impl Reader {
         };
         if let Some(row) = shown.read.as_ref().and_then(|r| r.row.as_ref()) {
             let lang = cx.lang;
-            // In Spam: "Pas un spam", "Non lu" (spam.md, section 5).
-            let spam = row.spam;
-            if spam {
-                tools = tools.push(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::NOT_SPAM.get(lang))
-                        .key(crate::shortcut::SPAM)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::NotSpam))),
-                );
-            }
-            if !row.trashed && !spam && cx.offers.later {
+            let offered = Tools::of(row, cx.offers);
+            let tool = |a: Act| {
+                let face = a.face(lang);
+                let button = match a {
+                    // One word on the button, its gesture in its tip.
+                    Act::Spam => {
+                        ui::tool_button(cx.look, face.icon, triage::SPAM.get(lang)).tip(face.words)
+                    }
+                    _ => ui::tool_button(cx.look, face.icon, face.words),
+                }
+                .on_press_maybe(cx.linked.then_some(Msg::Act(a)));
+                match face.key {
+                    Some(key) => button.key(key),
+                    None => button,
+                }
+            };
+            if offered.later {
                 let later =
                     ui::tool_button(cx.look, Icon::Clock, owl_words::later::TITLE.get(lang))
                         .key(crate::shortcut::LATER)
@@ -390,52 +408,24 @@ impl Reader {
                     Msg::Later(crate::later::Msg::Close),
                 ));
             }
-            let first = if spam {
-                None
-            } else if row.trashed {
-                Some(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::UNTRASH.get(lang))
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Untrash))),
-                )
-            } else if !row.inbox {
-                Some(
-                    ui::tool_button(cx.look, Icon::Inbox, triage::TO_INBOX.get(lang))
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::ToInbox))),
-                )
-            } else if cx.offers.archive {
-                Some(
-                    ui::tool_button(cx.look, Icon::Archive, triage::ARCHIVE.get(lang))
-                        .key(crate::shortcut::ARCHIVE)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Archive))),
-                )
-            } else {
-                None
-            };
-            if let Some(first) = first {
-                tools = tools.push(first);
+            for act in offered.bar() {
+                tools = tools.push(tool(act));
             }
-            tools = tools.push(
-                ui::tool_button(cx.look, Icon::Unread, triage::UNREAD.get(lang))
-                    .key(crate::shortcut::unread(lang))
-                    .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Unread))),
-            );
-            if !spam && !row.trashed && cx.offers.spam {
-                tools = tools.push(
-                    ui::tool_button(cx.look, Icon::Spam, triage::SPAM.get(lang))
-                        .tip(triage::REPORT_SPAM.get(lang))
-                        .key(crate::shortcut::SPAM)
-                        .on_press_maybe(cx.linked.then_some(Msg::Act(Act::Spam))),
-                );
-            }
-            tools = tools.push(vsep());
         }
+        let triage = shown.read.as_ref().is_some_and(|r| r.row.is_some());
         let by_hand = shown.read.as_ref().is_some_and(|r| r.by_hand);
         let mut apart = ui::tool_button(cx.look, Icon::Shield, words::NOT_FOR_AGENTS.get(cx.lang))
             .pressed(by_hand || self.popover);
         if cx.linked {
             apart = apart.on_press(Msg::Apart);
         }
-        tools = tools.push(apart);
+        // The separator goes to the next line with the button after it,
+        // never left at the end of the triage's.
+        tools = if triage {
+            tools.push(row![vsep(), apart].align_y(Alignment::Center))
+        } else {
+            tools.push(apart)
+        };
         // `.rtool` wraps when the pane is narrow.
         container(tools.wrap().vertical_spacing(2))
             .width(Length::Fill)

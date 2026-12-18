@@ -12,7 +12,7 @@ use owl_window::sheets;
 use owl_window::theme::Scheme;
 use owl_words::Lang;
 
-use crate::common::{Bench, run, simulator, travail_window};
+use crate::common::{Bench, id, run, simulator, travail_window};
 use crate::reader::scene;
 
 const FR: Lang = Lang::French;
@@ -221,6 +221,135 @@ async fn the_phishing_mail_says_both_checks_and_its_links_real_targets() {
     assert_eq!(Some(status.name.as_str()), focused.url());
 }
 
+/// An account's settings for a screen reader (section 4): a button after
+/// each room, in the order it reads them, there whether its gear shows or
+/// not; pressed, its account's sheet, the account shown left as it was.
+#[tokio::test]
+async fn each_room_is_followed_by_its_settings_button() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    bench.seed_world("perso", "alex.martin@example.com");
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    let (tree, _) = window.accessible();
+    let side = find(&tree, "sidebar");
+    let keys: Vec<&str> = side.children.iter().map(|n| n.key.as_str()).collect();
+    let rooms = under(side, "room:");
+    assert_eq!(rooms.len(), 3, "{}", tree.dump());
+    for room in rooms {
+        let account = room.key.trim_start_matches("room:");
+        let at = keys.iter().position(|k| *k == room.key).unwrap();
+        assert_eq!(keys[at + 1], format!("settings:{account}"), "{keys:?}");
+    }
+    // No gear shows on Perso, which is not the account shown: its button
+    // is there all the same.
+    assert_eq!(window.sidebar().over(), None);
+    let gear = find(&tree, "settings:perso");
+    assert_eq!(
+        (gear.role, gear.name.as_str()),
+        (Role::Button, "Régler Perso")
+    );
+    assert!(gear.acts.contains(&Act::Click));
+    // The line that said it under the accounts is gone.
+    assert!(tree.find("settings").is_none(), "{}", tree.dump());
+
+    clicked(&mut window, "settings:perso").await;
+    let sheet = window.sheets().settings().expect("Perso's settings");
+    assert_eq!(sheet.account(), &id("perso"));
+    assert_eq!(window.current(), Some(&id("travail")));
+    let (tree, _) = window.accessible();
+    assert_eq!(find(&tree, "room:travail").selected, Some(true));
+}
+
+/// The settings' three parts for a screen reader (section 9): tabs named
+/// by their titles, the one shown selected, what it holds in a panel
+/// named as it is; "Tous les comptes" a group under each. A press on a
+/// tab shows its part, and so does a refusal of what it holds.
+#[tokio::test]
+async fn the_settings_parts_are_tabs_and_the_one_shown_is_selected() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    send(
+        &mut window,
+        Message::Sheet(sheets::Msg::OpenSettings(id("travail"))),
+    )
+    .await;
+    // Each part's title, and a control it alone holds.
+    let parts = [
+        ("Le compte", "settings:name"),
+        ("Écrire", "settings:display-name"),
+        ("Les agents", "settings:read"),
+    ];
+    for (shown, (title, holds)) in parts.into_iter().enumerate() {
+        clicked(&mut window, &format!("settings:part:{shown}")).await;
+        let (tree, _) = window.accessible();
+        let tabs = find(&tree, "settings:parts");
+        assert_eq!(tabs.role, Role::TabList);
+        let said: Vec<_> = tabs
+            .children
+            .iter()
+            .map(|t| (t.role, t.name.as_str(), t.selected, t.set))
+            .collect();
+        let expected: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .map(|(n, (title, _))| (Role::Tab, *title, Some(n == shown), Some((n + 1, 3))))
+            .collect();
+        assert_eq!(said, expected);
+        let panel = find(&tree, "settings:part");
+        assert_eq!((panel.role, panel.name.as_str()), (Role::TabPanel, title));
+        for (_, other) in parts {
+            assert_eq!(
+                under(panel, other).len(),
+                usize::from(other == holds),
+                "{other} in {title}:\n{}",
+                tree.dump()
+            );
+        }
+        // What holds for every account, whatever the part.
+        let all = find(&tree, "settings:all-accounts");
+        assert_eq!(
+            (all.role, all.name.as_str()),
+            (Role::Group, "Tous les comptes")
+        );
+        assert_eq!(under(all, "settings:switch").len(), 1);
+        let appearance = find(&tree, "settings:appearance");
+        assert_eq!(
+            (appearance.role, appearance.name.as_str()),
+            (Role::RadioGroup, "Apparence")
+        );
+        let choices: Vec<(&str, Option<bool>)> = under(all, "settings:appearance")[0]
+            .children
+            .iter()
+            .map(|c| (c.name.as_str(), c.checked))
+            .collect();
+        assert_eq!(
+            choices,
+            [
+                ("Comme le bureau", Some(true)),
+                ("Clair", Some(false)),
+                ("Sombre", Some(false))
+            ]
+        );
+        every_control_is_named(&tree);
+    }
+
+    // A refusal shows the part that holds what was asked: a sender's,
+    // come while "Le compte" is shown.
+    clicked(&mut window, "settings:part:0").await;
+    let refused = window.sheets().answering(sheets::Answer::Setting(
+        sheets::Setting::Senders(Vec::new()),
+        Err(owl_link::Problem::new("bad_setting", "x")),
+    ));
+    send(&mut window, Message::Sheet(refused)).await;
+    let (tree, _) = window.accessible();
+    let panel = find(&tree, "settings:part");
+    assert_eq!(panel.name, "Les agents");
+    assert_eq!(under(panel, "settings:refusal").len(), 1, "{}", tree.dump());
+}
+
 #[tokio::test]
 async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     let bench = Bench::new();
@@ -249,6 +378,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         [
             ("Lire, titre de niveau 2", Some(2)),
             ("Chercher, titre de niveau 2", Some(2)),
+            ("Aller, titre de niveau 2", Some(2)),
             ("Trier, titre de niveau 2", Some(2)),
             ("Écrire, titre de niveau 2", Some(2))
         ]
@@ -261,6 +391,20 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         tree.dump()
     );
     assert!(keys.children.iter().any(|n| n.name == "?, ces raccourcis"));
+    // The open account's settings, after the accounts' keys.
+    let names: Vec<&str> = keys.children.iter().map(|n| n.name.as_str()).collect();
+    let accounts = names
+        .iter()
+        .position(|n| *n == "Alt+1 Alt+2, changer de compte");
+    assert!(accounts.is_some(), "{names:?}");
+    assert_eq!(
+        accounts.and_then(|at| names.get(at + 1)),
+        Some(&"Ctrl+,, régler le compte ouvert")
+    );
+    // `g`, then the place's key, each place by its own name.
+    for line in ["g i, Boîte de réception", "g #, Corbeille", "g !, Spam"] {
+        assert!(keys.children.iter().any(|n| n.name == line), "{line}");
+    }
     // "Fermer", pressed by a screen reader.
     let close = acts
         .on
@@ -340,8 +484,7 @@ async fn triage_s_controls_have_names() {
         .map(|n| n.name.as_str())
         .collect();
     assert!(
-        tools == ["Lire et ranger", "Plus tard", "Marquer lu"]
-            || tools == ["Lire et ranger", "Plus tard", "Non lu, garder en haut"],
+        tools == ["Ranger", "Plus tard", "Lu"] || tools == ["Ranger", "Plus tard", "Non lu"],
         "{tools:?}"
     );
 
@@ -362,7 +505,7 @@ async fn triage_s_controls_have_names() {
     let buttons: Vec<&str> = bar.children.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(
         buttons,
-        ["Lire et ranger", "Lu", "Plus tard", "Corbeille", "Décocher"]
+        ["Ranger", "Lu", "Plus tard", "Corbeille", "Décocher"]
     );
 
     // The reader's tools, then a toast.
@@ -389,7 +532,13 @@ async fn triage_s_controls_have_names() {
     // The triage on top (S40), writing at the foot.
     assert_eq!(
         tools,
-        ["Plus tard", "Ranger", "Non lu", "Pas pour les agents"],
+        [
+            "Plus tard",
+            "Ranger",
+            "Non lu",
+            "Corbeille",
+            "Pas pour les agents"
+        ],
         "{tools:?}"
     );
     let writing: Vec<&str> = find(&tree, "reader:writing")
@@ -642,7 +791,7 @@ fn every_control_is_named(tree: &Tree) {
     for node in tree.all() {
         if matches!(
             node.role,
-            Role::Button | Role::ToggleButton | Role::CheckBox | Role::RadioButton
+            Role::Button | Role::ToggleButton | Role::CheckBox | Role::RadioButton | Role::Tab
         ) {
             assert!(
                 !node.name.trim().is_empty(),

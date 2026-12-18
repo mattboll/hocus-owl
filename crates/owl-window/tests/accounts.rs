@@ -288,7 +288,7 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
     );
 
     // "Pas maintenant": the copy waits, its banner says so.
-    w.click(words::NOT_NOW.get(FR));
+    w.click(sheet::NOT_NOW.get(FR));
     assert!(!w.window.sheets().is_open());
     // The accounts' event may come after the sheet's close.
     w.until("the account shown", |w| w.current() == Some(&id("perso")))

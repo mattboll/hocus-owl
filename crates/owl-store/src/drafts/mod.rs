@@ -290,6 +290,50 @@ impl From<GestureError> for DraftError {
     }
 }
 
+/// What its composer closing on a draft does (`drafts.at_close`, section
+/// 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AtClose {
+    /// The user's: it ends when it is empty, and is kept otherwise.
+    EndsEmpty,
+    /// It stays whatever it holds: an agent's, and one the user asked to
+    /// send or to discard.
+    Stays,
+    /// Its composer closed on it empty: a composer still on it brings it
+    /// back.
+    Ended,
+}
+
+impl AtClose {
+    fn as_str(self) -> &'static str {
+        match self {
+            AtClose::EndsEmpty => "ends_empty",
+            AtClose::Stays => "stays",
+            AtClose::Ended => "ended",
+        }
+    }
+}
+
+/// Whether a row of `drafts` is empty (section 4): nothing of the user's
+/// own is in it. Every recipient is one its opening put (a reply's), the
+/// subject and the text are blank or still as the opening put them (a
+/// reply's "Re: " and quote), and every file on it is the opening's (a
+/// forward's): what he took off does not count, what he added or rewrote
+/// does. De, the signature and the format are not read. Never so for a
+/// draft that stays whatever it holds.
+pub(super) const EMPTY: &str = "
+    at_close = 'ends_empty'
+    AND NOT EXISTS (SELECT 1 FROM json_each(to_list) WHERE value NOT IN
+                        (SELECT value FROM json_each(coalesce(opening_to, '[]'))))
+    AND NOT EXISTS (SELECT 1 FROM json_each(cc_list) WHERE value NOT IN
+                        (SELECT value FROM json_each(coalesce(opening_cc, '[]'))))
+    AND NOT EXISTS (SELECT 1 FROM json_each(bcc_list) WHERE value NOT IN
+                        (SELECT value FROM json_each(coalesce(opening_bcc, '[]'))))
+    AND (trim(subject, char(9, 10, 13, 32)) = '' OR subject IS opening_subject)
+    AND (trim(text, char(9, 10, 13, 32)) = '' OR text IS opening_text)
+    AND NOT EXISTS (SELECT 1 FROM draft_attachments
+                    WHERE draft = drafts.id AND opening = 0)";
+
 fn json<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|e| StoreError::Sqlite {
         doing: "writing a draft's JSON",
@@ -430,7 +474,9 @@ impl Store {
     /// A new draft: the window's (no record: the user's uploads are
     /// `save_draft`), or an agent's `create_draft`, checked as its
     /// gestures are (the right, set apart, the pace) and recorded to be
-    /// uploaded. The user's opens in the composer; an agent's waits closed.
+    /// uploaded. The user's opens in the composer, and its fields are kept
+    /// as its opening's: empty until he puts something of his own in it
+    /// (section 4). An agent's waits closed, and stays.
     pub fn create_draft<R: CurrentRights>(
         &mut self,
         who: &Who,
@@ -480,9 +526,9 @@ impl Store {
                 .ok_or(Refusal::NoSuchMessage(id))?,
             None => (None, None),
         };
-        let state = match who.actor {
-            Actor::User => DraftState::Open,
-            Actor::Agent(_) => DraftState::Closed,
+        let (state, at_close) = match who.actor {
+            Actor::User => (DraftState::Open, AtClose::EndsEmpty),
+            Actor::Agent(_) => (DraftState::Closed, AtClose::Stays),
         };
         let f = &new.fields;
         let at_now = now();
@@ -490,9 +536,13 @@ impl Store {
             "INSERT INTO drafts (origin, mode, conversation_gm_thrid, conversation_root,
                                  answered_gm_msgid, answered_message_id, from_name, from_address,
                                  to_list, cc_list, bcc_list, subject, text, in_reply_to,
-                                 reference_list, state, created_at, saved_at, signed, formats)
+                                 reference_list, state, created_at, saved_at, signed, formats,
+                                 at_close, opening_to, opening_cc, opening_bcc,
+                                 opening_subject, opening_text)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?17, ?18, ?19)",
+                     ?17, ?17, ?18, ?19, ?20,
+                     iif(?21, ?9, NULL), iif(?21, ?10, NULL), iif(?21, ?11, NULL),
+                     iif(?21, ?12, NULL), iif(?21, ?13, NULL))",
             params![
                 who.actor.to_string(),
                 new.mode.as_str(),
@@ -513,6 +563,8 @@ impl Store {
                 at_now,
                 f.signed,
                 f.formats,
+                at_close.as_str(),
+                who.actor == Actor::User,
             ],
         )
         .map_err(err("writing a draft"))?;
@@ -543,13 +595,16 @@ impl Store {
 
     /// The user's `draft_save`: the whole draft, committed before the
     /// answer. Nothing changed, nothing is written; a change makes an
-    /// agent's draft the user's.
+    /// agent's draft the user's. A draft that ended when its composer
+    /// closed on it empty is open again first: a composer still on it
+    /// (the closing was not its own) loses nothing typed since.
     pub fn save_draft(&mut self, draft: DraftId, fields: &DraftFields) -> Result<i64, DraftError> {
         check_text(fields)?;
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's save"))?;
+        revive(&tx, draft)?;
         live(&tx, draft)?;
         if write_fields(&tx, draft, fields, true)? {
             add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
@@ -701,29 +756,38 @@ impl Store {
     }
 
     /// The composer opened or closed on the draft: `open` and `closed`
-    /// only; a draft in another state keeps it.
+    /// only; a draft in another state keeps it. Closed empty, the draft
+    /// ends here instead (section 4): a version of it on the server goes
+    /// to the Trash, and opened again it is as it was, open and empty.
     pub fn set_draft_open(&mut self, draft: DraftId, open: bool) -> Result<i64, DraftError> {
-        let (from, to) = match open {
-            true => (DraftState::Closed, DraftState::Open),
-            false => (DraftState::Open, DraftState::Closed),
-        };
         let tx = self
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's opening"))?;
-        row(&tx, draft)?;
-        let moved = tx
-            .execute(
-                "UPDATE drafts SET state = ?3 WHERE id = ?1 AND state = ?2",
-                params![draft.0, from.as_str(), to.as_str()],
-            )
-            .map_err(StoreError::sqlite("opening a draft"))?;
-        if moved > 0 {
-            add_draft_change(&tx, ChangeKind::Draft, draft, None)?;
-        }
+        set_open(&tx, draft, open)?;
         tx.commit()
             .map_err(StoreError::sqlite("committing a draft's opening"))?;
         Ok(last_seq(&self.db)?)
+    }
+
+    /// Every draft left open, closed as [`Store::set_draft_open`] closes
+    /// one: for whoever knows that no composer is on any (the background
+    /// process, as a store opens; section 4). How many.
+    pub fn close_open_drafts(&mut self) -> Result<usize, DraftError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting the open drafts' closing"))?;
+        let open: Vec<i64> = tx
+            .prepare("SELECT id FROM drafts WHERE state = 'open' ORDER BY id")
+            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+            .map_err(StoreError::sqlite("reading the drafts left open"))?;
+        for draft in &open {
+            set_open(&tx, DraftId(*draft), false)?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("committing the open drafts' closing"))?;
+        Ok(open.len())
     }
 
     /// A file attached: its bytes copied into the store at once (rule 1),
@@ -737,9 +801,33 @@ impl Store {
         mime_type: &str,
         bytes: &[u8],
     ) -> Result<DraftAttachmentId, DraftError> {
+        self.attach_file(Some(by), draft, name, mime_type, bytes)
+    }
+
+    /// A file the draft opens with (a forward's): kept as [`Store::attach`]
+    /// keeps one, but not the user's own: it leaves the draft empty.
+    pub fn attach_opening(
+        &mut self,
+        draft: DraftId,
+        name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<DraftAttachmentId, DraftError> {
+        self.attach_file(None, draft, name, mime_type, bytes)
+    }
+
+    /// The file kept on the draft: `by`'s change, or the opening's own.
+    fn attach_file(
+        &mut self,
+        by: Option<&Actor>,
+        draft: DraftId,
+        name: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<DraftAttachmentId, DraftError> {
         let attaching = |db: &Connection| -> Result<(), DraftError> {
             let row = live(db, draft)?;
-            if let Actor::Agent(_) = by {
+            if let Some(by @ Actor::Agent(_)) = by {
                 agents_own(&row, by)?;
             }
             Ok(())
@@ -752,15 +840,26 @@ impl Store {
             .map_err(StoreError::sqlite("starting an attachment"))?;
         attaching(&tx)?;
         tx.execute(
-            "INSERT INTO draft_attachments (draft, blob, name, type, size, position)
+            "INSERT INTO draft_attachments (draft, blob, name, type, size, position, opening)
              VALUES (?1, ?2, ?3, ?4, ?5,
                      (SELECT coalesce(max(position), -1) + 1 FROM draft_attachments
-                      WHERE draft = ?1))",
-            params![draft.0, hash, name, mime_type, bytes.len() as i64],
+                      WHERE draft = ?1),
+                     ?6)",
+            params![
+                draft.0,
+                hash,
+                name,
+                mime_type,
+                bytes.len() as i64,
+                by.is_none()
+            ],
         )
         .map_err(StoreError::sqlite("attaching a file"))?;
         let id = DraftAttachmentId(tx.last_insert_rowid());
-        changed(&tx, draft, by)?;
+        match by {
+            Some(by) => changed(&tx, draft, by)?,
+            None => add_draft_change(&tx, ChangeKind::Draft, draft, None)?,
+        }
         tx.commit()
             .map_err(StoreError::sqlite("committing an attachment"))?;
         Ok(id)
@@ -1093,6 +1192,25 @@ fn changed(tx: &Transaction<'_>, draft: DraftId, by: &Actor) -> Result<(), Store
     add_draft_change(tx, ChangeKind::Draft, draft, None)
 }
 
+/// The draft is the user's to keep, whatever it holds: he asked to send it
+/// or to discard it. Brought back, it no longer ends when its composer
+/// closes on it empty.
+pub(super) fn stays(tx: &Transaction<'_>, draft: DraftId) -> Result<(), StoreError> {
+    tx.execute(
+        "UPDATE drafts SET at_close = ?2 WHERE id = ?1",
+        params![draft.0, AtClose::Stays.as_str()],
+    )
+    .map(|_| ())
+    .map_err(StoreError::sqlite("keeping a draft"))
+}
+
+/// Whether something of the draft is in the server's Drafts, or may yet
+/// be: a version there, an upload on its way that may still land, or one
+/// that went unanswered and may have left its copy (#236).
+fn may_be_on_server(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    Ok(on_server(db, draft)? || upload_out(db, draft)? || copy_unknown(db, draft)?)
+}
+
 /// Whether any of the draft is on the server: a base, or a version there.
 fn on_server(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
     db.query_row(
@@ -1232,6 +1350,8 @@ fn discard(
     draft: DraftId,
 ) -> Result<(RecordId, bool), StoreError> {
     supersede(tx, draft)?;
+    // Annuler brings back a draft that stays.
+    stays(tx, draft)?;
     set_draft_state(tx, draft, DraftState::Discarded)?;
     let record = insert_draft_record(
         tx,
@@ -1243,9 +1363,9 @@ fn discard(
     )?;
     // A draft never on the server has nothing to move to its Trash: its
     // record is done at once, so it never waits, nor holds back the records
-    // after it (#112). Annuler still brings the draft back. An upload on
-    // its way may still land there: the record then waits behind it.
-    let local = !on_server(tx, draft)? && !upload_out(tx, draft)?;
+    // after it (#112). Annuler still brings the draft back. Else the
+    // record waits, for the sender to look.
+    let local = !may_be_on_server(tx, draft)?;
     if local {
         set_state(tx, record, RecordState::Done)?;
         add_draft_change(tx, ChangeKind::Draft, draft, Some(record))?;
@@ -1264,6 +1384,132 @@ fn upload_out(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
         |r| r.get(0),
     )
     .map_err(StoreError::sqlite("reading a draft's uploads"))
+}
+
+/// Whether a copy of the draft may be in Drafts unknown to the store: a
+/// version built here that the server never confirmed, though its upload
+/// went (an `APPEND` whose answer was lost, its record ended since; #236).
+/// One whose upload was cancelled before it went left nothing there.
+fn copy_unknown(db: &Connection, draft: DraftId) -> Result<bool, StoreError> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM draft_versions v JOIN journal j ON j.id = v.record
+                        WHERE v.draft = ?1 AND v.written = 'here' AND v.state = 'local'
+                          AND j.state IN ('sending', 'checking', 'done', 'refused'))",
+        params![draft.0],
+        |r| r.get(0),
+    )
+    .map_err(StoreError::sqlite("reading a draft's unconfirmed uploads"))
+}
+
+/// The composer opened or closed on the draft, in `tx`: between `open` and
+/// `closed` only, and a draft closed empty ends here (section 4).
+fn set_open(tx: &Transaction<'_>, draft: DraftId, open: bool) -> Result<(), DraftError> {
+    row(tx, draft)?;
+    if !open && end_empty(tx, draft)? {
+        return Ok(());
+    }
+    let (from, to) = match open {
+        true => (DraftState::Closed, DraftState::Open),
+        false => (DraftState::Open, DraftState::Closed),
+    };
+    let moved = tx
+        .execute(
+            "UPDATE drafts SET state = ?3 WHERE id = ?1 AND state = ?2",
+            params![draft.0, from.as_str(), to.as_str()],
+        )
+        .map_err(StoreError::sqlite("opening a draft"))?;
+    if moved > 0 {
+        add_draft_change(tx, ChangeKind::Draft, draft, None)?;
+    }
+    if open {
+        revive(tx, draft)?;
+    }
+    Ok(())
+}
+
+/// The composer closed on an open draft that is empty: it ends here, and
+/// whether it did. Its uploads still waiting are cancelled. A version of
+/// it in the server's Drafts, or one that may be, goes to the Trash as a
+/// discarded draft's does: a `discard_draft` of the user's, waiting at
+/// once. Not undoable: he did not ask it, and the composer still on the
+/// draft brings it back ([`revive`]).
+fn end_empty(tx: &Transaction<'_>, draft: DraftId) -> Result<bool, StoreError> {
+    let ended = tx
+        .execute(
+            &format!(
+                "UPDATE drafts SET state = 'discarded', at_close = ?2
+                 WHERE id = ?1 AND state = 'open' AND {EMPTY}"
+            ),
+            params![draft.0, AtClose::Ended.as_str()],
+        )
+        .map_err(StoreError::sqlite("ending an empty draft"))?;
+    if ended == 0 {
+        return Ok(false);
+    }
+    supersede(tx, draft)?;
+    let record = match may_be_on_server(tx, draft)? {
+        true => {
+            let record = insert_draft_record(
+                tx,
+                &Who::user(),
+                GestureKind::DiscardDraft,
+                draft,
+                None,
+                Undoable::No,
+            )?;
+            set_state(tx, record, RecordState::Waiting)?;
+            Some(record)
+        }
+        false => None,
+    };
+    add_draft_change(tx, ChangeKind::Draft, draft, record)?;
+    tracing::info!(
+        draft = draft.0,
+        record = record.map(|r| r.0),
+        "an empty draft ended as its composer closed"
+    );
+    Ok(true)
+}
+
+/// A draft that ended because its composer closed on it empty, open again
+/// as it was. The record that takes its versions to the Trash is cancelled
+/// while it waits: they stay the draft's. Gone or on their way there, the
+/// draft has no base, and its next upload is a new draft.
+fn revive(tx: &Transaction<'_>, draft: DraftId) -> Result<(), StoreError> {
+    let back = tx
+        .execute(
+            "UPDATE drafts SET state = 'open', at_close = ?2
+             WHERE id = ?1 AND state = 'discarded' AND at_close = ?3",
+            params![
+                draft.0,
+                AtClose::EndsEmpty.as_str(),
+                AtClose::Ended.as_str()
+            ],
+        )
+        .map_err(StoreError::sqlite("opening an ended draft again"))?;
+    if back == 0 {
+        return Ok(());
+    }
+    let closing: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT id, state FROM journal
+             WHERE kind = 'discard_draft' AND json_extract(args, '$.draft') = ?1
+             ORDER BY id DESC LIMIT 1",
+            params![draft.0],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::sqlite("reading an ended draft's record"))?;
+    match closing.map(|(id, state)| (RecordId(id), RecordState::parse(&state))) {
+        Some((id, Some(RecordState::Recorded | RecordState::Waiting))) => cancel(tx, id)?,
+        Some((_, Some(RecordState::Sending | RecordState::Checking | RecordState::Done))) => {
+            server::base_to(tx, draft, None, true)?;
+        }
+        // None, or one that took nothing to the Trash: an earlier discard
+        // refused, cancelled or undone.
+        _ => {}
+    }
+    add_draft_change(tx, ChangeKind::Draft, draft, None)
 }
 
 /// The draft ends here: discarded, its uploads still waiting cancelled.

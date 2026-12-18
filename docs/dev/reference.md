@@ -276,6 +276,17 @@ changed; an `outbox` event carries its `sent_copy` (a plain server's copy
 still owed, `pending` or `appending`: an uncertain send asks at once, and
 "Envoyé ; copie dans Envoyés pas encore faite"). Its tests: the daemon's `drafts::` (on the Gmail bench with the
 responder, and a plain account on Dovecot with the responder on 587).
+Which connection's composer is on which draft is the daemon's
+(`src/drafts/held.rs`, in memory): a connection that ends closes the
+drafts it held, and a store that opens closes those a run before left
+open (`Store::close_open_drafts`, in the writer). A window that outlived
+that closing takes its draft back when its link is back
+(`composer::Msg::Relinked`: `draft_open` named, then a save), and the
+store brings back a draft that ended empty, opened again or saved. Its
+tests: the daemon's `left_open::`, on a seeded store without a server (the
+window killed there is a process the test starts, which says hello as the
+window does: the real one needs a display), and the window's
+`composer::the_link_back_…`.
 
 ## The copy's tests and its rate
 
@@ -756,6 +767,15 @@ judged on screenshots, both themes and languages, on the mockup's world:
 OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots:: --run-ignored only
 ```
 
+A test presses a key through `tests/keyboard.rs` (`Layout::French.typing("#")`,
+`holding`, `at`, `locked`, `keypad`, `named`), never with an event written
+by hand: a press names two keys, the one its place types alone (`key`)
+and the one typed (`modified_key`), and they differ for every key behind
+Shift, AltGr or Num Lock. With Ctrl held, the press carries the text xkb
+gives: a control character for a letter, the comma itself for `,`, which
+a focused field types. The window reads every key in one place,
+`Stroke::of` (`app/keys.rs`).
+
 ## Motion
 
 What moves (opening.md section 6) is timed in the kit's `ui::motion`
@@ -833,6 +853,18 @@ whose words show but not its key takes `.tip_key`; the keys live in
 (`Message::ComposerKey`), a button reached is the composer's own focus
 (`ui::ringed`). Tests: `accessible::every_control…`,
 `composer::tab_goes…`, `shots::tips`.
+
+A room's gear (window-reading.md, section 4) shows on the account shown
+and under the pointer. The room's layout follows the pointer (its marks
+make room for the gear), which iced's `hover` cannot do: the sidebar
+keeps which room the pointer is on (`sidebar::Message::Over`, `Left`,
+from the room's `mouse_area`). Outside the composer, Tab walks the
+reader's links only and no room takes the keyboard's focus: screen
+readers reach every gear, after its room, and the keyboard opens the
+open account's settings with Ctrl+`,` (`Message::SettingsKey`, read with
+the other keys in `app/keys.rs`). Tests: `sidebar::a_room_s_gear…`,
+`accessible::each_room…`, `keys::ctrl_and_a_comma…`; screenshots
+`shots::the_room_s_gear`.
 
 ## read_only::
 

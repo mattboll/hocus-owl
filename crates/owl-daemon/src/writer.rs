@@ -225,6 +225,15 @@ impl Writer {
                     let _ = opened_tx.send(Err(e.to_string()));
                     return;
                 }
+                // No composer is on a draft of a store that opens: one
+                // left open is a run's that ended, closed as its composer
+                // would have (writing.md, section 4). Not closed, it stays
+                // in Brouillons: nothing is lost.
+                match store.close_open_drafts() {
+                    Ok(0) => {}
+                    Ok(drafts) => tracing::info!(drafts, "drafts left open: closed"),
+                    Err(e) => tracing::error!(error = %e, "closing the drafts left open"),
+                }
                 let changed = Changed {
                     account: &id,
                     seq: &seq_tx,

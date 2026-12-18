@@ -10,14 +10,16 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use owl_bench::{Command, Helper, Locale, Sandbox};
+use owl_bench::{Command, Locale, Sandbox};
 use owl_imap::{Owned, Wire};
 use owl_store::{Pace, RecordId, RecordState, TargetState, UndoneHow, Who};
 use owl_sync::{CatchUp, Sender, Sent, Storage, StoreThread, Which};
 use owl_types::{Gesture, GestureKind, LocalId};
 
 use crate::bench::{BUDGET, Bench, count, db, found, settings};
-use crate::sending::{Kind, Lot, changing, credentials, server, targets, user_rights, with_store};
+use crate::sending::{
+    Kind, Lot, changing, credentials, killed_after, server, targets, user_rights, with_store,
+};
 
 /// No `\Deleted`, no `EXPUNGE` of any kind, no `CLOSE`, in everything the
 /// proxy received.
@@ -375,23 +377,6 @@ async fn state(bench: &Bench<'_>, kind: Kind, seed: u32) -> BTreeMap<u64, Vec<St
     out
 }
 
-/// The sending, in a child killed right after its `kill`th step.
-fn kill_after(bench: &Bench<'_>, kill: u32) {
-    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command
-        .args(["sending::child", "--exact", "--ignored", "--nocapture"])
-        .env_clear()
-        .envs(bench.sandbox.vars())
-        .env("OWL_SEND_STORE", &bench.store)
-        .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
-        .env("OWL_SEND_KILL", kill.to_string())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
-    let mut child = Helper::spawn("sender", command);
-    let status = child.child().wait().unwrap();
-    assert!(!status.success(), "step {kill}: the sender was not killed");
-}
-
 /// Everything waiting sent, as the next start does; `record` as it ends.
 async fn send_all(bench: &Bench<'_>, record: RecordId) -> owl_store::Record {
     let storage = StoreThread::spawn(bench.open());
@@ -505,7 +490,7 @@ fn kills_at_each_step(kind: Kind, gesture: GestureKind) {
                 trash(&bench, &runtime, gesture, &messages)
             };
             let killed_at = bench.proxy.commands().len();
-            kill_after(&bench, kill);
+            killed_after(&bench, kill);
             let killed = steps(&bench.proxy.commands()[killed_at..]);
             assert_eq!(killed, kill as usize, "undo {undoing}");
 

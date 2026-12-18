@@ -306,7 +306,7 @@ fn before_described(
     d.child(button_described(
         acts,
         "add:not-now",
-        words::NOT_NOW.get(lang),
+        sheet::NOT_NOW.get(lang),
         Some(on(Msg::NotNow)),
     ))
     .child(button_described(

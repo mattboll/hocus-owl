@@ -521,7 +521,7 @@ pub(super) fn select(
             }
         }
         GestureKind::Archive => {
-            // Lire et ranger: read, and out of the inbox (confirmed).
+            // Ranger: read, and out of the inbox (confirmed).
             for m in members.iter().filter(|m| m.live()) {
                 let mut before = Before::new();
                 if m.inbox {

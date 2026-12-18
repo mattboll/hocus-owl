@@ -1,7 +1,7 @@
 //! The keyboard sheet, on `?` (window-reading.md, section 12; the
 //! mockup's "Raccourcis"): reading, searching, triage (triage.md, section
-//! 6) and, from Sprint 7, writing (writing.md, section 8), Gmail's keys
-//! where Gmail has them.
+//! 6), going to a place and, from Sprint 7, writing (writing.md, section
+//! 8), Gmail's keys where Gmail has them.
 
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
@@ -11,8 +11,13 @@ use super::{Msg, Seen};
 use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
 use crate::fonts;
+use crate::shortcut;
 use crate::theme::Look;
 use crate::ui::{self, sheet::Sheet};
+
+/// Ctrl and [`shortcut::SETTINGS`], as the sheet draws a key held with
+/// Ctrl.
+const SETTINGS: &str = "Ctrl+,";
 
 /// A key's line: its keys, one after the other, and what they do.
 struct Line {
@@ -21,7 +26,7 @@ struct Line {
 }
 
 /// The groups, their titles and lines.
-fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
+fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 5] {
     let line = |keys: &[&'static str], does: owl_words::Text| Line {
         keys: keys.to_vec(),
         does: does.get(lang),
@@ -42,6 +47,7 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
                 line(&["Tab", "⇧Tab"], words::LINKS),
                 line(&["Ctrl+C"], words::COPY),
                 line(&["Alt+1", "Alt+2"], words::ACCOUNTS),
+                line(&[SETTINGS], words::SETTINGS),
             ],
         ),
         (
@@ -52,6 +58,17 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
                 line(&[escape], words::LEAVE),
                 line(&["?"], words::KEYS),
             ],
+        ),
+        // `g`, then the place's key, each place by its own name.
+        (
+            words::GO.get(lang),
+            shortcut::PLACES
+                .iter()
+                .map(|(key, place)| Line {
+                    keys: vec![shortcut::GO, key],
+                    does: place.title(lang),
+                })
+                .collect(),
         ),
         (
             words::SORT.get(lang),
@@ -76,19 +93,28 @@ fn groups(lang: Lang) -> [(&'static str, Vec<Line>); 4] {
                 line(&["r"], words::REPLY),
                 line(&["a"], words::REPLY_ALL),
                 line(&["f"], words::FORWARD),
-                line(&["Ctrl+↵"], words::SEND),
+                line(&[shortcut::send(lang)], words::SEND),
                 line(&[escape], words::CLOSE_COMPOSER),
             ],
         ),
     ]
 }
 
+/// The groups of the first column: reading, searching and going; triage
+/// and writing make the second, about as tall, so that the sheet and its
+/// button hold in a window 800 px high.
+const LEFT: usize = 3;
+
 pub(super) fn view<'a>(see: &Seen<'_>) -> Sheet<'a, Message> {
     let lang = see.lang;
     let look = see.current_look();
-    let groups = groups(lang).map(|(title, lines)| group(look, title, lines));
+    let mut groups = groups(lang)
+        .into_iter()
+        .map(|(title, lines)| group(look, title, lines));
+    let left: Vec<_> = groups.by_ref().take(LEFT).collect();
+    let columns = [left, groups.collect()].map(|part| column(part).spacing(14).into());
     ui::sheet(look, words::TITLE.get(lang))
-        .push(row(groups).spacing(24).wrap().vertical_spacing(14))
+        .push(row(columns).spacing(24).wrap().vertical_spacing(14))
         .action(
             ui::button(look, sheet::CLOSE.get(lang))
                 .primary()

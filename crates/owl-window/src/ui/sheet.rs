@@ -2,13 +2,21 @@
 //! its steps' dots, its title, what it asks, its buttons at the bottom
 //! right. A sheet asks; it does not explain.
 
+use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, column, container, mouse_area, opaque, row, scrollable, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 
 use crate::fonts;
 use crate::theme::Look;
 use crate::ui::motion::moving;
+use crate::ui::pinned::pinned;
 use crate::ui::wheel::wheel;
+
+/// The card's padding at its left and its right.
+const SIDE: f32 = 24.0;
+/// The width of the bar of what scrolls, in the middle of the card's
+/// right padding.
+const BAR: f32 = 6.0;
 
 pub struct Sheet<'a, Message> {
     look: Look,
@@ -16,6 +24,11 @@ pub struct Sheet<'a, Message> {
     /// Step `at` of `of`, and its words ("1 sur 3").
     steps: Option<(usize, usize, String)>,
     body: Vec<Element<'a, Message>>,
+    /// Where in `body` what scrolls begins, in a sheet whose foot is
+    /// pinned ([`Sheet::scrolls`]).
+    scrolls_from: Option<usize>,
+    /// Under what scrolls, above the buttons ([`Sheet::pin`]).
+    pinned: Vec<Element<'a, Message>>,
     /// At the left of the buttons: "Retour".
     back: Option<Element<'a, Message>>,
     actions: Vec<Element<'a, Message>>,
@@ -33,6 +46,8 @@ pub fn sheet<'a, Message>(look: Look, title: impl Into<String>) -> Sheet<'a, Mes
         title: title.into(),
         steps: None,
         body: Vec::new(),
+        scrolls_from: None,
+        pinned: Vec::new(),
         back: None,
         actions: Vec::new(),
         offset: Vector::ZERO,
@@ -63,6 +78,29 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
     pub fn push_maybe(self, part: Option<impl Into<Element<'a, Message>>>) -> Self {
         match part {
             Some(part) => self.push(part),
+            None => self,
+        }
+    }
+
+    /// What is pushed from here on scrolls, alone, when the window is too
+    /// short for the sheet: the title and what was pushed before stay
+    /// above it, what is pinned ([`Sheet::pin`]) and the buttons under it,
+    /// always on the screen. Without it the whole sheet scrolls.
+    pub fn scrolls(mut self) -> Self {
+        self.scrolls_from = Some(self.body.len());
+        self
+    }
+
+    /// A part under what scrolls, above the buttons ([`Sheet::scrolls`]).
+    pub fn pin(mut self, part: impl Into<Element<'a, Message>>) -> Self {
+        self.pinned.push(part.into());
+        self
+    }
+
+    /// [`Sheet::pin`] when there is one.
+    pub fn pin_maybe(self, part: Option<impl Into<Element<'a, Message>>>) -> Self {
+        match part {
+            Some(part) => self.pin(part),
             None => self,
         }
     }
@@ -106,34 +144,36 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
         let backdrop = self.look.scheme.tokens().backdrop;
         let offset = self.offset;
         let still = self.still;
+        let whole = self.scrolls_from.is_none();
         // A click on the card is the card's: only one outside it closes.
         let card = opaque(moving(self.card()).offset(offset));
-        // A sheet taller than the window scrolls (the mockup's
-        // `overflow: auto`).
-        let mut veil = mouse_area(
-            container(
-                wheel(
-                    scrollable(
-                        container(card)
-                            .width(Length::Fill)
-                            .padding(Padding {
-                                top: 20.0,
-                                right: 16.0,
-                                bottom: 16.0,
-                                left: 16.0,
-                            })
-                            .align_x(Alignment::Center),
-                    )
-                    .height(Length::Fill),
-                )
-                .still(still),
-            )
+        let placed = container(card)
             .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(backdrop.into()),
-                ..container::Style::default()
-            }),
+            .padding(Padding {
+                top: 20.0,
+                right: 16.0,
+                bottom: 16.0,
+                left: 16.0,
+            })
+            .align_x(Alignment::Center);
+        // A sheet taller than the window scrolls (the mockup's
+        // `overflow: auto`); one with a pinned foot is as tall as the
+        // window at most, and scrolls inside.
+        let placed: Element<'a, Message> = if whole {
+            wheel(scrollable(placed).height(Length::Fill))
+                .still(still)
+                .into()
+        } else {
+            placed.height(Length::Fill).into()
+        };
+        let mut veil = mouse_area(
+            container(placed)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(backdrop.into()),
+                    ..container::Style::default()
+                }),
         );
         if let Some(message) = on_outside {
             veil = veil.on_press(message);
@@ -171,9 +211,12 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
                 .font(fonts::MANROPE_EXTRABOLD)
                 .color(t.text),
         );
-        for part in self.body {
+        let mut body = self.body;
+        let scrolling = self.scrolls_from.map(|from| body.split_off(from));
+        for part in body {
             parts = parts.push(part);
         }
+        let mut foot = self.pinned;
         if self.back.is_some() || !self.actions.is_empty() {
             let mut buttons = row![].spacing(8).align_y(Alignment::Center);
             if let Some(back) = self.back {
@@ -183,13 +226,49 @@ impl<'a, Message: 'a> Sheet<'a, Message> {
             for action in self.actions {
                 buttons = buttons.push(action);
             }
-            parts = parts.push(container(buttons).padding(Padding::default().top(4.0)));
+            foot.push(
+                container(buttons)
+                    .padding(Padding::default().top(4.0))
+                    .into(),
+            );
         }
+        // The card's sides; the right one holds the bar of what scrolls.
+        let side = Padding::default().left(SIDE).right(SIDE);
+        let inside: Element<'a, Message> = match scrolling {
+            None => parts.extend(foot).padding(side).into(),
+            Some(scrolling) => {
+                let thumb = t.swoff;
+                let pane = scrollable(column(scrolling).spacing(16).padding(side))
+                    .direction(Direction::Vertical(
+                        Scrollbar::new()
+                            .width(BAR)
+                            .scroller_width(BAR)
+                            .margin((SIDE - BAR) / 2.0),
+                    ))
+                    .width(Length::Fill)
+                    .style(move |theme, status| {
+                        let mut style = scrollable::default(theme, status);
+                        let rail = &mut style.vertical_rail;
+                        rail.background = None;
+                        rail.border = Border::default();
+                        rail.scroller.background = thumb.into();
+                        rail.scroller.border = Border::default().rounded(BAR / 2.0);
+                        style
+                    });
+                pinned(
+                    parts.padding(side),
+                    wheel(pane).still(self.still),
+                    column(foot).spacing(16).padding(side),
+                    16.0,
+                )
+                .into()
+            }
+        };
         let (win, rim) = (t.win, t.ctlrim);
-        container(parts)
+        container(inside)
             .max_width(if self.wide { 760 } else { 620 })
             .width(Length::Fill)
-            .padding([22, 24])
+            .padding([22, 0])
             .style(move |_| container::Style {
                 background: Some(win.into()),
                 border: Border::default().rounded(16.0).color(rim).width(1.0),

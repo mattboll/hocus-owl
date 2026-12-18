@@ -231,6 +231,10 @@ pub struct Shown {
     /// A gesture of this window takes these out of the results: when the
     /// open one is among them, the next one down opens, at this item.
     leaving: Option<(HashSet<HitId>, usize)>,
+    /// The result the search opened by itself, the open one gone by a
+    /// gesture: not his until he acts in it or stays on it (triage.md,
+    /// section 2).
+    unasked: Option<HitId>,
 }
 
 impl Shown {
@@ -335,6 +339,7 @@ impl Shown {
             Item::Group(_) => None,
         });
         open_cursor(self);
+        self.unasked = self.cursor.filter(|_| self.opened.is_some());
     }
     /// Every account searched has answered.
     pub fn done(&self) -> bool {
@@ -416,6 +421,24 @@ impl Search {
     /// What the reader shows of a result: its account and conversation.
     pub fn opened(&self) -> Option<&(AccountId, Opened)> {
         self.shown.as_ref().and_then(|s| s.opened.as_ref())
+    }
+
+    /// The result open, when the search opened it by itself after a
+    /// gesture and it is not his yet.
+    pub fn unasked(&self) -> Option<&(AccountId, Opened)> {
+        let shown = self.shown.as_ref()?;
+        let unasked = shown.unasked?;
+        shown
+            .opened
+            .as_ref()
+            .filter(|(_, o)| o.conversation == unasked.conversation)
+    }
+
+    /// He acted in the result open, or stayed on it.
+    pub fn his(&mut self) {
+        if let Some(shown) = &mut self.shown {
+            shown.unasked = None;
+        }
     }
 
     /// The query whose hit is open in the reader.
@@ -687,6 +710,7 @@ impl Search {
             height: FIRST_HEIGHT,
             checked: Checks::default(),
             leaving: None,
+            unasked: None,
         });
         let top = iced::widget::operation::scroll_to(
             scrollable_id(),
@@ -929,8 +953,9 @@ fn find(items: &[Item], hits: &[Hit], id: HitId) -> Option<usize> {
     })
 }
 
-/// The cursor's conversation in the reader.
+/// The cursor's conversation in the reader, as he opens it.
 fn open_cursor(shown: &mut Shown) {
+    shown.unasked = None;
     let hit = match shown.at.and_then(|at| shown.items.get(at)) {
         Some(Item::Row(n)) => shown.hits.get(*n).copied(),
         _ => None,

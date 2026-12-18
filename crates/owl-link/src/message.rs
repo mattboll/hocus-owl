@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use owl_config::{Colour, Presence, SignInMethod, SmtpTls};
+use owl_config::{Appearance, Colour, Presence, SignInMethod, SmtpTls};
 use owl_types::{
     AccountId, Actor, AgentName, AgentsDo, AgentsRead, ConversationId, DraftId, DraftMode, Gesture,
     GestureKind, LocalId, Origin, OutboxId, Reason, RecordState,
@@ -400,6 +400,9 @@ pub enum Request {
     /// "Les agents (MCP)", in every account:
     /// [`DoneAnswer`](crate::DoneAnswer).
     SetAgents { on: bool },
+    /// "Apparence", for every window: followed by an `accounts` event.
+    /// [`DoneAnswer`](crate::DoneAnswer).
+    SetAppearance { appearance: Appearance },
     /// Remote images always shown, or no longer, for the sender of
     /// `message` (its `From`): taken only when the account's server says
     /// its DMARC passes and the mail is not suspect (CONT-07).
@@ -897,10 +900,13 @@ pub enum ShowPlace {
     Outbox,
     /// Spam (spam.md), where the account announces `\Junk`.
     Spam,
+    /// Corbeille (triage.md, section 11), where the account has a
+    /// `\Trash`.
+    Trash,
 }
 
 impl ShowPlace {
-    pub const ALL: [ShowPlace; 8] = [
+    pub const ALL: [ShowPlace; 9] = [
         ShowPlace::Inbox,
         ShowPlace::Sent,
         ShowPlace::All,
@@ -908,6 +914,7 @@ impl ShowPlace {
         ShowPlace::Later,
         ShowPlace::Drafts,
         ShowPlace::Outbox,
+        ShowPlace::Trash,
         ShowPlace::Spam,
     ];
 
@@ -929,6 +936,7 @@ impl ShowPlace {
             ShowPlace::Drafts => "drafts",
             ShowPlace::Outbox => "outbox",
             ShowPlace::Spam => "spam",
+            ShowPlace::Trash => "trash",
         }
     }
 }

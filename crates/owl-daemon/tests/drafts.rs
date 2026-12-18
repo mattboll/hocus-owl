@@ -586,6 +586,13 @@ async fn a_mailto_link_fills_a_new_message_and_nothing_else() {
         .query_row("SELECT count(*) FROM drafts", [], |r| r.get(0))
         .unwrap();
     assert_eq!(drafts, 1);
+    // Closed as the link filled it, it leaves no draft (writing.md section
+    // 4, #234).
+    let closed = window
+        .draft_close(account.clone(), DraftId(opened.draft))
+        .await
+        .unwrap();
+    assert_eq!(closed.state, DraftState::Discarded);
     assert!(!daemon.log().contains("x@y.example"), "{}", daemon.log());
     daemon.stop().await;
 }

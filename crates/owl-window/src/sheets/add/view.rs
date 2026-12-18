@@ -286,7 +286,7 @@ fn before_view<'a>(pen: Pen, see: &Seen<'_>, before: &'a Before) -> Sheet<'a, Me
     if !before.starting {
         start = start.on_press(on(Msg::Start));
     }
-    s.action(ui::button(look, words::NOT_NOW.get(lang)).on_press(on(Msg::NotNow)))
+    s.action(ui::button(look, sheet::NOT_NOW.get(lang)).on_press(on(Msg::NotNow)))
         .action(start)
 }
 

@@ -31,7 +31,7 @@ pub(super) use facts::mails_size;
 pub enum Msg {
     /// One of the desktop's accounts, by GNOME's id.
     Pick(String),
-    /// "L'ajouter aux comptes en ligne".
+    /// "L'ajouter aux comptes en ligne de GNOME".
     AddOnline,
     /// "Un serveur de courrier".
     MailServer,
@@ -736,7 +736,8 @@ impl Add {
             | Answer::Forgot(_)
             | Answer::Facts(..)
             | Answer::Setting(..)
-            | Answer::Agents(..)
+            | Answer::Agents(_)
+            | Answer::Appearance(_)
             | Answer::Removed(..)
             | Answer::Erased(_)
             | Answer::Status(_)

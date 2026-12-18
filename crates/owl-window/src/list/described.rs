@@ -11,7 +11,7 @@ use crate::a11y::{Acts, Node, Role, join};
 use crate::clock::Clock;
 use crate::later::{self, From};
 use crate::shortcut;
-use crate::triage::{Act, Offers, grouped};
+use crate::triage::{Act, BatchTools, Offers, Tools, grouped};
 
 impl List {
     /// The key of the node the keys are on, for the screen reader's focus.
@@ -185,7 +185,7 @@ impl List {
         let archive = Node::new(
             format!("{key}:archive"),
             Role::Button,
-            triage::READ_AND_ARCHIVE.get(lang),
+            triage::ARCHIVE.get(lang),
         );
         let archive = acts.click(archive, Message::ArchiveFold(fold.source.clone()));
         let mut node = Node::new(key, Role::Row, name)
@@ -300,49 +300,19 @@ pub(crate) fn row_tools<M: Clone>(
     .checked(checked)
     .shortcut(lang, shortcut::CHECK);
     out.push(acts.click(node, check));
-    let first = if row.spam {
-        (
-            Act::NotSpam,
-            triage::NOT_SPAM,
-            "not-spam",
-            Some(shortcut::SPAM),
-        )
-    } else if row.trashed {
-        (Act::Untrash, triage::UNTRASH, "untrash", None)
-    } else if row.inbox {
-        (
-            Act::Archive,
-            triage::READ_AND_ARCHIVE,
-            "archive",
-            Some(shortcut::ARCHIVE),
-        )
-    } else {
-        (Act::ToInbox, triage::TO_INBOX, "to-inbox", None)
-    };
-    let second = if row.unread {
-        (
-            Act::Read,
-            triage::MARK_READ,
-            "read",
-            Some(shortcut::read(lang)),
-        )
-    } else {
-        (
-            Act::Unread,
-            triage::KEEP_UNREAD,
-            "unread",
-            Some(shortcut::unread(lang)),
-        )
-    };
-    let (a, words, name, hot) = first;
-    if offers.allows(a) {
-        let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
-        if let Some(k) = hot {
-            node = node.shortcut(lang, k);
+    let button = |a: Act| {
+        let face = a.face(lang);
+        let node = Node::new(format!("{key}:{}", face.name), Role::Button, face.words);
+        match face.key {
+            Some(k) => node.shortcut(lang, k),
+            None => node,
         }
-        out.push(acts.click(node, act(a)));
+    };
+    let tools = Tools::of(row, offers);
+    if let Some(moving) = tools.moving {
+        out.push(acts.click(button(moving), act(moving)));
     }
-    if !row.trashed && !row.spam && offers.later {
+    if tools.later {
         let node = Node::new(
             format!("{key}:later"),
             Role::Button,
@@ -351,12 +321,10 @@ pub(crate) fn row_tools<M: Clone>(
         .shortcut(lang, shortcut::LATER);
         out.push(acts.click(node, later));
     }
-    let (a, words, name, hot) = second;
-    let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
-    if let Some(k) = hot {
-        node = node.shortcut(lang, k);
+    if tools.marks {
+        let mark = if row.unread { Act::Read } else { Act::Unread };
+        out.push(acts.click(button(mark), act(mark)));
     }
-    out.push(acts.click(node, act(a)));
     out
 }
 
@@ -378,30 +346,11 @@ pub(crate) fn batch_bar<M: Clone>(
         close: _,
     } = batch;
     let mut bar = Node::new(key, Role::Toolbar, triage::checked(lang, grouped(lang, n)));
-    let spam = first == Act::NotSpam;
-    let first = match first {
-        Act::NotSpam => (
-            Act::NotSpam,
-            triage::NOT_SPAM,
-            "not-spam",
-            Some(shortcut::SPAM),
-        ),
-        Act::Untrash => (Act::Untrash, triage::UNTRASH, "untrash", None),
-        Act::ToInbox => (Act::ToInbox, triage::TO_INBOX, "to-inbox", None),
-        _ => (
-            Act::Archive,
-            triage::READ_AND_ARCHIVE,
-            "archive",
-            Some(shortcut::ARCHIVE),
-        ),
-    };
-    let read = (Act::Read, triage::READ, "read", Some(shortcut::read(lang)));
-    for (a, words, name, hot) in [first, read] {
-        if !offers.allows(a) {
-            continue;
-        }
-        let mut node = Node::new(format!("{key}:{name}"), Role::Button, words.get(lang));
-        if let Some(k) = hot {
+    let BatchTools { first, read, rest } = BatchTools::of(first, offers);
+    for a in first.into_iter().chain(read.then_some(Act::Read)) {
+        let face = a.face(lang);
+        let mut node = Node::new(format!("{key}:{}", face.name), Role::Button, face.words);
+        if let Some(k) = face.key {
             node = node.shortcut(lang, k);
         }
         bar = bar.child(acts.click(node, act(a)));
@@ -411,21 +360,21 @@ pub(crate) fn batch_bar<M: Clone>(
             "later",
             owl_words::later::TITLE.get(lang),
             later,
-            offers.later && !spam,
+            offers.later && rest,
             Some(shortcut::LATER),
         ),
         (
             "trash",
             triage::TRASH.get(lang),
             trash,
-            offers.trash && !spam,
+            offers.trash && rest,
             Some(shortcut::TRASH),
         ),
         (
             "spam",
             triage::REPORT_SPAM.get(lang),
             act(Act::Spam),
-            offers.spam && !spam,
+            offers.spam && rest,
             Some(shortcut::SPAM),
         ),
         ("uncheck", triage::UNCHECK.get(lang), uncheck, true, None),

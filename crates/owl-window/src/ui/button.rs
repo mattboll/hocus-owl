@@ -294,13 +294,37 @@ pub fn tool<'a, Message: Clone + 'a>(
     hint: Hint,
     on_press: Message,
 ) -> Element<'a, Message> {
+    tool_on(look, glyph, side, hint, on_press, look.t.hover)
+}
+
+/// A [`tool`] over a row the pointer already tints (a room's gear, the
+/// mockup's `.rgear`): under the pointer it takes the selection's ground,
+/// the hover's would not show there.
+pub fn tool_over<'a, Message: Clone + 'a>(
+    look: Look,
+    glyph: Icon,
+    side: f32,
+    hint: Hint,
+    on_press: Message,
+) -> Element<'a, Message> {
+    tool_on(look, glyph, side, hint, on_press, look.t.sel)
+}
+
+fn tool_on<'a, Message: Clone + 'a>(
+    look: Look,
+    glyph: Icon,
+    side: f32,
+    hint: Hint,
+    on_press: Message,
+    hovered: Color,
+) -> Element<'a, Message> {
     let t = look.t;
     let tool = stock(container(icon(glyph, side * 0.55, t.text2)).center(side))
         .padding(0)
         .on_press(on_press)
         .style(move |_, status| stock::Style {
             background: match status {
-                stock::Status::Hovered | stock::Status::Pressed => Some(t.hover.into()),
+                stock::Status::Hovered | stock::Status::Pressed => Some(hovered.into()),
                 _ => None,
             },
             text_color: t.text2,

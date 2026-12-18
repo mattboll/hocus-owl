@@ -25,6 +25,7 @@ impl Window {
             LinkEvent::Connected(connection) => {
                 self.accounts = connection.accounts.accounts.clone();
                 self.agents_on = connection.accounts.agents_on;
+                self.told_appearance(connection.accounts.appearance);
                 for account in &connection.status.accounts {
                     if let Some(sync) = &account.sync {
                         self.states.insert(account.id.clone(), sync.clone());
@@ -63,6 +64,8 @@ impl Window {
                 if let Some(errno) = self.reader_refused {
                     tasks.push(self.ask(Request::ReaderRefused { errno }));
                 }
+                // Nor of the composer open: its draft is taken back.
+                tasks.push(self.on_composer(crate::composer::Msg::Relinked));
                 // The draft the window before it had open (`--draft`).
                 if let (Some(draft), Some(account)) =
                     (self.start_draft.take(), self.current.clone())
@@ -192,6 +195,7 @@ impl Window {
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;
                 self.agents_on = answer.agents_on;
+                self.told_appearance(answer.appearance);
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);

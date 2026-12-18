@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use owl_bench::{Direction, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_config::{Presence, SignInMethod};
 use owl_link::{Client, CopyAction, Event, Phase, SyncState, SyncStatus};
+use owl_sync::{Clock, SystemClock};
 use owl_types::Origin;
 use owl_words::Lang;
 use owl_words::copy_days;
@@ -26,6 +27,10 @@ const GOA_ID: &str = "account_1763000000_0";
 const DAY: i64 = 24 * 60 * 60;
 /// Long enough under load for a copy of a few hundred kilobytes, slowed.
 const PATIENCE: Duration = Duration::from_secs(90);
+/// The machine slept once its boot-time clock gained this much on its
+/// monotonic one: well over the gap between the two readings, and under what
+/// the runner itself takes for a resume.
+const SLEPT: Duration = Duration::from_millis(100);
 
 fn now() -> i64 {
     SystemTime::now()
@@ -177,6 +182,7 @@ async fn status_follows_a_copy_through_its_phases() {
     // Slowed, so that each phase lasts long enough to be seen.
     proxy.delay(Direction::ToClient, Duration::from_millis(60));
     let started = Instant::now();
+    let asleep = SystemClock.suspended();
     client.start_copy(id("travail")).await.unwrap();
 
     // Mid-copy, as people read it.
@@ -263,13 +269,24 @@ async fn status_follows_a_copy_through_its_phases() {
         "{events:#?}"
     );
     // Up to date from the copy's end on: keeping up's first connection, a
-    // planned one, is not told as "connecting" (#76).
+    // planned one, is not told as "connecting" (#76). Nor is anything else
+    // here, where nothing breaks the link, unless the machine itself slept
+    // under the copy: a resume closes every socket and the account connects
+    // again (copy.md section 7, SYNC-51), which is then right to tell
+    // (#282: a laptop that slept in the middle of this test).
+    let slept = SystemClock.suspended().saturating_sub(asleep) > SLEPT;
     assert!(
+        slept
+            || events
+                .iter()
+                .skip_while(|s| s.state != SyncState::Copying)
+                .all(|s| s.state != SyncState::Connecting),
+        "{:?}\n{}",
         events
             .iter()
-            .skip_while(|s| s.state != SyncState::Copying)
-            .all(|s| s.state != SyncState::Connecting),
-        "{events:#?}"
+            .map(|s| (s.state, s.copy.phase, s.since.as_deref()))
+            .collect::<Vec<_>>(),
+        daemon.log()
     );
     assert!(
         events.len() as u64 <= took.as_secs() + 3,

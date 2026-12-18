@@ -393,7 +393,7 @@ impl Mail {
         description = "Search one account's mail, or every account only when the user asks: \
                        words and Gmail-like operators (listed in query's description); newest \
                        first, by conversation, with exact counts and conversations by year. A \
-                       conversation the user set apart comes as its sender and date only.",
+                       conversation that is not for agents comes as its sender and date only.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn search(&self, Parameters(a): Parameters<SearchArgs>) -> Answer {

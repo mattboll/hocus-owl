@@ -37,6 +37,7 @@ pub mod note;
 pub mod outbox_bar;
 pub mod path;
 pub mod pill;
+pub mod pinned;
 pub mod place;
 pub mod popover;
 pub mod progress;
