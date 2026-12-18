@@ -20,21 +20,45 @@ command builds: the full suite's build (`--workspace`) compiles all three
 into the programs it builds too; they add code only, which the programs
 never call.
 
-The background process's test-only timers, in milliseconds, unset in
-use (`crates/owl-daemon/src/test_timers.rs`): `OWL_TEST_HOLD_MS`
-(Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's 2 s gathering),
-`OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s looks),
-`OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS` (the
-drafts' 5 s upload pass); `OWL_TEST_TASK_PANICS` and
-`OWL_TEST_TASK_ENDS` name a long task (`serving`, `rescanning`,
-`pruning`… in `main.rs`) that panics, or returns, as it starts, in debug
-builds only (absent from the package; `tasks::`); `hocus-owl mcp` reads
-`OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait). owl-harness sets the
-daemon's for every daemon it starts (`owl_harness::TIMERS`: hold 2 s,
-gather 300 ms, looks 200 ms, toast 2 s, uploads 500 ms), a test passing
-its own where it needs more (upgrade's held send, 4 s); a test's "nothing
-more comes" waits a few looks. The bench's Dovecot answers a refused
-login at once (`auth_failure_delay = 0`).
+The tests' switches, the `OWL_TEST_*` variables, are read in debug
+builds only (`cfg(debug_assertions)`, through `owl_link::test_switch`, or
+a `#[cfg(debug_assertions)]` module): the tests, `cargo programs` and the
+full suite build debug programs, and the package is the release build
+(`packaging/deb/build.sh`), which reads none of them whatever its
+environment says. A feature would have to be named in `cargo programs`,
+CI and every hand build; `debug_assertions` follows the profile alone.
+`packaging/deb/check.sh` fails when a packaged program still holds an
+`OWL_TEST_` name, so a switch read without the guard cannot slip in.
+
+- Where it connects and what it trusts: `OWL_TEST_IMAP` (every account's
+  IMAP server, plaintext, on this machine), `OWL_TEST_SMTP` and
+  `OWL_TEST_SMTP_CERT` (every submission server, trusted by that
+  certificate), `OWL_TEST_DNS` (the DNS answers, a file), `OWL_TEST_WINDOW`
+  (the window's program the background process starts).
+- Time, in milliseconds unless said, unset in use
+  (`crates/owl-daemon/src/test_timers.rs` for the first five):
+  `OWL_TEST_HOLD_MS` (Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's
+  2 s gathering), `OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s
+  looks), `OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS`
+  (the drafts' 5 s upload pass), `OWL_TEST_CHECK_FOR` (seconds: a send
+  perhaps sent is looked for in All Mail), `OWL_TEST_PRUNE` (`FIRST` or
+  `FIRST,EVERY`: the pruning passes), `OWL_TEST_UPGRADE_FAST` (an
+  upgrade's minutes made seconds), and `hocus-owl mcp`'s
+  `OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait).
+- `OWL_TEST_VERSION`: a program says that version (an old one, daily-use.md
+  section 3.11); `OWL_TEST_TASK_PANICS` and `OWL_TEST_TASK_ENDS` name a
+  long task (`serving`, `rescanning`, `pruning`… in `main.rs`) that
+  panics, or returns, as it starts (`tasks::`).
+- Kept, not a program's: `OWL_TEST_GMAIL` names the Gmail test account
+  for the tests run on purpose (section "Tests on the Gmail test
+  account"); only `owl-bench` reads it, which no program links.
+
+owl-harness sets the daemon's timers for every daemon it starts
+(`owl_harness::TIMERS`: hold 2 s, gather 300 ms, looks 200 ms, toast 2 s,
+uploads 500 ms), a test passing its own where it needs more (upgrade's
+held send, 4 s); a test's "nothing more comes" waits a few looks. The
+bench's Dovecot answers a refused login at once (`auth_failure_delay =
+0`).
 
 The kill loops (`copy_kills::killed_twenty_times_*`,
 `sending::sync_06_*`, `apart::a_kill_mid_rescan…`,

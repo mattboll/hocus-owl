@@ -2,7 +2,8 @@
 //! with these variables (milliseconds), so that the suite does not wait
 //! the spec's seconds again and again. Unset or unreadable, the spec's
 //! value. The bench sets them for every daemon it starts (owl-harness);
-//! nothing else ever does (docs/dev/reference.md, "Test-only features").
+//! nothing else ever does, and a release build reads none
+//! (`owl_link::test_switch`; docs/dev/reference.md, "Test-only features").
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -23,7 +24,7 @@ static UNDO_FOR: LazyLock<Option<Duration>> = LazyLock::new(|| millis(UNDO));
 static UPLOADS_EVERY: LazyLock<Option<Duration>> = LazyLock::new(|| millis(UPLOADS));
 
 fn millis(name: &str) -> Option<Duration> {
-    let ms = std::env::var(name).ok()?.parse::<u64>().ok()?;
+    let ms = owl_link::test_switch::var(name)?.parse::<u64>().ok()?;
     Some(Duration::from_millis(ms))
 }
 

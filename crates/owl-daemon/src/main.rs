@@ -257,16 +257,14 @@ enum Why {
 
 /// The session's bus, DNS, and the tests' IMAP and SMTP servers and DNS.
 fn network() -> Result<Network, String> {
-    let test_imap = match std::env::var("OWL_TEST_IMAP") {
-        Ok(addr) => Some(
-            addr.parse()
-                .map_err(|e| format!("OWL_TEST_IMAP is not an address and port: {e}"))?,
-        ),
-        Err(_) => None,
-    };
+    // The tests' switches, read in debug builds only (owl_link::test_switch).
+    let test_imap = owl_link::test_switch::var("OWL_TEST_IMAP")
+        .map(|addr| addr.parse())
+        .transpose()
+        .map_err(|e| format!("OWL_TEST_IMAP is not an address and port: {e}"))?;
     // A test's DNS answers, never a real lookup in tests: a test's server
     // without a test's DNS answers nothing, as a domain without records.
-    let resolver = match (std::env::var_os("OWL_TEST_DNS"), test_imap) {
+    let resolver = match (owl_link::test_switch::var_os("OWL_TEST_DNS"), test_imap) {
         (Some(path), _) => finding::Resolver::table(std::path::Path::new(&path))?,
         (None, Some(_)) => finding::Resolver::Unset,
         (None, None) => finding::Resolver::system(),
@@ -285,7 +283,7 @@ fn network() -> Result<Network, String> {
 /// own server would have: from the first byte for Gmail, as a plain
 /// account's `smtp-tls` says (STARTTLS on 587 when not said).
 fn test_smtp() -> Result<Option<adding::TestSmtp>, String> {
-    let Ok(addr) = std::env::var("OWL_TEST_SMTP") else {
+    let Some(addr) = owl_link::test_switch::var("OWL_TEST_SMTP") else {
         return Ok(None);
     };
     let addr: std::net::SocketAddr = addr
@@ -294,8 +292,8 @@ fn test_smtp() -> Result<Option<adding::TestSmtp>, String> {
     if !addr.ip().is_loopback() {
         return Err("OWL_TEST_SMTP is refused: not on this machine".to_owned());
     }
-    let certificate =
-        std::env::var_os("OWL_TEST_SMTP_CERT").ok_or("OWL_TEST_SMTP needs OWL_TEST_SMTP_CERT")?;
+    let certificate = owl_link::test_switch::var_os("OWL_TEST_SMTP_CERT")
+        .ok_or("OWL_TEST_SMTP needs OWL_TEST_SMTP_CERT")?;
     let certificate = std::fs::read(&certificate)
         .map_err(|e| format!("OWL_TEST_SMTP_CERT cannot be read: {e}"))?;
     Ok(Some(adding::TestSmtp { addr, certificate }))
