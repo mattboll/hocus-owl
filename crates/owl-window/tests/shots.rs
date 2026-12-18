@@ -421,7 +421,18 @@ fn kit_seg(look: Look, lang: Lang) -> Element<'static, Message> {
         ("Léo".to_owned(), 2),
         (say(lang, "Tous les comptes", "Every account"), 3),
     ];
-    page(look, vec![ui::seg(look, scopes, &0, |_| Message::Done)])
+    let parts = vec![
+        (say(lang, "Le compte", "The account"), 0),
+        (say(lang, "Écrire", "Writing"), 1),
+        (say(lang, "Les agents", "Agents"), 2),
+    ];
+    page(
+        look,
+        vec![
+            ui::seg(look, scopes, &0, |_| Message::Done),
+            ui::seg::parts(look, parts, &0, |_| Message::Done),
+        ],
+    )
 }
 
 fn kit_choice(look: Look, lang: Lang) -> Element<'static, Message> {
@@ -1144,6 +1155,7 @@ mod settings {
     use owl_store::ApartCounts;
     use owl_types::AgentsRead;
     use owl_window::link::LinkEvent;
+    use owl_window::sheets::settings::Part;
     use owl_window::sheets::{Answer, Msg, Setting, settings};
     use owl_window::theme::Scheme;
     use owl_window::{Message, Window};
@@ -1155,6 +1167,8 @@ mod settings {
 
     /// Tall enough for the whole sheet.
     const SIZE: (f32, f32) = (1280.0, 1500.0);
+    /// The window as it opens: what a part taller than it does.
+    const WINDOW: (f32, f32) = (1280.0, 800.0);
 
     /// The world's accounts, `edit` applied, as the daemon tells them;
     /// agents on or cut off.
@@ -1176,10 +1190,11 @@ mod settings {
         accounts.iter_mut().find(|a| a.id == id(account)).unwrap()
     }
 
-    /// The settings of `account` open, its size and what is set apart as
-    /// the daemon and the store would say.
-    fn open(window: &mut Window, account: &str) {
+    /// The settings of `account` open at `part`, its size and what is set
+    /// apart as the daemon and the store would say.
+    fn open(window: &mut Window, account: &str, part: Part) {
         sheet(window, Msg::OpenSettings(id(account)));
+        sheet(window, Msg::Settings(settings::Msg::Part(part)));
         let status = StatusAnswer {
             accounts: ["travail", "perso", "leo"]
                 .into_iter()
@@ -1235,6 +1250,77 @@ mod settings {
         ];
     }
 
+    /// The sheet's three parts and "Tous les comptes" under each (section
+    /// 9, S54), in a window of the usual size: Travail's (Gmail), its
+    /// addresses and its signature in "Écrire", what is not for the
+    /// agents in "Les agents", the agents cut off; the club's (a plain
+    /// server), its folders in "Le compte".
+    #[test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    fn the_settings_parts() {
+        use owl_window::sheets::Folders;
+
+        use super::opening::club;
+
+        let dir = shots();
+        let lang = Lang::French;
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let shoot_at = |name: &str, window: &Window, size: (f32, f32)| {
+                shoot(
+                    &dir,
+                    &format!("parts-{name}-{suffix}"),
+                    size,
+                    window.look(),
+                    window.view(),
+                );
+            };
+            let shot = |name: &str, window: &Window| shoot_at(name, window, WINDOW);
+            // A part taller than the window scrolls there: whole too, to
+            // its "Tous les comptes".
+            let tall = |name: &str, window: &Window| {
+                shot(name, window);
+                shoot_at(&format!("{name}-whole"), window, SIZE);
+            };
+            let mut w = window(lang, scheme, true);
+            told(&mut w, true, |a| {
+                senders(a);
+                let settings = of(a, "travail").settings.as_mut().unwrap();
+                settings.display_name = "Alex Martin".to_owned();
+                settings.signature =
+                    "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
+            });
+            open(&mut w, "travail", Part::Account);
+            shot("gmail-account", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Writing)));
+            shot("gmail-writing", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Agents)));
+            tall("gmail-agents", &w);
+            told(&mut w, false, senders);
+            tall("gmail-agents-cut", &w);
+
+            let mut w = window(lang, scheme, true);
+            club(&mut w);
+            open(&mut w, "leo", Part::Account);
+            answer(
+                &mut w,
+                Answer::Folders(
+                    id("leo"),
+                    Folders {
+                        archive: Some("Archive".to_owned()),
+                        sent: Some("Sent".to_owned()),
+                        drafts: Some(Some("Drafts".to_owned())),
+                    },
+                ),
+            );
+            tall("server-account", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Writing)));
+            shot("server-writing", &w);
+            sheet(&mut w, Msg::Settings(settings::Msg::Part(Part::Agents)));
+            shot("server-agents", &w);
+        }
+    }
+
     #[test]
     #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
     fn the_settings_sheet() {
@@ -1256,7 +1342,7 @@ mod settings {
                 // senders, its counts and "Voir lesquelles".
                 let mut w = window(lang, scheme, true);
                 told(&mut w, true, senders);
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("read-most", &w);
                 // A sender the daemon refuses, under the field.
                 sheet(
@@ -1281,7 +1367,7 @@ mod settings {
                     settings.signature =
                         "Alex Martin\nOndine · direction technique\n06 00 00 00 00".to_owned();
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Writing);
                 shot("name-signature", &w);
 
                 // Everything; nothing (a new account's), the agents cut.
@@ -1289,10 +1375,10 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_read = AgentsRead::All;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("read-all", &w);
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "perso");
+                open(&mut w, "perso", Part::Agents);
                 shot("read-nothing", &w);
                 told(&mut w, false, |_| {});
                 shot("agents-cut", &w);
@@ -1302,14 +1388,14 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_do = owl_types::AgentsDo::Tidy;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("do-tidy", &w);
                 // Agents may prepare drafts in Travail.
                 let mut w = window(lang, scheme, true);
                 told(&mut w, true, |a| {
                     of(a, "travail").agents_do = owl_types::AgentsDo::Drafts;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Agents);
                 shot("do-drafts", &w);
                 // Léo: where its drafts live, on its server or here.
                 for (name, drafts) in [
@@ -1317,7 +1403,7 @@ mod settings {
                     ("server-drafts-here", Some(None)),
                 ] {
                     let mut w = window(lang, scheme, true);
-                    open(&mut w, "leo");
+                    open(&mut w, "leo", Part::Account);
                     answer(
                         &mut w,
                         Answer::Folders(
@@ -1333,7 +1419,7 @@ mod settings {
                 }
                 // Léo, on its school's server: where Ranger puts its mail.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "leo");
+                open(&mut w, "leo", Part::Account);
                 answer(
                     &mut w,
                     Answer::Folders(id("leo"), owl_window::sheets::Folders::default()),
@@ -1342,14 +1428,14 @@ mod settings {
 
                 // Removing Travail (GNOME's): kept, then erased.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Account);
                 sheet(&mut w, Msg::Settings(settings::Msg::Remove));
                 shot("remove-keep", &w);
                 sheet(&mut w, Msg::Settings(settings::Msg::Keep(false)));
                 shot("remove-erase", &w);
                 // Léo, at its school's server with a password.
                 let mut w = window(lang, scheme, true);
-                open(&mut w, "leo");
+                open(&mut w, "leo", Part::Account);
                 sheet(&mut w, Msg::Settings(settings::Msg::Remove));
                 shot("remove-server", &w);
 
@@ -1358,7 +1444,7 @@ mod settings {
                 told(&mut w, true, |a| {
                     of(a, "travail").settings.as_mut().unwrap().kept = true;
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Account);
                 shot("kept", &w);
                 sheet(&mut w, Msg::Settings(settings::Msg::Erase));
                 shot("kept-erase", &w);
@@ -1426,7 +1512,7 @@ mod settings {
                         ),
                     ];
                 });
-                open(&mut w, "travail");
+                open(&mut w, "travail", Part::Writing);
                 answer(&mut w, Answer::FoundAliases(id("travail"), found.clone()));
                 shot("addresses", &w);
 
@@ -4144,7 +4230,7 @@ mod opening {
     }
 
     /// Léo's account told as the club's, at Fastmail, on its own domain.
-    fn club(window: &mut Window) {
+    pub(super) fn club(window: &mut Window) {
         let accounts = accounts_with(|accounts| {
             let leo = accounts.iter_mut().find(|a| a.id == id("leo")).unwrap();
             leo.name = "Club".to_owned();
@@ -4687,6 +4773,9 @@ async fn the_signature() {
             };
 
             w.update(Message::Sheet(Msg::OpenSettings(id("travail"))));
+            w.update(Message::Sheet(Msg::Settings(SettingsMsg::Part(
+                owl_window::sheets::settings::Part::Writing,
+            ))));
             w.until("the kept signature drawn", drawn).await;
             shot(&w, "kept");
 

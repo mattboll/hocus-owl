@@ -234,6 +234,10 @@ done = "La copie reprend où elle en était."
 # copie gardée.
 [settings]
 title = "Régler {name}"
+# Les trois parties de la feuille, une seule montrée à la fois.
+part_account = "Le compte"
+part_writing = "Écrire"
+part_agents = "Les agents"
 by_goa = "par les comptes en ligne de GNOME"
 by_app_password = "par un mot de passe d’application, dans le trousseau"
 by_password = "par un mot de passe, dans le trousseau"
@@ -344,8 +348,10 @@ apart_by_hand = { one = "{count} marquée à la main", other = "{count} marquée
 apart_unsure = { one = "{count} qui n’a pas pu être vérifiée", other = "{count} qui n’ont pas pu être vérifiées" }
 apart_unchecked = { one = "{count} pas encore vérifiée", other = "{count} pas encore vérifiées" }
 see_which = "Voir lesquelles"
-agents_on = "Les agents, dans tous les comptes"
-agents_cut = "Les agents sont coupés, dans tous les comptes"
+# « Tous les comptes » : ce qui vaut pour chacun, sous les trois parties.
+all_accounts = "Tous les comptes"
+agents_on = "Les agents"
+agents_cut = "Les agents sont coupés"
 cut_all = "Tout couper"
 plug_back = "Rebrancher"
 remove = "Retirer {name} de Hocus Owl"

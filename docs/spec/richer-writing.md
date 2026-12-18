@@ -416,8 +416,8 @@ not configuration: the reader query computes it when the settings open.
   sent from each when he last set the list, those typed after.
 - **"reçu ici"** comes with `draft_open`'s answer (`received`), not
   kept, as `why`: a reply opened again has none.
-- **The settings' list** ("Tes adresses", in "Régler <compte>" above
-  "Nom affiché"): its own address, those kept, then those found and not
+- **The settings' list** ("Tes adresses", in "Régler <compte>", its
+  part "Écrire", above "Nom affiché"): its own address, those kept, then those found and not
   kept. "Proposer" on keeps a found address with its newest name; off
   forgets it, its name and signature with it. Only an address kept can
   be picked: "Nom affiché" and the signature below are then its own

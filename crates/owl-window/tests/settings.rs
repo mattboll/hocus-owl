@@ -10,7 +10,7 @@ use owl_config::{Colour, Presence};
 use owl_link::{Client, Hello, Speaker};
 use owl_store::EntryKind;
 use owl_types::{AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind};
-use owl_window::sheets::settings::{self, At};
+use owl_window::sheets::settings::{self, At, Part};
 use owl_window::sheets::{Msg, ids};
 use owl_window::theme::{Accent, Scheme};
 use owl_window::{Message, sidebar};
@@ -87,6 +87,20 @@ async fn open_settings(w: &mut Driven, account: &str) {
     w.until("the settings sheet", |w| at(w).is_some()).await;
 }
 
+/// The sheet's `part` shown, by a click on its title.
+fn show(w: &mut Driven, part: Part) {
+    let title = match part {
+        Part::Account => words::PART_ACCOUNT,
+        Part::Writing => words::PART_WRITING,
+        Part::Agents => words::PART_AGENTS,
+    };
+    w.click(title.get(FR));
+    assert_eq!(
+        w.window.sheets().settings().map(settings::Settings::part),
+        Some(part)
+    );
+}
+
 /// An agent's MCP connection, as `hocus-owl mcp` makes it.
 async fn agent(bench: &Bench) -> Client {
     Client::connect(
@@ -124,9 +138,8 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     // What the world sets apart in Travail, by reason, from its store.
     let counts = *w.window.sheets().settings().unwrap().counts().unwrap();
     assert!(counts.secret > 0 && counts.confidential > 0, "{counts:?}");
-    assert!(w.shows(words::SEE_WHICH.get(FR)));
 
-    // Its colour: the daemon's, and the window follows.
+    // "Le compte" first. Its colour: the daemon's, and the window follows.
     let green = Colour::try_from("#7BC67E".to_owned()).unwrap();
     w.update(Message::Sheet(Msg::Settings(settings::Msg::Colour(
         green.clone(),
@@ -149,7 +162,10 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     })
     .await;
 
-    // A check, then a sender: counted again under the daemon's settings.
+    // "Les agents". A check, then a sender: counted again under the
+    // daemon's settings.
+    show(w, Part::Agents);
+    assert!(w.shows(words::SEE_WHICH.get(FR)));
     w.click(words::SECRETS.get(FR));
     w.until("passwords no longer set apart", |w| {
         !rights(w, "travail")
@@ -205,16 +221,23 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     assert!(!w.shows(words::SET_APART.get(FR)));
     assert!(s.bench.config().contains("agents-read = \"all\""));
 
-    // The switch, in every account.
+    // The switch, in every account: under each part.
+    for part in [Part::Account, Part::Writing, Part::Agents] {
+        show(w, part);
+        assert!(w.shows(words::ALL_ACCOUNTS.get(FR)));
+        assert!(w.shows(words::CUT_ALL.get(FR)), "{part:?}");
+    }
     w.click(words::CUT_ALL.get(FR));
     w.until("agents cut off", |w| !w.agents_on()).await;
     assert!(w.shows(words::AGENTS_CUT.get(FR)));
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
 
-    // Its name, the name its mail shows and its signature, each taken
-    // as the sheet closes, one after the other.
+    // Its name in "Le compte", the name its mail shows and its signature
+    // in "Écrire", each taken as the sheet closes, one after the other.
+    show(w, Part::Account);
     w.type_into(ids::account_name(), " Ondine");
+    show(w, Part::Writing);
     w.type_into(ids::display_name(), "Alex Martin ");
     w.type_into(ids::signature(), "Alex, Ondine");
     w.click(sheet::CLOSE.get(FR));
@@ -267,6 +290,7 @@ async fn agents_rights_reach_an_mcp_client_at_its_next_request() {
     assert_eq!(agent_refused(&secretary).await, None);
     let w = &mut s.w;
     open_settings(w, "travail").await;
+    show(w, Part::Agents);
 
     w.click(words::READ_NOTHING.get(FR));
     w.until("closed to agents", |w| {
@@ -327,14 +351,15 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
         Some("not_allowed")
     );
     open_settings(w, "travail").await;
-    assert!(w.shows(words::AGENTS_DO.get(FR)));
-    assert!(w.shows(words::NEVER.get(FR)));
     // By its node, not its word: the list behind the sheet says "Ranger"
     // too, the gesture's one name.
     assert!(
         w.window.accessible().0.find("settings:archive").is_none(),
         "Gmail archives by itself"
     );
+    show(w, Part::Agents);
+    assert!(w.shows(words::AGENTS_DO.get(FR)));
+    assert!(w.shows(words::NEVER.get(FR)));
 
     w.click(words::DO_TIDY.get(FR));
     w.until("agents may tidy", |w| {
@@ -507,6 +532,7 @@ async fn the_account_s_addresses_are_typed_checked_and_signed() {
             .clone()
     };
     open_settings(w, "travail").await;
+    show(w, Part::Writing);
     assert!(w.shows(words::ADDRESSES.get(FR)));
 
     // At another domain Gmail never sent from: refused as typed, in
@@ -554,6 +580,7 @@ async fn the_account_s_addresses_are_typed_checked_and_signed() {
 
     // Its own name and signature, the account's left as they were.
     open_settings(w, "travail").await;
+    show(w, Part::Writing);
     w.update(sheet(settings::Msg::PickAddress(factures.to_owned())));
     assert!(w.shows(&words::sig_of(FR, factures)));
     assert!(w.shows(&words::sig_same_as(FR, TRAVAIL)));

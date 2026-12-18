@@ -479,21 +479,36 @@ est reconnecté"; the copy resumes where it was.
 
 ## 9. Account settings
 
-"Régler <compte>", a sheet in the account's colour:
+"Régler <compte>", a sheet in the account's colour, in three parts
+(Sprint 12, #245; mockup S54). It opens on "Le compte"; a refusal shows
+the part that holds what was asked.
 
-- **The connection**: address, how it signs in, state, size, "Se
-  reconnecter". **Nom**, **Couleur** (the window follows at once), **"Ce
-  compte"** (the three modes).
-- **"Ce que les agents (MCP) peuvent lire dans <compte>"**: "Tout",
-  "Tout, sauf ce qui n'est pas pour les agents", "Rien" (a new account's). "Ce
-  qu'ils peuvent faire" is absent, not greyed, until Sprint 6 brings
-  agents' gestures (the maintainer's answer).
-- With "Tout, sauf…": "Les mots de passe, codes et clés" and "Ce qui est
-  marqué confidentiel", checks with one line each of what counts; "Et
-  tout ce qui vient de ces expéditeurs", chips with ✕ and a field ("une
-  adresse, ou @domaine"); the count by reason and "Voir lesquelles".
-- **"Les agents, dans tous les comptes"** — "Tout couper"; once cut, "Les
-  agents sont coupés, dans tous les comptes" — "Rebrancher".
+- **The connection**, above the parts and whatever the part: address,
+  how it signs in, state, size, "Se reconnecter" (a plain server's
+  servers and "Modifier les serveurs", opening.md section 3.3).
+- **The parts**: "Le compte", "Écrire", "Les agents", a `Seg` across
+  the sheet's width, the one shown in the account's colour; one is shown
+  at a time. What was typed in a part and not yet sent stays typed when
+  another is shown, and is sent as the sheet closes.
+- **"Le compte"**: **Nom**, **Couleur** (the window follows at once),
+  **"Ce compte"** (the three modes); on a plain server, "Ranger" (where
+  its mail, its sent mail and its drafts go); "Retirer <compte> de
+  hocus-owl" (below).
+- **"Écrire"**: "Tes adresses", "Nom affiché" and the signature of the
+  address picked ([writing](writing.md) section 12,
+  [richer-writing](richer-writing.md) sections 2 and 3).
+- **"Les agents"**: **"Ce que les agents (MCP) peuvent lire dans
+  <compte>"**: "Tout", "Tout, sauf ce qui n'est pas pour les agents",
+  "Rien" (a new account's); "Ce qu'ils peuvent faire", unless they read
+  nothing, and "Jamais : envoyer, supprimer". With "Tout, sauf…": "Les
+  mots de passe, codes et clés" and "Ce qui est marqué confidentiel",
+  checks with one line each of what counts; "Et tout ce qui vient de ces
+  expéditeurs", chips with ✕ and a field ("une adresse, ou @domaine");
+  the count by reason and "Voir lesquelles".
+- **"Tous les comptes"**, one framed block under the part shown,
+  whatever the part: what holds for every account, a line each. "Les
+  agents" — "Tout couper"; once cut, "Les agents sont coupés" —
+  "Rebrancher".
 - **"Retirer <compte> de hocus-owl"**: a second step with the facts
   ("Sur Gmail : rien ne change"; it no longer connects; its password
   leaves the keyring, or it stays in GNOME's accounts) and its copy:
@@ -598,7 +613,12 @@ list as a list box with its size, rows on screen with their position
 the reader's subject a heading, each message a group holding the body's
 subtree from the reader process (ids namespaced, links with their real
 targets), attachments as buttons; the status line and banners polite
-live regions; sheets modal dialogs. **Orca's two gaps** (spike 3): a
+live regions; sheets modal dialogs; the settings' parts a tab list, each
+a tab named by its title, the one shown selected, what it holds a panel
+of that name, "Tous les comptes" a group. In a sheet the keyboard types
+in the field that has the focus and Escape closes: the parts, like the
+sheet's cards and buttons, are pressed by the pointer or a screen
+reader (no Tab order in the window yet). **Orca's two gaps** (spike 3): a
 table's row and column counts and a heading's level reach AT-SPI; if
 `accesskit_unix` drops them, the fix goes upstream with its test, never
 a vendored copy, and meanwhile the node's name says them.
