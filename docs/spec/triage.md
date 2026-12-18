@@ -294,8 +294,12 @@ itself a record, which Annuler never picks (no redo).
   `e` (or Remettre dans la boîte), Non lu `⇧U`, Corbeille `#` (#241,
   2026-12-17; the mockup's S53: the conversation open, with no sheet,
   section 11), Spam `!` (spam.md, section 5), then Pas pour les
-  agents. It wraps on a second line where the reader is too narrow
-  for it. A row's hover has no Corbeille.
+  agents. The six hold on one line in a 1280 px window (decided
+  2026-12-17: no room between the buttons and 10 px of margin a side
+  in each, where the mockup has 2 and 12). Where the window is
+  narrower (in French, under about 1256 px) the bar wraps: Pas pour
+  les agents goes on a second line, its separator with it. A row's
+  hover has no Corbeille.
 - **On a conversation in the Trash** (in Corbeille, section 11, or a
   result of `in:trash`): "Remettre" `#` alone, on the row's hover, in
   the reader's toolbar (then Pas pour les agents) and in the batch bar
