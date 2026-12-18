@@ -21,7 +21,7 @@ use owl_bench::{
 use owl_config::{Account, Presence};
 use owl_imap::{Server, Wire};
 use owl_secrets::{Credentials, GoaSignIn, ScriptedSignIn, Secret, SignIn, SignInOutcome, Who};
-use owl_sync::{Control, Opener, RunSettings, Runner, Schedule, State, StoreThread};
+use owl_sync::{Backoff, Control, Opener, RunSettings, Runner, Schedule, State, StoreThread};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -895,9 +895,52 @@ fn open_conns(record: &[Event]) -> Vec<u64> {
     open.into_iter().collect()
 }
 
+/// The reconnection's delays (copy.md section 7): from the first, doubling
+/// to the ceiling, each within ±20%, so each longer than the one before
+/// until the ceiling; never shorter than a server's own wait; a reset
+/// starts from the first again. Bounds, so whatever the jitter's seed.
+#[test]
+fn backoff_doubles_within_its_jitter_up_to_its_ceiling() {
+    let sched = Schedule {
+        backoff_first: Duration::from_millis(400),
+        backoff_max: Duration::from_millis(3_000),
+        ..fast()
+    };
+    for _ in 0..100 {
+        let mut backoff = Backoff::new(&sched);
+        let mut before = Duration::ZERO;
+        for k in 0..8 {
+            let nominal = (sched.backoff_first * 2u32.pow(k)).min(sched.backoff_max);
+            let delay = backoff.next(Duration::ZERO);
+            assert!(
+                delay >= nominal.mul_f64(0.8) && delay <= nominal.mul_f64(1.2),
+                "try {k}: {delay:?} outside ±20% of {nominal:?}"
+            );
+            if nominal < sched.backoff_max {
+                assert!(delay > before, "try {k}: {delay:?} after {before:?}");
+            }
+            before = delay;
+        }
+        let server = Duration::from_secs(10);
+        assert!(backoff.next(server) >= server);
+        backoff.reset();
+        let delay = backoff.next(Duration::ZERO);
+        assert!(
+            delay <= sched.backoff_first.mul_f64(1.2),
+            "after a reset: {delay:?}"
+        );
+    }
+}
+
 /// SYNC-52, S2: `NO [UNAVAILABLE]` three times in a row: each try comes
 /// later than the one before, then the account is up to date; a second
 /// account copies meanwhile, never waiting on the first.
+///
+/// Load only lengthens what the wall clock measures here (#288): the
+/// tries' gaps are held to the backoff's floors, not to each other (the
+/// jitter's bounds are `backoff_doubles_within_its_jitter_up_to_its_ceiling`'s),
+/// and the second account copies while the first's LIST is held, not
+/// within the first's delays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unavailable_three_times_waits_longer_each_time_while_another_account_goes_on() {
     let first = Sandbox::new();
@@ -924,6 +967,7 @@ async fn unavailable_three_times_waits_longer_each_time_while_another_account_go
 
     one.proxy
         .answer_no("LIST", "[UNAVAILABLE] Try again later (Failure)", 3);
+    one.proxy.hold("LIST", "");
     one.proxy.cut();
     let mut other = run(
         &two,
@@ -931,11 +975,18 @@ async fn unavailable_three_times_waits_longer_each_time_while_another_account_go
         fast(),
     );
     other.up_to_date().await;
-    let other_done = Instant::now();
     eventually(Duration::from_secs(5), "the second account's copy", || {
         full(&two) == 60
     })
     .await;
+    // The first account's server has not answered its LIST yet: the
+    // second copied whole without it.
+    one.proxy.held();
+    assert!(
+        refused_lists(&one.proxy).is_empty(),
+        "the first account's LIST was answered before the second's copy ended"
+    );
+    one.proxy.release();
     eventually(
         Duration::from_secs(20),
         "three refusals, then a LIST",
@@ -954,14 +1005,16 @@ async fn unavailable_three_times_waits_longer_each_time_while_another_account_go
         .collect();
     let gaps: Vec<Duration> = tries.windows(2).map(|w| w[1] - w[0]).collect();
     println!("tries {gaps:?} apart");
-    assert!(
-        gaps.windows(2).all(|g| g[1] > g[0]),
-        "the delays do not grow: {gaps:?}"
-    );
-    assert!(
-        other_done < refused[2],
-        "the second account waited on the first"
-    );
+    assert_eq!(gaps.len(), 3, "tries {tries:?}");
+    // A try comes once the delay after the refusal before it is over: at
+    // least the delay's floor, doubling (the first gap holds the hold too).
+    for (k, gap) in gaps.iter().enumerate() {
+        let floor = schedule.backoff_first.mul_f64(0.8) * 2u32.pow(k as u32);
+        assert!(
+            *gap >= floor,
+            "try {k}: {gap:?} apart, under {floor:?}: {gaps:?}"
+        );
+    }
     running.stop().await;
     other.stop().await;
     assert_eq!(one.snapshot(), snapshot);
