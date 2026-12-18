@@ -6,8 +6,9 @@
 //! the baseline, and each line after the first grew by a pixel or two
 //! (#222). Such a `<br>` is put in an element of its own, on the baseline:
 //! its newline then takes that element's alignment, as a browser's does.
-//! Blitz's pull request 1701 (open) mends the cell's case at its root: a
-//! Blitz with it makes this needless there.
+//! Blitz's pull request https://github.com/DioxusLabs/blitz/pull/1701
+//! (open, 2026-12-19) mends the cell's case at its root: a Blitz with it
+//! makes this needless there.
 
 use blitz_dom::{BaseDocument, Node, NodeData};
 use style::values::computed::{AlignmentBaseline, BaselineShift};

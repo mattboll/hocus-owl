@@ -9,6 +9,11 @@
 //! (scale included), in CSS pixels; its lines are then as many as in a
 //! browser, at the same places. Its face is the one most of its text is
 //! drawn in.
+//!
+//! No upstream report: not a gap. Parley rounds as Chromium does, on
+//! purpose (`LineHeight::MetricsRelative`'s documentation), and Chrome on
+//! Linux draws that line 18 px tall too (measured 2026-12-19). Firefox's
+//! height is the reader's choice.
 
 use std::collections::HashMap;
 

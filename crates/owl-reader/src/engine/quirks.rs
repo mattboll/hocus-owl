@@ -14,6 +14,13 @@
 //! - **Tables keep no font from around them** (quirks mode): a table's
 //!   text starts from the initial size, weight and line height, not from
 //!   what its `<body>` sets.
+//!
+//! Upstream (searched 2026-12-19, open; `main`'s layout reads no quirks
+//! mode): the missing quirks mode, both points, in the tracking issue
+//! https://github.com/DioxusLabs/blitz/issues/1897; the line height quirk,
+//! https://github.com/DioxusLabs/blitz/issues/1812, which shows lines of
+//! images only: a comment with the text case above (a root box holding no
+//! text of its own) is drafted, not yet posted.
 
 use blitz_dom::{BaseDocument, CopyStyleGetters as _, Node, NodeData, NodeId};
 use style::values::computed::LengthPercentage;
