@@ -237,6 +237,9 @@ trashed it; section 11, item 6) is shown by its mail out of the Trash
 in every list and search, and by its mail in the Trash in Corbeille and
 `in:trash`. Its row says, in each, what the mail of that side says:
 unread, in the inbox, waiting, refused. Never "in the Trash" in the
+inbox. **A conversation half in Spam** (a reply arrived after the user
+reported it; #278; spam.md, section 3) likewise: shown by its mail out
+of Spam everywhere but Spam and `in:spam`, never "in Spam" in the
 inbox.
 
 ## 5. Undo and toasts
@@ -308,6 +311,13 @@ itself a record, which Annuler never picks (no redo).
   half in the Trash is "in the Trash" there only: in the inbox and
   every other list it offers what every conversation does, `#`
   included, for its mail out of the Trash (#276; section 11, item 6).
+  A conversation half in Spam likewise offers, out of Spam, what every
+  conversation does, for its mail out of Spam, and in Spam what Spam
+  offers (#278; spam.md, section 5).
+- **A key over the rows checked does what the batch bar offers**, and
+  on the conversation open what the reader's toolbar offers, nothing
+  more: in Spam, whose bar has neither, `#` opens no sheet and `b` no
+  picker (#278).
 - **After a gesture on the open conversation**, the reader opens the
   next one down the list (the previous at its end), as the mockup does;
   that one stays unread until it is the user's (section 2).
@@ -602,6 +612,10 @@ with nothing checked).
    - The reader still shows every mail of the conversation, whichever
      side it was opened from [?: whether the mail in the Trash should
      be left out or marked there].
+   - **A conversation half in Spam** is two rows' the same way (#278,
+     2026-12-19; spam.md, section 3): Spam and `in:spam` by its mail in
+     Spam, with Spam's gestures; everywhere else by its other mail,
+     with every gesture, each acting on its mail out of Spam.
 
 ## 12. The background process's side
 
@@ -729,7 +743,7 @@ two commands of a gesture, at the proxy's signal.
 | Rights | an agent without `tidy`, on a set-apart conversation, with 201 conversations, at 601 gestures a minute: refused in words; an agent's `trash` cannot be recorded; "Tout couper" cancels an agent's waiting records |
 | MCP | exactly sixteen tools; each tidying tool's answer and refusal through rmcp's child-process client; an agent's gesture shows the `gesture` event with its name |
 | Store | 0007 on a version-6 store with rows and Sprint 2 records: every row kept, old records still undoable |
-| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there; a conversation half in the Trash, with every gesture in the inbox and "Remettre" alone in Corbeille); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
+| Window (simulator, a seeded store, a fake link) | checkboxes, Shift range, Tout cocher in the inbox and in a search of three pages, the batch bar, every key; the toast, its countdown, Annuler and `z`; opening sends `opened`; the picker's dates under a fixed clock; the Trash sheet's count; Corbeille's place (`trash::`: before Spam, never counted, absent on a plain server without `\Trash`; "Remettre" by its four ways and `z`; nothing else offered there; a conversation half in the Trash, with every gesture in the inbox and "Remettre" alone in Corbeille; one half in Spam, with every gesture in the inbox and Spam's in Spam, where `#` and `b` over the rows checked do nothing); refused and waiting states in place; the reason lines; "Pas important" sending `unmark_important` |
 
 **On the Gmail test account, on purpose only** (`gmail::`, ignored,
 the `hocus-owl-test-account` label checked first): each gesture,
