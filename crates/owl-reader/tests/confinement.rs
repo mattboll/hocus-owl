@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use owl_bench::{Confine, Probe, Sandbox, probe_confinement, probe_confinement_with};
+use owl_bench::{
+    Confine, Layer, Probe, Sandbox, check_serving_layer, probe_confinement, probe_confinement_with,
+};
 use owl_reader::Isolation;
 
 use crate::common::Session;
@@ -97,12 +99,22 @@ fn a_font_behind_a_link_out_of_a_font_folder_is_seen() {
 }
 
 /// The reader the window runs, not its probe: it says a layer that holds,
-/// and its root, seen from here, is the empty one.
+/// the empty root wherever CI's machine allows it, and its root, seen from
+/// here, is the empty one.
 #[test]
 fn the_serving_reader_is_confined() {
     let session = Session::start();
     let pid = session.reader.id().expect("the reader runs");
-    match session.reader.isolation() {
+    let isolation = session.reader.isolation();
+    check_serving_layer(
+        owl_reader::PROGRAM,
+        match isolation {
+            Isolation::Namespaces => Layer::EmptyRoot,
+            Isolation::Landlock { errno, abi } => Layer::Landlock { errno, abi },
+            Isolation::Refused { errno } => Layer::Refused { errno, abi: 0 },
+        },
+    );
+    match isolation {
         Isolation::Namespaces => {
             let mut root: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/root"))
                 .unwrap_or_else(|e| panic!("the reader's root: {e}"))

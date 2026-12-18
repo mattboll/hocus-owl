@@ -477,10 +477,14 @@ with `dpkg-deb` and `dpkg-shlibdeps`: the release build of the five
 programs alone (no test feature), `OWL_VERSION` set to
 `<Cargo's>+<UTC time>.g<commit>`, laid out by `packaging/install.sh`
 (the five in `/usr/libexec/hocus-owl/`, `/usr/bin/hocus-owl` a link, the
-desktop file, the icons, the user unit, the one autostart entry), then
-checked by `packaging/deb/check.sh` (files and modes, both desktop
-entries' `Name=Hocus Owl`, each program's `--version`, lintian when
-installed). `packaging/deb/third-party.py` (cargo-about, `cargo install
+desktop file, the icons, the user unit, the one autostart entry, the
+workers' AppArmor profiles), then checked by `packaging/deb/check.sh`
+(files and modes, both desktop entries' `Name=Hocus Owl`, each program's
+`--version`, the profiles parsed by `apparmor_parser -Q`, lintian when
+installed). The profiles (`packaging/apparmor/hocus-owl`) give the
+reader and the extractor their user namespaces where Ubuntu restricts
+them (daily-use.md section 2.8); never load them into the developer's
+kernel: `apparmor_parser -Q` parses without loading. `packaging/deb/third-party.py` (cargo-about, `cargo install
 --locked cargo-about --features cli`) writes every crate's licence into
 `/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz`, from `deny.toml`'s accepted
 list (opening.md section 5.5); never committed. Never `dpkg -i` it on the

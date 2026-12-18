@@ -78,9 +78,10 @@ mkdir -p "$root/usr/share/doc/hocus-owl"
     > "$root/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz"
 
 mkdir -p "$root/DEBIAN"
-# The autostart entry is the administrator's to change (or hide), kept on
-# upgrade.
-printf '%s\n' /etc/xdg/autostart/hocus-owl-daemon.desktop > "$root/DEBIAN/conffiles"
+# The autostart entry and the AppArmor profiles are the administrator's
+# to change (or hide), kept on upgrade.
+printf '%s\n' /etc/xdg/autostart/hocus-owl-daemon.desktop /etc/apparmor.d/hocus-owl \
+    > "$root/DEBIAN/conffiles"
 install -m 755 "$top/packaging/deb/postinst" "$root/DEBIAN/postinst"
 install -m 755 "$top/packaging/deb/postrm" "$root/DEBIAN/postrm"
 
