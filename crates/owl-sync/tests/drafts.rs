@@ -4,7 +4,9 @@
 //! with no `\Deleted`, `EXPUNGE` nor `CLOSE` anywhere (SYNC-12, CONT-37);
 //! an `APPEND` whose answer was lost is found by its marker, never sent
 //! twice (SYNC-14), and its copy leaves Drafts though its draft was sent or
-//! discarded meanwhile (#236); one answered without Gmail's id is found the
+//! discarded meanwhile (#236), while a message rewritten elsewhere under its
+//! Message-ID is never taken for it nor moved (#279); one answered without
+//! Gmail's id is found the
 //! same way, its bytes counted at once (#237); the phone's version taken, or the conflict raised and
 //! answered three ways (SYNC-13, S16); Supprimer and its undo; a server
 //! without MOVE keeps drafts here; Drafts rebuilt on a plain server (a new
@@ -492,6 +494,144 @@ async fn a_discard_moves_a_copy_the_store_never_knew() {
     assert!(lot.bench.dovecot.uids("Drafts").is_empty());
     assert_eq!(lot.bench.dovecot.uids("Trash").len(), 1);
     nothing_deleted(&lot.bench.proxy.commands());
+}
+
+/// The subject another client gave the version of ours it rewrote.
+const REWRITTEN: &str = "Compte rendu, revu ailleurs";
+
+/// A version of ours as another client rewrote it: under its Message-ID,
+/// with other words, so another size.
+fn rewritten(id: &str) -> Vec<u8> {
+    let ours = version(id, None, "texte");
+    let other = String::from_utf8(ours.clone())
+        .unwrap()
+        .replace("Subject: Compte rendu", &format!("Subject: {REWRITTEN}"))
+        .into_bytes();
+    assert_ne!(other.len(), ours.len());
+    other
+}
+
+/// What the other client did with our copy when it rewrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rewrite {
+    /// Left it: both are in Drafts.
+    Beside,
+    /// Replaced it: only the rewritten one is.
+    InItsPlace,
+}
+
+/// The subjects of `mailbox`'s messages on the server.
+fn subjects_in(lot: &Lot<'_>, mailbox: &str) -> Vec<String> {
+    let dovecot = &lot.bench.dovecot;
+    dovecot
+        .uids(mailbox)
+        .into_iter()
+        .map(|uid| dovecot.header(mailbox, uid, "Subject").trim().to_owned())
+        .collect()
+}
+
+/// The rewritten message is where it was put, and nowhere in the Trash.
+fn rewritten_stays(lot: &Lot<'_>, uid: u32, when: &str) {
+    let dovecot = &lot.bench.dovecot;
+    assert!(dovecot.uids("Drafts").contains(&uid), "{when}");
+    assert_eq!(dovecot.header("Drafts", uid, "Subject").trim(), REWRITTEN);
+    let trash = subjects_in(lot, "Trash");
+    assert!(!trash.iter().any(|s| s == REWRITTEN), "{when}: {trash:?}");
+}
+
+/// #279: a message of Drafts under the Message-ID of a version of ours,
+/// with another size, was written elsewhere: nothing proves it ours. An
+/// upload "to verify" finds it by its marker, and neither takes it for its
+/// own copy (it would leave with the next upload, as the version replaced)
+/// nor moves it as an extra one; nor do the next upload and the send's end.
+/// Only what we built leaves Drafts.
+async fn a_message_rewritten_under_our_message_id_is_never_moved(kind: Kind, rewrite: Rewrite) {
+    const V1: &str = "v1.rewritten@example.com";
+    const V2: &str = "v2.rewritten@example.com";
+    let sandbox = Sandbox::new();
+    let lot = Lot::new(&sandbox, kind);
+    let (draft, record) = left_to_verify(&lot, V1).await;
+    let dovecot = &lot.bench.dovecot;
+    let ours = dovecot.uids("Drafts")[0];
+    let bytes = rewritten(V1);
+    let other = match (rewrite, lot.gmail()) {
+        (Rewrite::Beside, true) => lot
+            .bench
+            .proxy
+            .gmail_layer()
+            .draft_beside(dovecot, ours, &bytes),
+        (Rewrite::InItsPlace, true) => lot
+            .bench
+            .proxy
+            .gmail_layer()
+            .replace_draft(dovecot, ours, &bytes),
+        (_, false) => {
+            let new = dovecot.seed("Drafts", &bytes);
+            dovecot.phone().flag("Drafts", new, "\\Draft");
+            if rewrite == Rewrite::InItsPlace {
+                dovecot.phone().expunge("Drafts", ours);
+            }
+            new
+        }
+    };
+    assert_ne!(other, ours);
+
+    // The upload "to verify" looks for its copy.
+    let from = lot.bench.proxy.commands().len();
+    lot.sent().await;
+    assert_eq!(lot.record_of(record).await.state, RecordState::Done);
+    rewritten_stays(&lot, other, "after the upload to verify");
+    assert_eq!(
+        appends(&lot.commands_since(from)),
+        usize::from(rewrite == Rewrite::InItsPlace),
+        "ours goes again only where its own copy is not there any more"
+    );
+    assert_eq!(dovecot.uids("Drafts").len(), 2, "ours and the other");
+    assert!(dovecot.uids("Trash").is_empty());
+
+    // The next upload replaces our version, and that one only.
+    save(&lot, draft, "suite").await;
+    let next = upload(&lot, draft, V2, Some(V1)).await;
+    lot.sent().await;
+    assert_eq!(lot.record_of(next).await.state, RecordState::Done);
+    rewritten_stays(&lot, other, "after the next upload");
+    assert_eq!(ids_in(&lot, "Drafts"), [V1, V2], "the other and ours");
+    assert_eq!(ids_in(&lot, "Trash"), [V1]);
+
+    // The send's end moves every version of ours, and those only.
+    let end = lot
+        .storage
+        .run(move |s| s.record_sent_draft(draft))
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("a record for the sender to look");
+    lot.sent().await;
+    assert_eq!(lot.record_of(end).await.state, RecordState::Done);
+    rewritten_stays(&lot, other, "after the send's end");
+    assert_eq!(dovecot.uids("Drafts"), [other]);
+    assert_eq!(ids_in(&lot, "Trash"), [V1, V2]);
+    nothing_deleted(&lot.bench.proxy.commands());
+}
+
+#[tokio::test]
+async fn a_message_rewritten_beside_our_copy_is_never_moved_on_gmail() {
+    a_message_rewritten_under_our_message_id_is_never_moved(Kind::Gmail, Rewrite::Beside).await;
+}
+
+#[tokio::test]
+async fn a_message_rewritten_beside_our_copy_is_never_moved_on_a_plain_server() {
+    a_message_rewritten_under_our_message_id_is_never_moved(Kind::Plain, Rewrite::Beside).await;
+}
+
+#[tokio::test]
+async fn a_message_rewritten_in_our_copy_s_place_is_never_moved_on_gmail() {
+    a_message_rewritten_under_our_message_id_is_never_moved(Kind::Gmail, Rewrite::InItsPlace).await;
+}
+
+#[tokio::test]
+async fn a_message_rewritten_in_our_copy_s_place_is_never_moved_on_a_plain_server() {
+    a_message_rewritten_under_our_message_id_is_never_moved(Kind::Plain, Rewrite::InItsPlace).await;
 }
 
 /// A draft uploaded once, then replaced by "the phone" (Gmail's web page's

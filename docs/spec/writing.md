@@ -475,9 +475,11 @@ SYNC-14) leaves the record `checking`: at the next connection, `UID
 SEARCH X-GM-RAW "rfc822msgid:<marker>"` (Gmail; elsewhere `UID SEARCH
 HEADER Message-ID <marker>` in Drafts) finds it once (done), never (sent
 again: one attempt more), or twice (the extra one moved to `\Trash`).
-Never a second APPEND while the first may be in flight. A record left
-`checking` whose draft ended meanwhile (sent, discarded) still looks for
-its copy, which goes to `\Trash` (#236; before, it ended without
+The search goes by the Message-ID alone, and proves nothing: each message
+it finds is read, and counts only with the version's size too (#279,
+below). Never a second APPEND while the first may be in flight. A record
+left `checking` whose draft ended meanwhile (sent, discarded) still looks
+for its copy, which goes to `\Trash` (#236; before, it ended without
 looking, and the copy stayed in Drafts, unseen here).
 
 **An APPEND answered without its id** (#237: no `APPENDUID` and nothing
@@ -497,6 +499,15 @@ by, below): a copy the store never knew, its APPEND's answer lost and its
 record ended since, leaves too. A message under one of our Message-IDs
 with another size is not provably ours, and a version taken from
 elsewhere is known by its place only: neither is touched on that account.
+**One proof, for every path** (#279): the Message-ID and the size, both,
+say a message a copy of a version built here, for the version an upload
+finds already in Drafts (by its marker, or read before its APPEND) and
+its extra copies as for the copies that leave at an upload, at Supprimer
+and at a send's end. Before, the upload's own version went by its
+Message-ID alone: a message another client had rewritten under it was
+moved to `\Trash` as an extra copy, or taken for the version appended and
+moved with the next upload. Now it is neither taken nor moved, and the
+version, not found, is appended (again, where its copy is gone).
 A send's end and Supprimer leave their record, for the sender to look,
 whenever a version built here went and was never confirmed. A record
 `checking` whose draft is being sent, or waits for an answer (a conflict,
