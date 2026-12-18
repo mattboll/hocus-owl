@@ -2,9 +2,9 @@
 //! A draft is `open` for a composer's life, and a window that dies says
 //! nothing: when its connection ends, the drafts it held are closed as
 //! `draft_close` closes them, so that an empty one ends and the others go
-//! to the server as any closed draft. Kept in memory: a
-//! connection is this run's, and a store that opens has no composer on any
-//! draft (its writer closes those a run before left open).
+//! to the server as any closed draft. Kept in memory: a connection is this
+//! run's, and a store that opens has no composer on any draft (its writer
+//! closes those a run before left open).
 
 use std::sync::{Arc, Mutex, Weak};
 

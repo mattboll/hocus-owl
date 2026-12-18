@@ -2,37 +2,41 @@
 //! sent as the others are, one at a time, in order.
 //!
 //! An upload (`save_draft`; an agent's `create_draft` and `update_draft`
-//! with a version) reads Drafts first: its version already there, under
-//! its marker and of its size (an `APPEND` whose answer was lost, SYNC-14),
-//! is taken as appended, an extra copy moved to `\Trash`; else the base is
-//! read
-//! (SYNC-13): there, the version is appended (`(\Draft \Seen)`); gone with
-//! a successor (a `\Draft` of the same conversation, not one of ours), the
-//! successor becomes the draft, or, changed here too, the conflict is
-//! raised; gone without one, the draft is "supprimé ou envoyé ailleurs".
-//! The base there, or none yet, beside a `\Draft` of the same conversation
-//! written elsewhere (#235): ours with nothing written in it yields (its
-//! versions to `\Trash`, the other the draft, never touched); written, the
-//! conflict is raised.
+//! with a version) reads Drafts first, and goes by what it finds there:
+//!
+//! - its own version already there (an `APPEND` whose answer was lost,
+//!   SYNC-14): taken as appended, an extra copy of it moved to `\Trash`;
+//! - else the base is read (SYNC-13, [`decide`]). There, or none yet: the
+//!   version is appended (`(\Draft \Seen)`). Gone with a successor (a
+//!   `\Draft` of the same conversation, not one of ours): the successor
+//!   becomes the draft, or, changed here too, the conflict is raised. Gone
+//!   without one: the draft is "supprimé ou envoyé ailleurs". There, or
+//!   none yet, beside a `\Draft` of the same conversation written elsewhere
+//!   (#235): ours with nothing written in it yields (its versions to
+//!   `\Trash`, the other the draft, never touched); written, the conflict
+//!   is raised.
+//!
 //! Once the new version is confirmed, the ones it replaced are moved to
 //! `\Trash` (SYNC-04: never the source before the destination). A discard,
 //! and a send's end, move every version still there to `\Trash`.
-//! A version is looked for where the store knows it, and, built here, by
-//! its Message-ID and size wherever the store does not ([`leaving`], #236):
-//! an `APPEND` whose answer was lost leaves no stray copy behind, and an
-//! upload "to verify" whose draft ended meanwhile still looks for its own.
-//! One function says a message a copy of a version built here
-//! ([`is_copy`]), for the upload's own version as for the others (#279):
-//! under our Message-ID with another size, it was written elsewhere, and is
-//! neither taken as appended nor moved.
-//! An `APPEND` answered whose place the server then does not say (Gmail
-//! without its id for it) is "to verify" too, never refused, and its bytes
-//! count in the day's uploads from that answer ([`to_verify`], #237).
-//! On a plain server, where the store knows a version is a mailbox, its
+//!
+//! What is moved is what is proved ours. A version is looked for where the
+//! store knows it, and, built here, by its Message-ID and size wherever the
+//! store does not ([`leaving`], #236): an `APPEND` whose answer was lost
+//! leaves no stray copy behind, and an upload "to verify" whose draft ended
+//! meanwhile still looks for its own. One function says a message a copy of
+//! a version built here ([`is_copy`]), for the upload's own version as for
+//! the others (#279): under our Message-ID with another size, it was
+//! written elsewhere, and is neither taken as appended nor moved. On a
+//! plain server, where the store knows a version is a mailbox, its
 //! UIDVALIDITY and a UID: under another UIDVALIDITY (Drafts rebuilt,
 //! SYNC-02) that UID is any message's, and the place says nothing
 //! ([`Sought::Unknown`], #273): nothing is moved on its account, and the
 //! base is neither there nor gone, the upload going as a first one does.
+//!
+//! An `APPEND` answered whose place the server then does not say (Gmail
+//! without its id for it) is "to verify", never refused, and its bytes
+//! count in the day's uploads from that answer ([`to_verify`], #237).
 //!
 //! Nothing is ever expunged or flagged `\Deleted`: drafts go on the server
 //! only where it moves (MOVE), says where (UIDPLUS), and announces a
@@ -46,7 +50,7 @@ use owl_store::{
     Base, DraftError, DraftFields, Elsewhere, KeptHere, Lineage, Person, Record, RecordState,
     ServerVersion, Upload,
 };
-use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity, VersionState};
+use owl_types::{DraftId, GestureKind, GmMsgId, UidValidity, VersionState, Written};
 
 use super::{Sender, Server, Stop, failure};
 use crate::copy::CopyError;
@@ -184,11 +188,7 @@ impl<S: Storage> Sender<'_, S> {
             Item::Flags,
             // With its Message-ID, what proves a message a version of ours.
             Item::Size,
-            Item::HeaderFields(vec![
-                "Message-ID".to_owned(),
-                "In-Reply-To".to_owned(),
-                "References".to_owned(),
-            ]),
+            naming(),
         ];
         if server.gmail {
             items.extend([Item::GmMsgId, Item::GmThrId, Item::GmLabels]);
@@ -224,110 +224,50 @@ impl<S: Storage> Sender<'_, S> {
             server,
             read: &read,
         };
-        let entries = &read.entries;
-        let size = up.bytes.len() as u64;
-        let mut mine: Vec<u32> = entries
-            .iter()
-            .filter(|e| is_copy(e, &up.message_id, size))
-            .map(|e| e.uid)
-            .collect();
-        if record.state == RecordState::Checking {
-            // An APPEND whose answer was lost (SYNC-14): found once, done;
-            // never, sent again; twice, the extra one to the Trash.
-            mine = marked(session, &up)
-                .await
-                .map_err(|e| self.stop(failure(e, None), false))?;
-        }
         let mut step = 0u32;
-        let mut extra = Vec::new();
-        let kept;
-        if let Some((&first, rest)) = mine.split_first() {
-            kept = first;
-            extra.extend_from_slice(rest);
-            self.store(move |s| s.version_taken(draft, number)).await?;
-            self.confirmed(session, folder, &up, first).await?;
-        } else {
-            match decide(&up.lineage, &read, server.gmail) {
-                Decision::Upload => {}
-                Decision::Gone => {
-                    // The record ends in that write, as in `elsewhere`.
-                    self.store_draft(move |s| s.draft_gone(draft, Some(id)))
-                        .await?;
-                    return Ok(());
-                }
-                Decision::Successor(uid) => {
-                    return self
-                        .elsewhere(session, folder, &up, record, uid, Met::InItsPlace)
-                        .await;
-                }
-                Decision::Beside(uid) => {
-                    return self
-                        .elsewhere(session, folder, &up, record, uid, Met::Beside)
-                        .await;
-                }
+        let there = self.already_there(session, record, &up, &read).await?;
+        let (kept, mut extra) = match there.split_first() {
+            Some((&first, rest)) => {
+                self.store(move |s| s.version_taken(draft, number)).await?;
+                self.confirmed(session, folder, &up, first).await?;
+                (first, rest.to_vec())
             }
-            if size > session.append_limit() {
-                tracing::info!(
-                    draft = draft.0,
-                    size,
-                    "a draft over the server's limit: kept here"
-                );
-                self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
-                    .await?;
-                self.store(move |s| s.draft_record_done(id)).await?;
-                return Ok(());
-            }
-            let appended = match session.append_draft(&up.bytes).await {
-                Ok(appended) => appended,
-                Err(e) if matches!(e.kind(), Kind::No { .. }) => {
-                    // `[OVERQUOTA]` and its kind: the draft waits here, and
-                    // goes once there is room.
-                    let _ = session.said();
-                    tracing::info!(draft = draft.0, "the server refused a draft: kept here");
-                    self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
-                        .await?;
+            None => {
+                match decide(&up.lineage, &read, server.gmail) {
+                    Decision::Upload => {}
+                    Decision::Gone => {
+                        // The record ends in that write, as in `elsewhere`.
+                        self.store_draft(move |s| s.draft_gone(draft, Some(id)))
+                            .await?;
+                        return Ok(());
+                    }
+                    Decision::Successor(uid) => {
+                        return self
+                            .elsewhere(session, folder, &up, record, uid, Met::InItsPlace)
+                            .await;
+                    }
+                    Decision::Beside(uid) => {
+                        return self
+                            .elsewhere(session, folder, &up, record, uid, Met::Beside)
+                            .await;
+                    }
+                }
+                let Some(uid) = self.append(session, folder, &up).await? else {
                     self.store(move |s| s.draft_record_done(id)).await?;
                     return Ok(());
-                }
-                Err(e) => return Err(self.stop(failure(e, None), true)),
-            };
-            // The server took it: its bytes count in the day's uploads
-            // from this answer, whatever it then says of where it is.
-            self.store(move |s| s.version_taken(draft, number)).await?;
-            let uid = match appended.uid {
-                Some((_, uid)) => uid,
-                None => {
-                    let found = marked(session, &up)
-                        .await
-                        .map_err(|e| to_verify(draft, self.stop(failure(e, None), true)))?;
-                    let Some(&uid) = found.first() else {
-                        return Err(Stop::Uncertain(CopyError::Unusable(
-                            "a draft appended that Drafts does not show",
-                        )));
-                    };
-                    uid
-                }
-            };
-            kept = uid;
-            // Not among what was read: its identity is asked of the server.
-            let unread = Read {
-                entries: Vec::new(),
-                ..read.clone()
-            };
-            let fresh = Folder {
-                read: &unread,
-                ..folder
-            };
-            self.confirmed(session, fresh, &up, uid).await?;
-            self.step_done(id, &mut step, Vec::new()).await?;
-        }
+                };
+                self.step_done(id, &mut step, Vec::new()).await?;
+                (uid, Vec::new())
+            }
+        };
         // The versions it replaced, then any other copy of ours, of it or
         // of an older one: to the Trash, once it is there.
         let versions = self.store(move |s| s.server_versions(draft)).await?;
         let mut moving = leaving(&read, &versions, Leave::Replaced, Some(kept));
         extra.retain(|uid| moving.iter().all(|(_, m)| m != uid));
         moving.extend(extra.into_iter().map(|uid| (None, uid)));
-        self.carry_marks(session, entries, kept, &moving).await?;
+        self.carry_marks(session, &read.entries, kept, &moving)
+            .await?;
         self.to_trash(session, server, draft, &moving).await?;
         if !moving.is_empty() {
             self.step_done(id, &mut step, Vec::new()).await?;
@@ -341,11 +281,101 @@ impl<S: Storage> Sender<'_, S> {
         Ok(())
     }
 
+    /// The copies of the upload's version Drafts already holds, before
+    /// anything is appended. A record "to verify" asks the server by its
+    /// marker (an `APPEND` whose answer was lost, SYNC-14): found once,
+    /// done; never, sent again; twice, the extra one to the Trash. Any
+    /// other looks among what was read.
+    async fn already_there(
+        &self,
+        session: &mut GestureSession,
+        record: &Record,
+        up: &Upload,
+        read: &Read,
+    ) -> Result<Vec<u32>, Stop> {
+        if record.state == RecordState::Checking {
+            return marked(session, up)
+                .await
+                .map_err(|e| self.stop(failure(e, None), false));
+        }
+        let size = up.bytes.len() as u64;
+        Ok(read
+            .entries
+            .iter()
+            .filter(|e| is_copy(e, &up.message_id, size))
+            .map(|e| e.uid)
+            .collect())
+    }
+
+    /// The upload's version appended to Drafts and confirmed: its UID
+    /// there. `None` when the server has no room for it (over its limit,
+    /// `[OVERQUOTA]` and its kind): the draft is kept here, and goes once
+    /// there is room.
+    async fn append(
+        &self,
+        session: &mut GestureSession,
+        folder: Folder<'_>,
+        up: &Upload,
+    ) -> Result<Option<u32>, Stop> {
+        let (draft, number) = (up.draft, up.number);
+        let size = up.bytes.len() as u64;
+        if size > session.append_limit() {
+            tracing::info!(
+                draft = draft.0,
+                size,
+                "a draft over the server's limit: kept here"
+            );
+            self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
+                .await?;
+            return Ok(None);
+        }
+        let appended = match session.append_draft(&up.bytes).await {
+            Ok(appended) => appended,
+            Err(e) if matches!(e.kind(), Kind::No { .. }) => {
+                let _ = session.said();
+                tracing::info!(draft = draft.0, "the server refused a draft: kept here");
+                self.store(move |s| s.draft_kept_here(draft, KeptHere::Quota))
+                    .await?;
+                return Ok(None);
+            }
+            Err(e) => return Err(self.stop(failure(e, None), true)),
+        };
+        // The server took it: its bytes count in the day's uploads
+        // from this answer, whatever it then says of where it is.
+        self.store(move |s| s.version_taken(draft, number)).await?;
+        let uid = match appended.uid {
+            Some((_, uid)) => uid,
+            None => {
+                let found = marked(session, up)
+                    .await
+                    .map_err(|e| to_verify(draft, self.stop(failure(e, None), true)))?;
+                let Some(&uid) = found.first() else {
+                    return Err(Stop::Uncertain(CopyError::Unusable(
+                        "a draft appended that Drafts does not show",
+                    )));
+                };
+                uid
+            }
+        };
+        // Not among what was read: its identity is asked of the server.
+        let unread = Read {
+            mailbox: folder.read.mailbox.clone(),
+            validity: folder.read.validity,
+            entries: Vec::new(),
+        };
+        let fresh = Folder {
+            read: &unread,
+            ..folder
+        };
+        self.confirmed(session, fresh, up, uid).await?;
+        Ok(Some(uid))
+    }
+
     /// The upload's version is in Drafts at `uid` (its `APPEND` answered
     /// OK, or found by its Message-ID and size): the store keeps where, and
-    /// it is
-    /// the draft's base. A server that does not say where (Gmail without
-    /// its id for it) leaves the record "to verify" ([`to_verify`]).
+    /// it is the draft's base. A server that does not say where (Gmail
+    /// without its id for it) leaves the record "to verify"
+    /// ([`to_verify`]).
     async fn confirmed(
         &self,
         session: &mut GestureSession,
@@ -373,20 +403,8 @@ impl<S: Storage> Sender<'_, S> {
     ) -> Result<(Base, Option<u64>), Stop> {
         let Folder { server, read } = folder;
         if !server.gmail {
-            let validity = read.validity.and_then(NonZeroU32::new).ok_or(Stop::Refuse(
-                "the server did not say its Drafts' UIDVALIDITY".to_owned(),
-            ))?;
-            let uid = NonZeroU32::new(uid).ok_or(Stop::Refuse(
-                "the server named no UID for a draft".to_owned(),
-            ))?;
-            return Ok((
-                Base::Place(owl_types::Uid {
-                    mailbox: read.mailbox.clone(),
-                    validity: UidValidity(validity),
-                    uid,
-                }),
-                None,
-            ));
+            let place = place(read, uid).map_err(|unsaid| Stop::Refuse(unsaid.to_owned()))?;
+            return Ok((place, None));
         }
         let known = read.entries.iter().find(|e| e.uid == uid);
         let (msgid, thrid) = match known {
@@ -433,16 +451,10 @@ impl<S: Storage> Sender<'_, S> {
     ) -> Result<(), Stop> {
         let id = record.id;
         let draft = up.draft;
-        let fetched = session
-            .read()
-            .uid_fetch(&uid.to_string(), &[Item::Message], None)
+        let whole = whole(session.read(), uid)
             .await
             .map_err(|e| self.stop(failure(e, None), false))?;
-        let Some(bytes) = fetched
-            .into_iter()
-            .find(|f| f.uid == uid)
-            .and_then(|f| f.message)
-        else {
+        let Some(bytes) = whole else {
             // Gone between the two reads: read again next time.
             return Err(Stop::Requeue(None));
         };
@@ -458,7 +470,7 @@ impl<S: Storage> Sender<'_, S> {
         // Whether the conflict sheet asks, or the other is taken.
         let asks = match met {
             Met::InItsPlace => up.lineage.changed_since_base,
-            Met::Beside => !up.lineage.empty,
+            Met::Beside => !up.lineage.nothing_written,
         };
         if met == Met::Beside && !asks {
             // Before the store takes the other: a record cut here and sent
@@ -681,10 +693,10 @@ async fn marked(session: &mut GestureSession, up: &Upload) -> owl_imap::Result<V
 
 /// How an upload stops once the server holds its version (its `APPEND`
 /// answered OK, or found by its Message-ID and size), for what the server
-/// then left
-/// unsaid: never refused, but "to verify", for the next connection to find
-/// the version by its Message-ID. Refused, its draft would be due again and
-/// appended once more at each pass, a copy each time (#237).
+/// then left unsaid: never refused, but "to verify", for the next
+/// connection to find the version by its Message-ID. Refused, its draft
+/// would be due again and appended once more at each pass, a copy each time
+/// (#237).
 fn to_verify(draft: DraftId, stop: Stop) -> Stop {
     match stop {
         Stop::Refuse(why) => {
@@ -782,7 +794,9 @@ fn leaving(
             Sought::At(uid) => Some((Some(v.number), uid)),
             Sought::Gone | Sought::Unknown => None,
         });
-    let copy_of = |e: &Entry, v: &ServerVersion| v.here && is_copy(e, &v.message_id, v.size);
+    let copy_of = |e: &Entry, v: &ServerVersion| {
+        v.written == Written::Here && is_copy(e, &v.message_id, v.size)
+    };
     let copies = entries
         .iter()
         .filter(|e| versions.iter().any(|v| copy_of(e, v)))
@@ -819,6 +833,44 @@ fn find(read: &Read, server: &Base) -> Sought {
             at(read.entries.iter().find(|e| e.uid == place.uid.get()))
         }
     }
+}
+
+/// Where `uid` of Drafts as read is on a plain server: the mailbox, its
+/// UIDVALIDITY and the UID, all three (SYNC-02). Else what the server left
+/// unsaid: a place without one of them names no message.
+fn place(read: &Read, uid: u32) -> Result<Base, &'static str> {
+    let validity = read
+        .validity
+        .and_then(NonZeroU32::new)
+        .ok_or("the server did not say its Drafts' UIDVALIDITY")?;
+    let uid = NonZeroU32::new(uid).ok_or("the server named no UID for a draft")?;
+    Ok(Base::Place(owl_types::Uid {
+        mailbox: read.mailbox.clone(),
+        validity: UidValidity(validity),
+        uid,
+    }))
+}
+
+/// The header fields every reading of Drafts asks: what names a version,
+/// and its conversation.
+fn naming() -> Item {
+    Item::HeaderFields(vec![
+        "Message-ID".to_owned(),
+        "In-Reply-To".to_owned(),
+        "References".to_owned(),
+    ])
+}
+
+/// The message at `uid` of the mailbox selected, whole; `None` when it is
+/// no longer there.
+async fn whole(session: &mut ReadSession, uid: u32) -> owl_imap::Result<Option<Vec<u8>>> {
+    let fetched = session
+        .uid_fetch(&uid.to_string(), &[Item::Message], None)
+        .await?;
+    Ok(fetched
+        .into_iter()
+        .find(|f| f.uid == uid)
+        .and_then(|f| f.message))
 }
 
 fn entry(f: &Fetched) -> Entry {
@@ -976,19 +1028,12 @@ pub async fn check_draft_base<S: Storage>(
     let gmail = session.is_gmail();
     let examined = session.examine(&drafts).await?;
     let mut read = Read {
-        mailbox: drafts.clone(),
+        mailbox: drafts,
         validity: examined.uid_validity,
         entries: Vec::new(),
     };
     if examined.exists > 0 {
-        let mut items = vec![
-            Item::Flags,
-            Item::HeaderFields(vec![
-                "Message-ID".to_owned(),
-                "In-Reply-To".to_owned(),
-                "References".to_owned(),
-            ]),
-        ];
+        let mut items = vec![Item::Flags, naming()];
         if gmail {
             items.extend([Item::GmMsgId, Item::GmThrId]);
         }
@@ -1013,31 +1058,20 @@ pub async fn check_draft_base<S: Storage>(
     }
     let found = match decision {
         Decision::Successor(uid) => {
-            let fetched = session
-                .uid_fetch(&uid.to_string(), &[Item::Message], None)
-                .await?;
-            let Some(bytes) = fetched
-                .into_iter()
-                .find(|f| f.uid == uid)
-                .and_then(|f| f.message)
-            else {
+            let Some(bytes) = whole(session, uid).await? else {
                 // Gone between the two reads: read again next time.
                 return Ok(Watched::Failed);
             };
             let Some(e) = entries.iter().find(|e| e.uid == uid) else {
                 return Ok(Watched::Failed);
             };
-            let server = match (gmail, e.gm_msgid, examined.uid_validity) {
-                (true, Some(m), _) => Base::Gmail(GmMsgId(m)),
-                (false, _, Some(v)) => match (NonZeroU32::new(v), NonZeroU32::new(uid)) {
-                    (Some(v), Some(uid)) => Base::Place(owl_types::Uid {
-                        mailbox: drafts.clone(),
-                        validity: UidValidity(v),
-                        uid,
-                    }),
-                    _ => return Ok(Watched::Failed),
+            let server = match (gmail, e.gm_msgid) {
+                (true, Some(m)) => Base::Gmail(GmMsgId(m)),
+                (true, None) => return Ok(Watched::Failed),
+                (false, _) => match place(&read, uid) {
+                    Ok(place) => place,
+                    Err(_) => return Ok(Watched::Failed),
                 },
-                _ => return Ok(Watched::Failed),
             };
             Some((
                 e.message_id.clone().unwrap_or_default(),
@@ -1159,7 +1193,7 @@ mod tests {
             changed_since_base: false,
             in_reply_to: None,
             known: vec!["v1@example.com".to_owned()],
-            empty: false,
+            nothing_written: false,
         };
         let empty = read(&[]);
         for drafts in [&drafts, &empty] {
@@ -1191,7 +1225,7 @@ mod tests {
             changed_since_base: false,
             in_reply_to: None,
             known: vec!["v1@example.com".to_owned()],
-            empty: false,
+            nothing_written: false,
         };
         let decided =
             |base: Option<u64>, entries: &[Entry]| decide(&lineage(base), &read(entries), true);
@@ -1224,7 +1258,7 @@ mod tests {
             number,
             message_id: message_id.to_owned(),
             size: 100,
-            here: true,
+            written: Written::Here,
             server: gm.map(|gm| Base::Gmail(GmMsgId(gm))),
             state,
         }
@@ -1262,7 +1296,7 @@ mod tests {
             built(3, "v3@example.com", VersionState::OnServer, Some(13)),
             // Taken from the phone, then replaced: known by its place only.
             ServerVersion {
-                here: false,
+                written: Written::Elsewhere,
                 ..built(4, "phone@example.com", VersionState::Replaced, Some(14))
             },
         ];
@@ -1293,7 +1327,7 @@ mod tests {
                 (None, 5)
             ]
         );
-        // What the store knows on the server alone, as before: no size read.
+        // Where no size was read: what the store knows on the server alone.
         let unsized_: Vec<Entry> = entries
             .iter()
             .map(|e| Entry {
