@@ -1,12 +1,14 @@
-//! "Régler <compte>" (window-reading.md, section 9; S32, S33, S37): the
-//! account's connection (a plain server's servers, "Modifier les
-//! serveurs" tried before they are kept, opening.md section 3.3), its
-//! name, the name and the signature its mail carries (writing.md, section
-//! 8), colour and presence; where Ranger and sent mail go; what agents may
-//! read of it, what is set apart and how much; the agents' switch, in
-//! every account; removing it, its copy kept or erased, in a second step.
-//! A kept copy's own sheet reconnects the account or erases the copy, in
-//! a second step too.
+//! "Régler <compte>" (window-reading.md, section 9; S32, S33, S37, S54):
+//! the account's connection at the top (a plain server's servers,
+//! "Modifier les serveurs" tried before they are kept, opening.md section
+//! 3.3), then three parts, one shown at a time. "Le compte": its name,
+//! colour and presence, where Ranger and sent mail go, removing it, its
+//! copy kept or erased, in a second step. "Écrire": its addresses, the
+//! name and the signature its mail carries (writing.md, section 8). "Les
+//! agents": what they may read of it and do, what is not for them and how
+//! much. Under the part shown, "Tous les comptes": the agents' switch. A
+//! kept copy's own sheet reconnects the account or erases the copy, in a
+//! second step too.
 //!
 //! Each gesture is a request: the daemon writes the configuration, applies
 //! it and tells every window the accounts as they now are. The sheet draws
@@ -78,6 +80,8 @@ pub enum Msg {
     AddSender,
     /// ✕ on a sender.
     DropSender(String),
+    /// One of the sheet's parts pressed: shown.
+    Part(Part),
     /// "Voir lesquelles": the account's "Pas pour les agents".
     SeeWhich,
     /// "Tout couper" (false), "Rebrancher" (true).
@@ -128,11 +132,34 @@ pub enum At {
     Html,
 }
 
+/// The sheet's parts, one shown at a time under the connection; what
+/// holds for every account stays under them all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// "Le compte": its name, colour and presence, where a plain
+    /// server's mail goes, removing it.
+    Account,
+    /// "Écrire": its addresses, the name and the signature its mail
+    /// carries.
+    Writing,
+    /// "Les agents": what they read and do, what is not for them.
+    Agents,
+}
+
+/// The parts in the sheet's order, each with its title.
+const PARTS: [(Part, Text); 3] = [
+    (Part::Account, words::PART_ACCOUNT),
+    (Part::Writing, words::PART_WRITING),
+    (Part::Agents, words::PART_AGENTS),
+];
+
 /// Where a refusal is said: under what was asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Part {
+enum Under {
     /// Its name, colour or presence.
     Account,
+    /// The name or the signature its mail carries.
+    Writing,
     Read,
     Do,
     Apart,
@@ -144,6 +171,19 @@ enum Part {
     Servers,
     /// "Tes adresses".
     Addresses,
+}
+
+impl Under {
+    /// The part that holds what was asked; none for what every part
+    /// shows, and for a step of its own.
+    fn part(self) -> Option<Part> {
+        match self {
+            Self::Account => Some(Part::Account),
+            Self::Writing | Self::Addresses => Some(Part::Writing),
+            Self::Read | Self::Do | Self::Apart | Self::Senders => Some(Part::Agents),
+            Self::Switch | Self::Step | Self::Servers => None,
+        }
+    }
 }
 
 /// The servers as typed in their step, from the account's own.
@@ -171,6 +211,8 @@ enum Leave {
 pub struct Settings {
     account: AccountId,
     at: At,
+    /// The part shown.
+    part: Part,
     /// The name as typed, sent at Enter or on leaving.
     name: String,
     /// "Nom affiché" as typed, sent at Enter or on leaving.
@@ -195,7 +237,7 @@ pub struct Settings {
     /// daemon tells it gone before its folder is, and the sheet waits for
     /// its answer, a refusal included.
     held: Option<Box<AccountRights>>,
-    refusal: Option<(Part, String)>,
+    refusal: Option<(Under, String)>,
     /// The address's signature with an image or HTML.
     sig: signature::Sig,
     /// "Tes adresses", and the one whose name and signature are shown.
@@ -216,6 +258,7 @@ impl Settings {
         let sheet = Settings {
             account: account.clone(),
             at,
+            part: Part::Account,
             name: rights.name.clone(),
             display_name: settings.display_name.clone(),
             signature: text_editor::Content::with_text(&settings.signature),
@@ -246,6 +289,11 @@ impl Settings {
 
     pub fn account(&self) -> &AccountId {
         &self.account
+    }
+
+    /// The part its settings show.
+    pub fn part(&self) -> Part {
+        self.part
     }
 
     /// The refusal the sheet says, if any.
@@ -521,7 +569,7 @@ impl Settings {
                 if self
                     .refusal
                     .as_ref()
-                    .is_some_and(|(p, _)| *p == Part::Senders)
+                    .is_some_and(|(p, _)| *p == Under::Senders)
                 {
                     self.refusal = None;
                 }
@@ -546,6 +594,10 @@ impl Settings {
                     .cloned()
                     .collect();
                 self.ask(Setting::Senders(senders))
+            }
+            Msg::Part(part) if self.at == At::Settings => {
+                self.part = part;
+                Effect::None
             }
             Msg::SeeWhich => self.leave(Leave::SeeWhich, ctx),
             Msg::Agents(on) => Effect::Ask(Ask::Agents(on)),
@@ -677,7 +729,11 @@ impl Settings {
                 Effect::None
             }
             Answer::Setting(setting, Ok(now)) => {
-                if self.refusal.as_ref().is_some_and(|(p, _)| *p != Part::Step) {
+                if self
+                    .refusal
+                    .as_ref()
+                    .is_some_and(|(p, _)| *p != Under::Step)
+                {
                     self.refusal = None;
                 }
                 let mut effects = Vec::new();
@@ -728,20 +784,17 @@ impl Settings {
             }
             Answer::Setting(setting, Err(problem)) => {
                 self.leaving = None;
-                let part = match &setting {
-                    Setting::Name(_)
-                    | Setting::DisplayName(_)
-                    | Setting::Signature(_)
-                    | Setting::Colour(_)
-                    | Setting::Presence(_) => Part::Account,
-                    Setting::Read(_) => Part::Read,
-                    Setting::Do(_) => Part::Do,
-                    Setting::Secrets(_) | Setting::Confidential(_) => Part::Apart,
-                    Setting::Senders(_) => Part::Senders,
-                    Setting::Servers { .. } => Part::Servers,
+                let under = match &setting {
+                    Setting::Name(_) | Setting::Colour(_) | Setting::Presence(_) => Under::Account,
+                    Setting::DisplayName(_) | Setting::Signature(_) => Under::Writing,
+                    Setting::Read(_) => Under::Read,
+                    Setting::Do(_) => Under::Do,
+                    Setting::Secrets(_) | Setting::Confidential(_) => Under::Apart,
+                    Setting::Senders(_) => Under::Senders,
+                    Setting::Servers { .. } => Under::Servers,
                     Setting::Addresses(_) => {
                         self.addresses_refused();
-                        Part::Addresses
+                        Under::Addresses
                     }
                 };
                 let words = match &setting {
@@ -766,21 +819,26 @@ impl Settings {
                     }
                     _ => said(&problem),
                 };
-                self.refusal = Some((part, words));
+                // Said where it was asked: a name typed in a part and
+                // refused as the sheet closes from another shows its own.
+                if let Some(holds) = under.part() {
+                    self.part = holds;
+                }
+                self.refusal = Some((under, words));
                 Effect::None
             }
             Answer::Agents(_, Ok(_)) => {
                 if self
                     .refusal
                     .as_ref()
-                    .is_some_and(|(p, _)| *p == Part::Switch)
+                    .is_some_and(|(p, _)| *p == Under::Switch)
                 {
                     self.refusal = None;
                 }
                 Effect::None
             }
             Answer::Agents(_, Err(problem)) => {
-                self.refusal = Some((Part::Switch, said(&problem)));
+                self.refusal = Some((Under::Switch, said(&problem)));
                 Effect::None
             }
             Answer::Removed(keep, Ok(_)) => {
@@ -803,7 +861,7 @@ impl Settings {
             }
             Answer::Removed(_, Err(problem)) | Answer::Erased(Err(problem)) => {
                 self.asking = false;
-                self.refusal = Some((Part::Step, said(&problem)));
+                self.refusal = Some((Under::Step, said(&problem)));
                 Effect::None
             }
             // A kept copy of GNOME's account, signed in again.
@@ -818,7 +876,7 @@ impl Settings {
                 match reason {
                     Some(reason) => Effect::Reconnect(self.account.clone(), Some(reason)),
                     None => {
-                        self.refusal = Some((Part::Step, said(&problem)));
+                        self.refusal = Some((Under::Step, said(&problem)));
                         Effect::None
                     }
                 }

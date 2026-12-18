@@ -1199,8 +1199,9 @@ below):
   characters at most; the background process puts it under a draft's
   text when it makes the draft (`\n\n-- \n` then the signature), never
   when it opens one again. The settings sheet shows "Nom affiché" and
-  "Signature" under the account's name; both are sent on Enter (the
-  name) or as the sheet closes, one request after the other.
+  "Signature" in its part "Écrire" (window-reading.md section 9); both
+  are sent on Enter (the name) or as the sheet closes, one request after
+  the other.
 - **Who**: an `mcp` hello is refused every draft request but its own
   three, and `outbox` (`not_allowed`); `draft_discard`, `send` and
   `outbox`'s `resend` need a `window` hello; the CLI does the rest.

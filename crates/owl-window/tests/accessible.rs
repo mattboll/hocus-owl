@@ -261,6 +261,77 @@ async fn each_room_is_followed_by_its_settings_button() {
     assert_eq!(find(&tree, "room:travail").selected, Some(true));
 }
 
+/// The settings' three parts for a screen reader (section 9): tabs named
+/// by their titles, the one shown selected, what it holds in a panel
+/// named as it is; "Tous les comptes" a group under each. A press on a
+/// tab shows its part, and so does a refusal of what it holds.
+#[tokio::test]
+async fn the_settings_parts_are_tabs_and_the_one_shown_is_selected() {
+    let bench = Bench::new();
+    bench.configure_world();
+    bench.seed_world("travail", TRAVAIL);
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    send(
+        &mut window,
+        Message::Sheet(sheets::Msg::OpenSettings(id("travail"))),
+    )
+    .await;
+    // Each part's title, and a control it alone holds.
+    let parts = [
+        ("Le compte", "settings:name"),
+        ("Écrire", "settings:display-name"),
+        ("Les agents", "settings:read"),
+    ];
+    for (shown, (title, holds)) in parts.into_iter().enumerate() {
+        clicked(&mut window, &format!("settings:part:{shown}")).await;
+        let (tree, _) = window.accessible();
+        let tabs = find(&tree, "settings:parts");
+        assert_eq!(tabs.role, Role::TabList);
+        let said: Vec<_> = tabs
+            .children
+            .iter()
+            .map(|t| (t.role, t.name.as_str(), t.selected, t.set))
+            .collect();
+        let expected: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .map(|(n, (title, _))| (Role::Tab, *title, Some(n == shown), Some((n + 1, 3))))
+            .collect();
+        assert_eq!(said, expected);
+        let panel = find(&tree, "settings:part");
+        assert_eq!((panel.role, panel.name.as_str()), (Role::TabPanel, title));
+        for (_, other) in parts {
+            assert_eq!(
+                under(panel, other).len(),
+                usize::from(other == holds),
+                "{other} in {title}:\n{}",
+                tree.dump()
+            );
+        }
+        // What holds for every account, whatever the part.
+        let all = find(&tree, "settings:all-accounts");
+        assert_eq!(
+            (all.role, all.name.as_str()),
+            (Role::Group, "Tous les comptes")
+        );
+        assert_eq!(under(all, "settings:switch").len(), 1);
+        every_control_is_named(&tree);
+    }
+
+    // A refusal shows the part that holds what was asked: a sender's,
+    // come while "Le compte" is shown.
+    clicked(&mut window, "settings:part:0").await;
+    let refused = window.sheets().answering(sheets::Answer::Setting(
+        sheets::Setting::Senders(Vec::new()),
+        Err(owl_link::Problem::new("bad_setting", "x")),
+    ));
+    send(&mut window, Message::Sheet(refused)).await;
+    let (tree, _) = window.accessible();
+    let panel = find(&tree, "settings:part");
+    assert_eq!(panel.name, "Les agents");
+    assert_eq!(under(panel, "settings:refusal").len(), 1, "{}", tree.dump());
+}
+
 #[tokio::test]
 async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     let bench = Bench::new();
@@ -692,7 +763,7 @@ fn every_control_is_named(tree: &Tree) {
     for node in tree.all() {
         if matches!(
             node.role,
-            Role::Button | Role::ToggleButton | Role::CheckBox | Role::RadioButton
+            Role::Button | Role::ToggleButton | Role::CheckBox | Role::RadioButton | Role::Tab
         ) {
             assert!(
                 !node.name.trim().is_empty(),

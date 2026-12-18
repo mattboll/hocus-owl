@@ -257,6 +257,10 @@ done = "The copy goes on where it was."
 # copy.
 [settings]
 title = "{name}'s settings"
+# The sheet's three parts, one shown at a time.
+part_account = "The account"
+part_writing = "Writing"
+part_agents = "Agents"
 by_goa = "through GNOME’s online accounts"
 by_app_password = "with an app password, in the keyring"
 by_password = "with a password, in the keyring"
@@ -367,8 +371,10 @@ apart_by_hand = { one = "{count} marked by hand", other = "{count} marked by han
 apart_unsure = { one = "{count} that could not be checked", other = "{count} that could not be checked" }
 apart_unchecked = { one = "{count} not checked yet", other = "{count} not checked yet" }
 see_which = "See which"
-agents_on = "Agents, in every account"
-agents_cut = "Agents are cut off, in every account"
+# "All accounts": what holds for each, under the three parts.
+all_accounts = "All accounts"
+agents_on = "Agents"
+agents_cut = "Agents are cut off"
 cut_all = "Cut them all off"
 plug_back = "Plug them back"
 remove = "Remove {name} from Hocus Owl"

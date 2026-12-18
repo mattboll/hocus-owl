@@ -9,8 +9,8 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, Part, READS, Settings, apart_said, erase_line, kept_said, leaves, on,
-    on_server_key, sign_in_words,
+    At, DOES, Msg, PARTS, Part, READS, Settings, Under, apart_said, erase_line, kept_said, leaves,
+    on, on_server_key, sign_in_words,
 };
 use crate::app::Message;
 use crate::fonts;
@@ -62,11 +62,13 @@ impl Settings {
         })
     }
 
-    fn refused<'a>(&self, looks: &Looks<'_>, part: Part) -> Option<Element<'a, Message>> {
+    fn refused<'a>(&self, looks: &Looks<'_>, under: Under) -> Option<Element<'a, Message>> {
         let (at, words) = self.refusal.as_ref()?;
-        (*at == part).then(|| ui::note(looks.look, Kind::Refused, words.clone()).into())
+        (*at == under).then(|| ui::note(looks.look, Kind::Refused, words.clone()).into())
     }
 
+    /// The connection, the three parts and the one shown, then what
+    /// holds for every account.
     fn settings<'a>(
         &'a self,
         see: &Seen<'a>,
@@ -75,16 +77,76 @@ impl Settings {
         settings: &'a AccountSettings,
     ) -> Sheet<'a, Message> {
         let (look, lang) = (looks.look, looks.lang);
-        let mut s = ui::sheet(look, words::title(lang, looks.name))
+        let parts = PARTS.map(|(part, title)| (title.get(lang).to_owned(), part));
+        let s = ui::sheet(look, words::title(lang, looks.name))
+            .wide()
             .push(self.connection(see, looks, rights, settings))
+            .push(ui::seg::parts(look, parts, &self.part, |part| {
+                on(Msg::Part(part))
+            }));
+        let s = match self.part {
+            Part::Account => self.account_part(s, looks, settings),
+            Part::Writing => self.writing_part(s, see, looks, settings),
+            Part::Agents => self.agents_part(s, looks, rights, settings),
+        };
+        s.push(all_accounts(looks, see.around.agents_on))
+            .push_maybe(self.refused(looks, Under::Switch))
+            .action(
+                ui::button(look, sheet::CLOSE.get(lang))
+                    .primary()
+                    .on_press(on(Msg::Done)),
+            )
+    }
+
+    /// "Le compte": its name, its colour, its presence; where a plain
+    /// server's mail goes; removing it.
+    fn account_part<'a>(
+        &'a self,
+        mut s: Sheet<'a, Message>,
+        looks: &Looks<'_>,
+        settings: &'a AccountSettings,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        s = s
             .push(
                 ui::field(look, account_words::NAME.get(lang), &self.name)
                     .id(ids::account_name())
                     .on_input(move |n| on(Msg::Name(n)))
                     .on_submit(on(Msg::SubmitName)),
             )
-            .push(self.addresses_part(look, lang, &see.around.clock, settings))
-            .push_maybe(self.refused(looks, Part::Addresses))
+            .push(colours(look, lang, &settings.colour, move |c| {
+                on(Msg::Colour(c))
+            }))
+            .push(presences(look, lang, settings.presence, move |p| {
+                on(Msg::Presence(p))
+            }))
+            .push_maybe(self.refused(looks, Under::Account));
+        if let Some(folder) = self.archive_folder(settings) {
+            s = s.push(archive_in(
+                looks,
+                folder,
+                self.sent_folder(settings),
+                self.drafts_folder(settings),
+            ));
+        }
+        s.push(
+            ui::strip(look, strip::Tone::Danger, words::remove(lang, looks.name))
+                .action(ui::button(look, words::REMOVE_BUTTON.get(lang)).on_press(on(Msg::Remove))),
+        )
+    }
+
+    /// "Écrire": its addresses, then the name and the signature of the
+    /// one picked.
+    fn writing_part<'a>(
+        &'a self,
+        s: Sheet<'a, Message>,
+        see: &Seen<'a>,
+        looks: &Looks<'_>,
+        settings: &'a AccountSettings,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
+        s.push(self.addresses_part(look, lang, &see.around.clock, settings))
+            .push_maybe(self.refused(looks, Under::Addresses))
             .push(
                 ui::field(look, words::DISPLAY_NAME.get(lang), &self.display_name)
                     .id(ids::display_name())
@@ -100,62 +162,41 @@ impl Settings {
                 see.around.asides,
                 settings,
             ))
-            .push(colours(look, lang, &settings.colour, move |c| {
-                on(Msg::Colour(c))
-            }))
-            .push(presences(look, lang, settings.presence, move |p| {
-                on(Msg::Presence(p))
-            }));
-        s = s.push_maybe(self.refused(looks, Part::Account));
+            .push_maybe(self.refused(looks, Under::Writing))
+    }
+
+    /// "Les agents": what they may read, what they may do, and with
+    /// "Tout, sauf…", what is not for them.
+    fn agents_part<'a>(
+        &'a self,
+        mut s: Sheet<'a, Message>,
+        looks: &Looks<'_>,
+        rights: &'a AccountRights,
+        settings: &'a AccountSettings,
+    ) -> Sheet<'a, Message> {
+        let (look, lang) = (looks.look, looks.lang);
         let reads = READS.into_iter().map(|(read, title, line)| {
             ui::choice(look, title.get(lang), rights.agents_read == read)
                 .line(line.get(lang))
                 .on_press(on(Msg::Read(read)))
                 .into()
         });
-        s = s.push(ui::choices(
-            look,
-            words::agents_read(lang, looks.name),
-            reads,
-        ));
-        s = s.push_maybe(self.refused(looks, Part::Read));
+        s = s
+            .push(ui::choices(
+                look,
+                words::agents_read(lang, looks.name),
+                reads,
+            ))
+            .push_maybe(self.refused(looks, Under::Read));
         if rights.agents_read != AgentsRead::Nothing {
-            s = s.push(self.does(looks, rights));
-            s = s.push_maybe(self.refused(looks, Part::Do));
-        }
-        if let Some(folder) = self.archive_folder(settings) {
-            s = s.push(archive_in(
-                looks,
-                folder,
-                self.sent_folder(settings),
-                self.drafts_folder(settings),
-            ));
+            s = s
+                .push(self.does(looks, rights))
+                .push_maybe(self.refused(looks, Under::Do));
         }
         if rights.agents_read == AgentsRead::AllButSetApart {
             s = self.set_apart(s, looks, settings);
         }
-        let on_switch = see.around.agents_on;
-        let switch = if on_switch {
-            ui::strip(look, strip::Tone::Plain, words::AGENTS_ON.get(lang))
-                .action(ui::button(look, words::CUT_ALL.get(lang)).on_press(on(Msg::Agents(false))))
-        } else {
-            ui::strip(look, strip::Tone::Cut, words::AGENTS_CUT.get(lang)).action(
-                ui::button(look, words::PLUG_BACK.get(lang))
-                    .primary()
-                    .on_press(on(Msg::Agents(true))),
-            )
-        };
-        s = s.push(switch);
-        s = s.push_maybe(self.refused(looks, Part::Switch));
-        s.push(
-            ui::strip(look, strip::Tone::Danger, words::remove(lang, looks.name))
-                .action(ui::button(look, words::REMOVE_BUTTON.get(lang)).on_press(on(Msg::Remove))),
-        )
-        .action(
-            ui::button(look, sheet::CLOSE.get(lang))
-                .primary()
-                .on_press(on(Msg::Done)),
-        )
+        s
     }
 
     /// "Ce qu'ils peuvent faire": its two choices, and what no setting
@@ -265,7 +306,7 @@ impl Settings {
             .into(),
         ];
         s = s.push(ui::choices(look, words::SET_APART.get(lang), checks));
-        s = s.push_maybe(self.refused(looks, Part::Apart));
+        s = s.push_maybe(self.refused(looks, Under::Apart));
         let mut senders = row![].spacing(6).align_y(Alignment::Center).extend(
             settings.set_apart_senders.iter().map(|sender| {
                 ui::chip::removable(
@@ -305,7 +346,7 @@ impl Settings {
             ]
             .spacing(6),
         );
-        s = s.push_maybe(self.refused(looks, Part::Senders));
+        s = s.push_maybe(self.refused(looks, Under::Senders));
         if let Some(counts) = &self.counts {
             s = s.push(counted(looks, counts));
         }
@@ -349,7 +390,7 @@ impl Settings {
                 ),
                 copies,
             ));
-        s = s.push_maybe(self.refused(looks, Part::Step));
+        s = s.push_maybe(self.refused(looks, Under::Step));
         let mut go = ui::button(look, words::remove_go(lang, looks.name)).danger();
         if !self.asking {
             go = go.on_press(on(Msg::RemoveNow));
@@ -367,7 +408,7 @@ impl Settings {
                 kept_said(lang, settings, looks.gmail, &looks.size),
             ));
         }
-        s = s.push_maybe(self.refused(looks, Part::Step));
+        s = s.push_maybe(self.refused(looks, Under::Step));
         let mut reconnect = ui::button(look, words::RECONNECT.get(lang));
         let mut erase = ui::button(look, words::ERASE_COPY.get(lang)).danger();
         if !self.asking {
@@ -404,7 +445,7 @@ impl Settings {
                     .on_input(move |u| on(Msg::User(u)))
                     .on_submit(on(Msg::KeepServers)),
             );
-        s = s.push_maybe(self.refused(looks, Part::Servers));
+        s = s.push_maybe(self.refused(looks, Under::Servers));
         let mut keep = ui::button(look, words::TRY_AND_KEEP.get(lang)).primary();
         let mut cancel = ui::button(look, sheet::CANCEL.get(lang));
         if !servers.trying {
@@ -427,7 +468,7 @@ impl Settings {
                 ),
             ],
         ));
-        s = s.push_maybe(self.refused(looks, Part::Step));
+        s = s.push_maybe(self.refused(looks, Under::Step));
         let mut go = ui::button(look, words::ERASE_COPY.get(lang)).danger();
         if !self.asking {
             go = go.on_press(on(Msg::EraseNow));
@@ -458,6 +499,23 @@ impl Looks<'_> {
         )
         .tone(Tone::Safe)
     }
+}
+
+/// "Tous les comptes": what holds for each, whatever the part shown. The
+/// agents' switch; the next thing global is one more strip.
+fn all_accounts<'a>(looks: &Looks<'_>, agents_on: bool) -> Element<'a, Message> {
+    let (look, lang) = (looks.look, looks.lang);
+    let switch = if agents_on {
+        ui::strip(look, strip::Tone::Plain, words::AGENTS_ON.get(lang))
+            .action(ui::button(look, words::CUT_ALL.get(lang)).on_press(on(Msg::Agents(false))))
+    } else {
+        ui::strip(look, strip::Tone::Cut, words::AGENTS_CUT.get(lang)).action(
+            ui::button(look, words::PLUG_BACK.get(lang))
+                .primary()
+                .on_press(on(Msg::Agents(true))),
+        )
+    };
+    strip::strips(look, words::ALL_ACCOUNTS.get(lang), [switch])
 }
 
 /// A small line under what it qualifies (`.note2`).

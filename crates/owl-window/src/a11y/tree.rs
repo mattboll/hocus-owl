@@ -54,6 +54,12 @@ pub enum Role {
     /// A stretch of a text field's text in one format (spike 13): its
     /// value, and its [`Style`].
     TextRun,
+    /// A sheet's parts, one shown at a time: the settings'.
+    TabList,
+    /// One of them, selected when shown.
+    Tab,
+    /// What the part shown holds.
+    TabPanel,
 }
 
 /// A text run's format, as AT-SPI's text attributes say it.
@@ -92,6 +98,9 @@ impl Role {
             Self::Cell => R::GridCell,
             Self::Image => R::Image,
             Self::TextRun => R::TextRun,
+            Self::TabList => R::TabList,
+            Self::Tab => R::Tab,
+            Self::TabPanel => R::TabPanel,
         }
     }
 
@@ -120,6 +129,10 @@ impl Role {
             Self::Cell => "table cell",
             Self::Image => "image",
             Self::TextRun => "text run",
+            Self::TabList => "page tab list",
+            Self::Tab => "page tab",
+            // AT-SPI has no panel of a tab: accesskit says a scroll pane.
+            Self::TabPanel => "scroll pane",
         }
     }
 }
