@@ -600,6 +600,16 @@ links; Space, Page Up/Down and arrows scroll the reader; Alt+1…9 the
 accounts; Ctrl+C copies the selection. Sprints 6 and 7's keys (`x e I U
 b z r a f c`) do nothing yet and are not in the sheet.
 
+**How a key is read** (#280, 2026-12-18): by the character it types,
+whatever it takes to type it: `#` is AltGr and `"` on a French
+keyboard, Shift and `3` on a QWERTY one; `?` needs Shift on both, `/`
+and the digits on a French one. A letter is its key, whatever Caps Lock
+makes of it; `⇧i` and `⇧u` are Shift held with the letter's key, and
+Shift with any other letter is no key. Alt+1…9 alone go by the place:
+the top row's first nine keys, whatever they type (#244); the numeric
+keypad's digits, Num Lock on, by the digit typed. With Ctrl, Alt or
+Super held, a key is another key (Ctrl+C and Alt+1…9 apart).
+
 **Going to a place** (#243, 2026-12-18; the mockup's S56): `g`, then
 the place's key, in the sheet under "Aller", after "Chercher": `g i`
 Boîte de réception, `g b` Plus tard, `g d` Brouillons, `g t` Envoyés,

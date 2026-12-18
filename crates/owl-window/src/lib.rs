@@ -37,6 +37,11 @@ pub mod triage;
 pub mod ui;
 pub mod words;
 
+/// The tests' keyboard, which the tests of `tests/` share.
+#[cfg(test)]
+#[path = "../tests/keyboard.rs"]
+mod keyboard;
+
 pub use app::{Boot, Message, Restart, Window, Write};
 
 /// The window's application id, as the desktop file names it

@@ -767,6 +767,13 @@ judged on screenshots, both themes and languages, on the mockup's world:
 OWL_SHOTS=/tmp/shots cargo nextest run -p owl-window shots:: --run-ignored only
 ```
 
+A test presses a key through `tests/keyboard.rs` (`Layout::French.typing("#")`,
+`holding`, `at`, `locked`, `keypad`, `named`), never with an event written
+by hand: a press names two keys, the one its place types alone (`key`)
+and the one typed (`modified_key`), and they differ for every key behind
+Shift, AltGr or Num Lock. The window reads every key in one place,
+`Stroke::of` (`app/keys.rs`).
+
 ## Motion
 
 What moves (opening.md section 6) is timed in the kit's `ui::motion`

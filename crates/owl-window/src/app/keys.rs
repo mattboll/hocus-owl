@@ -25,21 +25,101 @@ pub enum Go {
     Other,
 }
 
-/// What the key pressed is to `g`'s wait, by the character it types:
-/// `#` is behind Shift or AltGr, which the key iced names first leaves
-/// out. None for a modifier alone, on the way to such a character.
-fn go(event: &iced::keyboard::Event) -> Option<Go> {
-    use iced::keyboard::{Event, Key, key::Named};
-    let Event::KeyPressed {
-        key,
-        modified_key,
-        modifiers,
-        ..
-    } = event
-    else {
-        return None;
-    };
-    if matches!(
+/// A key pressed, as every map here reads it (section 12): what it
+/// types, where it is on the keyboard, what is held with it.
+///
+/// iced names two keys in a press. The first, `key`, is what the place
+/// types with nothing held nor locked: `"` for the French `#`, `/` for
+/// the US `?`, `&` for the French `1`, End for the keypad's 1. The maps
+/// mean the character typed, the second (`modified_key`): they read it
+/// here, and the events nowhere else.
+#[derive(Debug, Clone, PartialEq)]
+struct Stroke {
+    typed: Typed,
+    /// Where the key is, whatever the layout types there.
+    place: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+}
+
+/// What a key pressed types.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Typed {
+    /// Tab, Enter, an arrow: the same whatever is held.
+    Named(iced::keyboard::key::Named),
+    /// A character as typed, whatever got it (Shift and `3` or AltGr and
+    /// `"` for `#`); a letter's key without Shift, the letter small
+    /// whatever Caps Lock makes of it.
+    Char(String),
+    /// Shift and a letter's key (`⇧i`), the letter small.
+    Capital(String),
+    /// A modifier alone, on its way to a character.
+    Modifier,
+    /// A key that types nothing by itself (a dead accent).
+    Nothing,
+}
+
+impl Stroke {
+    /// `event` read, when it is a key pressed.
+    fn of(event: &iced::keyboard::Event) -> Option<Self> {
+        use iced::keyboard::{Event, Key};
+        let Event::KeyPressed {
+            key,
+            modified_key,
+            physical_key,
+            modifiers,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        let typed = match modified_key.as_ref() {
+            // Named by either: Shift held makes of AltGr another key on
+            // some layouts.
+            _ if modifier(key) || modifier(modified_key) => Typed::Modifier,
+            Key::Named(named) => Typed::Named(named),
+            Key::Character(c) if c.chars().all(char::is_alphabetic) => {
+                if modifiers.shift() {
+                    Typed::Capital(c.to_lowercase())
+                } else {
+                    Typed::Char(c.to_lowercase())
+                }
+            }
+            Key::Character(c) => Typed::Char(c.to_owned()),
+            Key::Unidentified => Typed::Nothing,
+        };
+        Some(Self {
+            typed,
+            place: *physical_key,
+            modifiers: *modifiers,
+        })
+    }
+
+    /// Neither Ctrl, Alt nor Super held.
+    fn plain(&self) -> bool {
+        !(self.modifiers.control() || self.modifiers.alt() || self.modifiers.logo())
+    }
+
+    /// The character typed without Shift on a letter: `j`, `#`, `4`.
+    fn char(&self) -> Option<&str> {
+        match &self.typed {
+            Typed::Char(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The letter of the key, Shift held or not: Ctrl's keys.
+    fn letter(&self) -> Option<&str> {
+        match &self.typed {
+            Typed::Char(c) | Typed::Capital(c) => Some(c),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `key` is a modifier or a lock.
+fn modifier(key: &iced::keyboard::Key) -> bool {
+    use iced::keyboard::{Key, key::Named};
+    matches!(
         key.as_ref(),
         Key::Named(
             Named::Shift
@@ -57,19 +137,25 @@ fn go(event: &iced::keyboard::Event) -> Option<Go> {
                 | Named::Symbol
                 | Named::SymbolLock
         )
-    ) {
+    )
+}
+
+/// What the key pressed is to `g`'s wait. None for a modifier alone, on
+/// the way to `#`; a capital is another key.
+fn go(stroke: &Stroke) -> Option<Go> {
+    if stroke.typed == Typed::Modifier {
         return None;
     }
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+    if !stroke.plain() {
         return Some(Go::Other);
     }
-    Some(match modified_key.as_ref() {
-        Key::Character(shortcut::GO) => Go::Wait,
-        Key::Character(typed) => shortcut::PLACES
+    Some(match stroke.char() {
+        Some(shortcut::GO) => Go::Wait,
+        Some(typed) => shortcut::PLACES
             .iter()
             .find(|(key, _)| *key == typed)
             .map_or(Go::Other, |(_, place)| Go::To(*place)),
-        _ => Go::Other,
+        None => Go::Other,
     })
 }
 
@@ -84,14 +170,17 @@ pub(super) enum Map {
 
 impl Map {
     /// The key pressed: what it is to `g`'s wait, and what it does
-    /// without it.
+    /// without it. Every key no field took comes through here, `/` and
+    /// Alt+1…9 too.
     pub(super) fn read(self, event: iced::keyboard::Event) -> Option<Message> {
-        let go = go(&event);
+        let stroke = Stroke::of(&event)?;
         let does = match self {
-            Map::Alone => key(event),
-            Map::BesideComposer => key_with_composer(event),
-        };
-        match go {
+            Map::Alone => key(&stroke),
+            Map::BesideComposer => key_with_composer(&stroke),
+        }
+        .or_else(|| slash_key(&stroke))
+        .or_else(|| account_key(&stroke));
+        match go(&stroke) {
             Some(go) => Some(Message::Key(go, does.map(Box::new))),
             None => does,
         }
@@ -105,112 +194,109 @@ fn command_alone(modifiers: iced::keyboard::Modifiers) -> bool {
 }
 
 /// The list's and the reader's keys (section 12), without a modifier but
-/// Ctrl+C and Shift+Tab, when no field has them.
-fn key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key, key::Named};
-    let Event::KeyPressed { key, modifiers, .. } = event else {
-        return None;
-    };
+/// Ctrl+C, Shift+Tab and the two capitals, when no field has them.
+fn key(stroke: &Stroke) -> Option<Message> {
+    use iced::keyboard::key::Named;
     let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
-    if command_alone(modifiers) {
-        return match key.as_ref() {
-            Key::Character("c") => reader(reader::Key::Copy),
+    if command_alone(stroke.modifiers) {
+        return match stroke.letter() {
+            Some("c") => reader(reader::Key::Copy),
             _ => None,
         };
     }
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+    if !stroke.plain() {
         return None;
     }
-    match key.as_ref() {
-        Key::Named(Named::Tab) if modifiers.shift() => return reader(reader::Key::Previous),
-        Key::Named(Named::Tab) => return reader(reader::Key::Next),
-        Key::Character("t") => return reader(reader::Key::Plain),
-        Key::Named(Named::Space | Named::PageDown) => return reader(reader::Key::Scroll(PAGE)),
-        Key::Named(Named::PageUp) => return reader(reader::Key::Scroll(-PAGE)),
-        Key::Named(Named::ArrowDown) => return reader(reader::Key::Scroll(LINE)),
-        Key::Named(Named::ArrowUp) => return reader(reader::Key::Scroll(-LINE)),
-        _ => {}
-    }
-    if let Key::Character("?") = key.as_ref() {
-        return Some(Message::Sheet(sheets::Msg::OpenKeys));
-    }
+    let triage = |key| Some(Message::Triage(triage::Msg::Key(key)));
+    let list = |key| Some(Message::List(list::Message::Key(key)));
+    let c = match &stroke.typed {
+        Typed::Named(named) => {
+            return match named {
+                Named::Tab if stroke.modifiers.shift() => reader(reader::Key::Previous),
+                Named::Tab => reader(reader::Key::Next),
+                Named::Space | Named::PageDown => reader(reader::Key::Scroll(PAGE)),
+                Named::PageUp => reader(reader::Key::Scroll(-PAGE)),
+                Named::ArrowDown => reader(reader::Key::Scroll(LINE)),
+                Named::ArrowUp => reader(reader::Key::Scroll(-LINE)),
+                Named::Enter => list(list::Key::Open),
+                Named::ArrowRight => list(list::Key::Expand),
+                Named::ArrowLeft => list(list::Key::Collapse),
+                Named::Escape => list(list::Key::Back),
+                _ => None,
+            };
+        }
+        Typed::Capital(c) => {
+            return match c.as_str() {
+                "i" => triage(triage::Key::Read),
+                "u" => triage(triage::Key::Unread),
+                _ => None,
+            };
+        }
+        Typed::Char(c) => c.as_str(),
+        Typed::Modifier | Typed::Nothing => return None,
+    };
     // The Plus tard picker's choices, by rank.
-    if let Key::Character(c) = key.as_ref()
-        && let Some(rank) = crate::later::KEYS.iter().position(|k| *k == c)
-    {
+    if let Some(rank) = crate::later::KEYS.iter().position(|k| *k == c) {
         return Some(Message::Triage(triage::Msg::Later(crate::later::Msg::Key(
             rank,
         ))));
     }
-    // Writing (writing.md, section 8); `a` is `* a` after a star, else À
-    // tous: triage tells them apart.
     let write = |write| Some(Message::Write(write));
-    match key.as_ref() {
-        Key::Character("c") => return write(Write::New),
-        Key::Character("r") => return write(Write::Reply),
-        Key::Character("f") => return write(Write::Forward),
-        _ => {}
+    match c {
+        "t" => reader(reader::Key::Plain),
+        "?" => Some(Message::Sheet(sheets::Msg::OpenKeys)),
+        // Writing (writing.md, section 8); `a` is `* a` after a star,
+        // else À tous: triage tells them apart.
+        "c" => write(Write::New),
+        "r" => write(Write::Reply),
+        "f" => write(Write::Forward),
+        "e" => triage(triage::Key::Archive),
+        "z" => triage(triage::Key::Undo),
+        "b" => triage(triage::Key::Later),
+        "#" => triage(triage::Key::Trash),
+        "!" => triage(triage::Key::Spam),
+        "*" => triage(triage::Key::Star),
+        "a" => triage(triage::Key::All),
+        "n" => triage(triage::Key::None),
+        "j" => list(list::Key::Next),
+        "k" => list(list::Key::Previous),
+        "o" => list(list::Key::Open),
+        "u" => list(list::Key::Back),
+        "x" => list(list::Key::Check),
+        _ => None,
     }
-    let triage = |key| Some(Message::Triage(triage::Msg::Key(key)));
-    match key.as_ref() {
-        Key::Character("e") => return triage(triage::Key::Archive),
-        Key::Character("I") => return triage(triage::Key::Read),
-        Key::Character("U") => return triage(triage::Key::Unread),
-        Key::Character("z") => return triage(triage::Key::Undo),
-        Key::Character("b") => return triage(triage::Key::Later),
-        Key::Character("#") => return triage(triage::Key::Trash),
-        Key::Character("!") => return triage(triage::Key::Spam),
-        Key::Character("*") => return triage(triage::Key::Star),
-        Key::Character("a") => return triage(triage::Key::All),
-        Key::Character("n") => return triage(triage::Key::None),
-        _ => {}
-    }
-    let key = match key.as_ref() {
-        Key::Character("j") => list::Key::Next,
-        Key::Character("k") => list::Key::Previous,
-        Key::Character("o") | Key::Named(Named::Enter) => list::Key::Open,
-        Key::Named(Named::ArrowRight) => list::Key::Expand,
-        Key::Named(Named::ArrowLeft) => list::Key::Collapse,
-        Key::Character("u") | Key::Named(Named::Escape) => list::Key::Back,
-        Key::Character("x") => list::Key::Check,
-        _ => return None,
-    };
-    Some(Message::List(list::Message::Key(key)))
 }
 
 /// The same, a composer open: Tab, Shift+Tab, Enter and Space go to it
 /// first (daily-use.md, section 10), what they do without it carried
 /// along for when its focus is elsewhere.
-fn key_with_composer(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key, key::Named};
-    let otherwise = key(event.clone()).map(Box::new);
-    let Event::KeyPressed { key, modifiers, .. } = &event else {
-        return otherwise.map(|m| *m);
-    };
+fn key_with_composer(stroke: &Stroke) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let otherwise = key(stroke);
+    let modifiers = stroke.modifiers;
     // Ctrl+Z out of the text: after ✕, the signature comes back
     // (richer-writing.md section 2.6); the text's own undo otherwise.
-    if modifiers.command()
-        && !modifiers.shift()
-        && !modifiers.alt()
-        && matches!(key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("z"))
-    {
+    if modifiers.command() && !modifiers.shift() && !modifiers.alt() && stroke.char() == Some("z") {
         return Some(Message::Composer(composer::Msg::Undo));
     }
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
-        return otherwise.map(|m| *m);
+    if !stroke.plain() {
+        return otherwise;
     }
-    let taken = match key.as_ref() {
-        Key::Named(Named::Tab) => composer::Key::Tab {
+    let Typed::Named(named) = stroke.typed else {
+        return otherwise;
+    };
+    let taken = match named {
+        Named::Tab => composer::Key::Tab {
             back: modifiers.shift(),
         },
-        Key::Named(Named::Enter | Named::Space) => composer::Key::Press,
-        Key::Named(Named::ArrowDown) => composer::Key::Step { down: true },
-        Key::Named(Named::ArrowUp) => composer::Key::Step { down: false },
-        Key::Named(Named::ArrowLeft) => composer::Key::Across { right: false },
-        Key::Named(Named::ArrowRight) => composer::Key::Across { right: true },
-        _ => return otherwise.map(|m| *m),
+        Named::Enter | Named::Space => composer::Key::Press,
+        Named::ArrowDown => composer::Key::Step { down: true },
+        Named::ArrowUp => composer::Key::Step { down: false },
+        Named::ArrowLeft => composer::Key::Across { right: false },
+        Named::ArrowRight => composer::Key::Across { right: true },
+        _ => return otherwise,
     };
-    Some(Message::ComposerKey(taken, otherwise))
+    Some(Message::ComposerKey(taken, otherwise.map(Box::new)))
 }
 
 /// Space and Page Down scroll the reader this far; an arrow, a line.
@@ -223,17 +309,13 @@ pub(super) fn escape_from_field(
     status: iced::event::Status,
     _: iced::window::Id,
 ) -> Option<Message> {
-    use iced::keyboard::{Event, Key, key::Named};
-    match (event, status) {
-        (
-            iced::Event::Keyboard(Event::KeyPressed {
-                key: Key::Named(Named::Escape),
-                ..
-            }),
-            iced::event::Status::Captured,
-        ) => Some(Message::Search(search::Msg::Clear)),
-        _ => None,
-    }
+    use iced::keyboard::key::Named;
+    let iced::Event::Keyboard(event) = event else {
+        return None;
+    };
+    let escape = Stroke::of(&event)?.typed == Typed::Named(Named::Escape);
+    (escape && status == iced::event::Status::Captured)
+        .then_some(Message::Search(search::Msg::Clear))
 }
 
 /// The Plus tard chooser's keys (triage.md, section 8), its field focused
@@ -246,14 +328,16 @@ pub(super) fn chooser_key(
     _: iced::window::Id,
 ) -> Option<Message> {
     use crate::later::{Move, Msg};
-    use iced::keyboard::{Event, Key, key::Named};
-    let iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) = event else {
+    use iced::keyboard::key::Named;
+    let iced::Event::Keyboard(event) = event else {
         return None;
     };
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+    let stroke = Stroke::of(&event)?;
+    if !stroke.plain() {
         return None;
     }
-    let Key::Named(named) = key else {
+    // The keypad's digits, Num Lock on, are the field's: no arrows.
+    let Typed::Named(named) = stroke.typed else {
         return None;
     };
     let msg = match named {
@@ -271,41 +355,22 @@ pub(super) fn chooser_key(
 }
 
 /// `/`, when no field has it: the search's field.
-pub(super) fn slash_key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{Event, Key};
-    let Event::KeyPressed { key, modifiers, .. } = event else {
-        return None;
-    };
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
-        return None;
-    }
-    matches!(key.as_ref(), Key::Character("/")).then_some(Message::Search(search::Msg::Focus))
+fn slash_key(stroke: &Stroke) -> Option<Message> {
+    (stroke.plain() && stroke.char() == Some("/")).then_some(Message::Search(search::Msg::Focus))
 }
 
 /// Alt+1…9: the accounts, in the sidebar's order (section 12).
 ///
 /// The top row's keys go by their place: a French keyboard types & é "
-/// there without Shift, and the key iced gives is the one typed without
-/// the modifiers. Any other key (the numeric keypad's) goes by the digit
-/// it types.
-pub(super) fn account_key(event: iced::keyboard::Event) -> Option<Message> {
-    use iced::keyboard::{
-        Event, Key,
-        key::{Code, Physical},
-    };
-    let Event::KeyPressed {
-        key,
-        physical_key,
-        modifiers,
-        ..
-    } = event
-    else {
-        return None;
-    };
+/// there without Shift, and the digits with it. Any other key (the
+/// numeric keypad's) goes by the digit it types.
+fn account_key(stroke: &Stroke) -> Option<Message> {
+    use iced::keyboard::key::{Code, Physical};
+    let modifiers = stroke.modifiers;
     if !modifiers.alt() || modifiers.control() || modifiers.logo() {
         return None;
     }
-    let n = match physical_key {
+    let n = match stroke.place {
         Physical::Code(Code::Digit1) => 1,
         Physical::Code(Code::Digit2) => 2,
         Physical::Code(Code::Digit3) => 3,
@@ -317,56 +382,64 @@ pub(super) fn account_key(event: iced::keyboard::Event) -> Option<Message> {
         Physical::Code(Code::Digit9) => 9,
         // The top row's tenth key is no account, whatever it types.
         Physical::Code(Code::Digit0) => return None,
-        _ => match key.as_ref() {
-            Key::Character(c) => c.parse::<usize>().ok().filter(|n| (1..=9).contains(n))?,
-            _ => return None,
-        },
+        _ => stroke
+            .char()?
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=9).contains(n))?,
     };
     Some(Message::Nth(n - 1))
 }
 
 #[cfg(test)]
 mod tests {
-    use iced::keyboard::{Event, Key, Location, Modifiers, key};
+    use iced::keyboard::{Event, Key, Modifiers, key};
 
     use super::*;
+    use crate::keyboard::Layout::{French, Us};
+    use crate::keyboard::{LAYOUTS, keypad, named, pressed};
 
-    fn pressed(c: &str, modifiers: Modifiers) -> Event {
-        let nowhere = key::Physical::Unidentified(key::NativeCode::Unidentified);
-        pressed_at(c, nowhere, modifiers)
+    const NONE: Modifiers = Modifiers::empty();
+
+    /// What `message` does, `g`'s wait apart.
+    fn own(message: Option<Message>) -> Option<Message> {
+        match message {
+            Some(Message::Key(_, own)) => own.map(|m| *m),
+            other => other,
+        }
     }
 
-    /// The key at `place` pressed, which types `c` on the layout in use.
-    fn pressed_at(c: &str, place: key::Physical, modifiers: Modifiers) -> Event {
-        Event::KeyPressed {
-            key: Key::Character(c.into()),
-            modified_key: Key::Character(c.into()),
-            physical_key: place,
-            location: Location::Standard,
-            modifiers,
-            text: None,
-            repeat: false,
+    /// What a press does, `g`'s wait apart, as the window's subscription
+    /// reads it.
+    fn does(event: Event) -> Option<Message> {
+        own(Map::Alone.read(event))
+    }
+
+    /// The same, in words.
+    fn said(event: Event) -> Option<String> {
+        does(event).map(|m| format!("{m:?}"))
+    }
+
+    /// What a press is to `g`'s wait.
+    fn goes(event: Event) -> Option<Go> {
+        match Map::Alone.read(event) {
+            Some(Message::Key(go, _)) => Some(go),
+            _ => None,
         }
     }
 
     #[test]
     fn slash_finds_the_field_and_escape_leaves_the_search() {
-        assert!(matches!(
-            slash_key(pressed("/", Modifiers::SHIFT)),
-            Some(Message::Search(search::Msg::Focus))
-        ));
-        assert!(slash_key(pressed("/", Modifiers::CTRL)).is_none());
+        for layout in LAYOUTS {
+            assert!(matches!(
+                does(layout.typing("/")),
+                Some(Message::Search(search::Msg::Focus))
+            ));
+            assert!(does(layout.holding(Modifiers::CTRL, "/")).is_none());
+        }
         let escape = |status| {
             escape_from_field(
-                iced::Event::Keyboard(Event::KeyPressed {
-                    key: Key::Named(key::Named::Escape),
-                    modified_key: Key::Named(key::Named::Escape),
-                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-                    location: Location::Standard,
-                    modifiers: Modifiers::empty(),
-                    text: None,
-                    repeat: false,
-                }),
+                iced::Event::Keyboard(named(key::Named::Escape, NONE)),
                 status,
                 iced::window::Id::unique(),
             )
@@ -383,17 +456,9 @@ mod tests {
     fn the_chooser_s_keys_move_the_day_and_act() {
         use crate::later::{Move, Msg};
         use iced::event::Status;
-        let named = |named, status| {
+        let chooser = |event, status| {
             chooser_key(
-                iced::Event::Keyboard(Event::KeyPressed {
-                    key: Key::Named(named),
-                    modified_key: Key::Named(named),
-                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-                    location: Location::Standard,
-                    modifiers: Modifiers::empty(),
-                    text: None,
-                    repeat: false,
-                }),
+                iced::Event::Keyboard(event),
                 status,
                 iced::window::Id::unique(),
             )
@@ -402,6 +467,7 @@ mod tests {
                 _ => None,
             })
         };
+        let named = |k, status| chooser(named(k, NONE), status);
         // The field takes the arrows and `↵`, or not: the same either way.
         for status in [Status::Captured, Status::Ignored] {
             for (k, msg) in [
@@ -423,94 +489,96 @@ mod tests {
         );
         assert_eq!(named(key::Named::Escape, Status::Ignored), None);
         assert_eq!(named(key::Named::Tab, Status::Ignored), None);
-        // Digits are the field's.
-        assert!(
-            chooser_key(
-                iced::Event::Keyboard(pressed("1", Modifiers::empty())),
-                Status::Captured,
-                iced::window::Id::unique(),
-            )
-            .is_none()
+        // Digits are the field's, the keypad's too: its 2 is ↓ only
+        // without Num Lock.
+        for layout in LAYOUTS {
+            assert_eq!(chooser(layout.typing("1"), Status::Captured), None);
+        }
+        assert_eq!(chooser(keypad(2, true, NONE), Status::Captured), None);
+        assert_eq!(
+            chooser(keypad(2, false, NONE), Status::Captured),
+            Some(Msg::Move(Move::Days(7)))
         );
     }
 
     #[test]
     fn a_question_mark_opens_the_keyboard_sheet() {
-        assert!(matches!(
-            key(pressed("?", Modifiers::SHIFT)),
-            Some(Message::Sheet(sheets::Msg::OpenKeys))
-        ));
-        assert!(key(pressed("?", Modifiers::CTRL)).is_none());
+        for layout in LAYOUTS {
+            assert!(matches!(
+                does(layout.typing("?")),
+                Some(Message::Sheet(sheets::Msg::OpenKeys))
+            ));
+            assert!(does(layout.holding(Modifiers::CTRL, "?")).is_none());
+        }
     }
 
     #[test]
     fn c_r_f_write_and_a_is_left_to_triage() {
-        for (c, write) in [
-            ("c", Write::New),
-            ("r", Write::Reply),
-            ("f", Write::Forward),
-        ] {
-            assert!(
-                matches!(key(pressed(c, Modifiers::empty())), Some(Message::Write(w)) if w == write),
-                "{c}"
-            );
+        for layout in LAYOUTS {
+            for (c, write) in [
+                ("c", Write::New),
+                ("r", Write::Reply),
+                ("f", Write::Forward),
+            ] {
+                assert!(
+                    matches!(does(layout.typing(c)), Some(Message::Write(w)) if w == write),
+                    "{c}"
+                );
+            }
+            // `a` is `* a` after a star, else À tous: triage tells them
+            // apart.
+            assert!(matches!(
+                does(layout.typing("a")),
+                Some(Message::Triage(triage::Msg::Key(triage::Key::All)))
+            ));
         }
-        // `a` is `* a` after a star, else À tous: triage tells them apart.
-        assert!(matches!(
-            key(pressed("a", Modifiers::empty())),
-            Some(Message::Triage(triage::Msg::Key(triage::Key::All)))
-        ));
     }
 
     #[test]
     fn a_composer_open_takes_tab_enter_and_space_first() {
+        let beside = |event| own(Map::BesideComposer.read(event));
         // Tab, and what it does without the composer: the reader's links.
         assert!(matches!(
-            key_with_composer(named(key::Named::Tab, Modifiers::SHIFT)),
+            beside(named(key::Named::Tab, Modifiers::SHIFT)),
             Some(Message::ComposerKey(composer::Key::Tab { back: true }, Some(otherwise)))
                 if matches!(*otherwise, Message::Reader(reader::Msg::Key(reader::Key::Previous)))
         ));
         assert!(matches!(
-            key_with_composer(named(key::Named::Enter, Modifiers::empty())),
+            beside(named(key::Named::Enter, NONE)),
             Some(Message::ComposerKey(composer::Key::Press, Some(_)))
         ));
-        // The rest as without it.
-        assert!(matches!(
-            key_with_composer(pressed("c", Modifiers::empty())),
-            Some(Message::Write(Write::New))
-        ));
-        assert!(key_with_composer(named(key::Named::Tab, Modifiers::CTRL)).is_none());
-    }
-
-    /// The key that names `key` alone pressed, typing `typed` with the
-    /// modifiers held.
-    fn typing(key: &str, typed: &str, modifiers: Modifiers) -> Event {
-        Event::KeyPressed {
-            key: Key::Character(key.into()),
-            modified_key: Key::Character(typed.into()),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: Location::Standard,
-            modifiers,
-            text: None,
-            repeat: false,
+        // The rest as without it, `/` and the accounts too.
+        for layout in LAYOUTS {
+            assert!(matches!(
+                beside(layout.typing("c")),
+                Some(Message::Write(Write::New))
+            ));
+            assert!(matches!(
+                beside(layout.typing("/")),
+                Some(Message::Search(search::Msg::Focus))
+            ));
+            assert!(matches!(
+                beside(layout.at(key::Code::Digit2, Modifiers::ALT)),
+                Some(Message::Nth(1))
+            ));
+            // Ctrl+Z out of the text, Caps Lock on or not; with Shift,
+            // nothing of the composer's.
+            assert!(matches!(
+                beside(layout.holding(Modifiers::CTRL, "z")),
+                Some(Message::Composer(composer::Msg::Undo))
+            ));
+            assert!(matches!(
+                beside(layout.locked(Modifiers::CTRL, "z")),
+                Some(Message::Composer(composer::Msg::Undo))
+            ));
+            assert!(beside(layout.holding(Modifiers::CTRL | Modifiers::SHIFT, "z")).is_none());
         }
-    }
-
-    fn named(named: key::Named, modifiers: Modifiers) -> Event {
-        Event::KeyPressed {
-            key: Key::Named(named),
-            modified_key: Key::Named(named),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: Location::Standard,
-            modifiers,
-            text: None,
-            repeat: false,
-        }
+        assert!(beside(named(key::Named::Tab, Modifiers::CTRL)).is_none());
     }
 
     #[test]
     fn g_waits_and_each_place_has_its_key() {
-        let read = |c| Map::Alone.read(pressed(c, Modifiers::empty()));
+        let read = |c| Map::Alone.read(Us.typing(c));
         assert!(matches!(read("g"), Some(Message::Key(Go::Wait, None))));
         // Each key carries what it does without `g`.
         let own = |c| match read(c) {
@@ -567,77 +635,63 @@ mod tests {
         ));
         assert!(matches!(own("q"), (Go::Other, None)));
         assert!(matches!(
-            Map::Alone.read(named(key::Named::Enter, Modifiers::empty())),
+            Map::Alone.read(named(key::Named::Enter, NONE)),
             Some(Message::Key(Go::Other, Some(_)))
         ));
         // With Ctrl or Alt, a place's key is another key.
         assert!(matches!(
-            Map::Alone.read(pressed("i", Modifiers::ALT)),
+            Map::Alone.read(Us.holding(Modifiers::ALT, "i")),
             Some(Message::Key(Go::Other, None))
         ));
         assert!(matches!(
-            Map::Alone.read(pressed("g", Modifiers::CTRL)),
+            Map::Alone.read(Us.holding(Modifiers::CTRL, "g")),
             Some(Message::Key(Go::Other, None))
         ));
     }
 
     #[test]
     fn a_place_s_key_goes_by_the_character_typed() {
-        let go = |event| match Map::Alone.read(event) {
-            Some(Message::Key(go, _)) => Some(go),
-            _ => None,
-        };
         // A French keyboard: `#` is AltGr and the key that types `"`
         // alone; AltGr on its way is no key, and `g` goes on waiting.
-        assert!(
-            Map::Alone
-                .read(named(key::Named::AltGraph, Modifiers::empty()))
-                .is_none()
-        );
-        assert_eq!(
-            go(typing("\"", "#", Modifiers::empty())),
-            Some(Go::To(Place::Trash))
-        );
-        assert_eq!(
-            go(typing("!", "!", Modifiers::empty())),
-            Some(Go::To(Place::Spam))
-        );
+        assert!(Map::Alone.read(named(key::Named::AltGraph, NONE)).is_none());
+        assert_eq!(goes(French.typing("#")), Some(Go::To(Place::Trash)));
+        assert_eq!(goes(French.typing("!")), Some(Go::To(Place::Spam)));
         // A QWERTY one: Shift and the keys that type 3 and 1 alone.
         assert!(
             Map::Alone
                 .read(named(key::Named::Shift, Modifiers::SHIFT))
                 .is_none()
         );
-        assert_eq!(
-            go(typing("3", "#", Modifiers::SHIFT)),
-            Some(Go::To(Place::Trash))
-        );
-        assert_eq!(
-            go(typing("1", "!", Modifiers::SHIFT)),
-            Some(Go::To(Place::Spam))
-        );
+        assert_eq!(goes(Us.typing("#")), Some(Go::To(Place::Trash)));
+        assert_eq!(goes(Us.typing("!")), Some(Go::To(Place::Spam)));
         // The key alone types something else: no place.
-        assert_eq!(go(typing("3", "3", Modifiers::empty())), Some(Go::Other));
-        assert_eq!(go(typing("\"", "\"", Modifiers::empty())), Some(Go::Other));
-        // A capital is another character.
-        assert_eq!(go(typing("i", "I", Modifiers::SHIFT)), Some(Go::Other));
-        assert_eq!(go(typing("g", "G", Modifiers::SHIFT)), Some(Go::Other));
+        assert_eq!(goes(Us.typing("3")), Some(Go::Other));
+        assert_eq!(goes(French.typing("\"")), Some(Go::Other));
+        for layout in LAYOUTS {
+            // A capital is another key: Shift and the letter's.
+            assert_eq!(goes(layout.holding(Modifiers::SHIFT, "i")), Some(Go::Other));
+            assert_eq!(goes(layout.holding(Modifiers::SHIFT, "g")), Some(Go::Other));
+            // Caps Lock is not Shift: the same keys as without it.
+            assert_eq!(goes(layout.locked(NONE, "g")), Some(Go::Wait));
+            assert_eq!(goes(layout.locked(NONE, "i")), Some(Go::To(Place::Inbox)));
+            assert_eq!(goes(layout.locked(Modifiers::SHIFT, "i")), Some(Go::Other));
+        }
     }
 
     #[test]
     fn a_composer_open_keeps_g_and_its_places() {
         let read = |event| Map::BesideComposer.read(event);
         assert!(matches!(
-            read(pressed("g", Modifiers::empty())),
+            read(French.typing("g")),
             Some(Message::Key(Go::Wait, None))
         ));
         assert!(matches!(
-            read(pressed("#", Modifiers::empty())),
+            read(French.typing("#")),
             Some(Message::Key(Go::To(Place::Trash), Some(_)))
         ));
         // What the composer takes first is another key to `g`.
         assert!(matches!(
-            read(named(key::Named::Tab, Modifiers::empty())),
+            read(named(key::Named::Tab, NONE)),
             Some(Message::Key(Go::Other, Some(taken)))
                 if matches!(*taken, Message::ComposerKey(composer::Key::Tab { back: false }, _))
         ));
@@ -645,56 +699,253 @@ mod tests {
 
     #[test]
     fn alt_and_a_digit_choose_an_account() {
+        use key::Code;
         assert!(matches!(
-            account_key(pressed("3", Modifiers::ALT)),
+            does(Us.at(Code::Digit3, Modifiers::ALT)),
             Some(Message::Nth(2))
         ));
-        assert!(account_key(pressed("0", Modifiers::ALT)).is_none());
-        assert!(account_key(pressed("3", Modifiers::empty())).is_none());
-        assert!(account_key(pressed("3", Modifiers::ALT | Modifiers::CTRL)).is_none());
+        assert!(does(Us.at(Code::Digit0, Modifiers::ALT)).is_none());
+        assert!(does(Us.at(Code::Digit3, Modifiers::ALT | Modifiers::CTRL)).is_none());
+        // Without Alt, the key is what it types.
+        assert_eq!(
+            said(Us.at(Code::Digit3, NONE)).as_deref(),
+            Some("Triage(Later(Key(2)))")
+        );
     }
 
     #[test]
     fn alt_and_the_top_row_choose_an_account_on_any_layout() {
         use key::{Code, Physical};
-        let top = |c, code, modifiers| account_key(pressed_at(c, Physical::Code(code), modifiers));
+        let top = |code, held| does(French.at(code, held));
         // A French keyboard: the top row types & é " without Shift, and
-        // iced gives the key as typed without the modifiers.
+        // the digits with it.
         assert!(matches!(
-            top("&", Code::Digit1, Modifiers::ALT),
+            top(Code::Digit1, Modifiers::ALT),
             Some(Message::Nth(0))
         ));
         assert!(matches!(
-            top("\"", Code::Digit3, Modifiers::ALT),
+            top(Code::Digit3, Modifiers::ALT),
             Some(Message::Nth(2))
         ));
         assert!(matches!(
-            top("ç", Code::Digit9, Modifiers::ALT),
+            top(Code::Digit9, Modifiers::ALT),
             Some(Message::Nth(8))
         ));
-        assert!(top("à", Code::Digit0, Modifiers::ALT).is_none());
-        assert!(top("&", Code::Digit1, Modifiers::empty()).is_none());
-        assert!(top("&", Code::Digit1, Modifiers::ALT | Modifiers::CTRL).is_none());
-        // A QWERTY one: the same keys, by their place.
         assert!(matches!(
-            top("1", Code::Digit1, Modifiers::ALT),
-            Some(Message::Nth(0))
-        ));
-        assert!(matches!(
-            top("9", Code::Digit9, Modifiers::ALT),
+            top(Code::Digit9, Modifiers::ALT | Modifiers::SHIFT),
             Some(Message::Nth(8))
         ));
-        assert!(top("0", Code::Digit0, Modifiers::ALT).is_none());
+        assert!(top(Code::Digit0, Modifiers::ALT).is_none());
+        assert!(top(Code::Digit1, NONE).is_none());
+        assert!(top(Code::Digit1, Modifiers::ALT | Modifiers::CTRL).is_none());
         // The place wins over the character: a layout whose top row
         // types its digits in another order.
+        let seven = || Key::Character("7".into());
         assert!(matches!(
-            top("7", Code::Digit1, Modifiers::ALT),
+            does(pressed(
+                seven(),
+                seven(),
+                Physical::Code(Code::Digit1),
+                Modifiers::ALT
+            )),
             Some(Message::Nth(0))
         ));
-        // The numeric keypad's digits, as typed.
+        // The numeric keypad's digits, as typed: Num Lock on.
         assert!(matches!(
-            top("3", Code::Numpad3, Modifiers::ALT),
+            does(keypad(3, true, Modifiers::ALT)),
             Some(Message::Nth(2))
         ));
+        assert!(does(keypad(3, false, Modifiers::ALT)).is_none());
+    }
+
+    /// `⇧i` is Shift and the key of `i`, whatever Caps Lock makes the key
+    /// type; Caps Lock alone leaves every letter its key.
+    #[test]
+    fn a_capital_is_shift_and_a_letter_whatever_caps_lock() {
+        for layout in LAYOUTS {
+            let shift = Modifiers::SHIFT;
+            for (event, does_this) in [
+                (layout.holding(shift, "i"), Some("Triage(Key(Read))")),
+                (layout.locked(shift, "i"), Some("Triage(Key(Read))")),
+                (layout.locked(NONE, "i"), None),
+                (layout.holding(shift, "u"), Some("Triage(Key(Unread))")),
+                (layout.locked(shift, "u"), Some("Triage(Key(Unread))")),
+                (layout.locked(NONE, "u"), Some("List(Key(Back))")),
+                (layout.locked(NONE, "j"), Some("List(Key(Next))")),
+                (layout.locked(NONE, "a"), Some("Triage(Key(All))")),
+                // No other capital is a key.
+                (layout.holding(shift, "j"), None),
+                (layout.holding(shift, "e"), None),
+                (layout.locked(shift, "c"), None),
+                // Ctrl+C, with Shift or the lock too.
+                (
+                    layout.holding(Modifiers::CTRL | shift, "c"),
+                    Some("Reader(Key(Copy))"),
+                ),
+                (
+                    layout.locked(Modifiers::CTRL, "c"),
+                    Some("Reader(Key(Copy))"),
+                ),
+            ] {
+                assert_eq!(said(event.clone()).as_deref(), does_this, "{event:?}");
+            }
+        }
+    }
+
+    /// The key a place types alone is not the one it types with Shift or
+    /// AltGr: `3` is not `#`, nor `"`; `/` is not `?`.
+    #[test]
+    fn a_key_alone_is_not_what_shift_or_alt_gr_makes_of_it() {
+        for (event, does_this) in [
+            (Us.typing("3"), Some("Triage(Later(Key(2)))")),
+            (Us.typing("1"), Some("Triage(Later(Key(0)))")),
+            (Us.typing("8"), None),
+            (Us.typing("/"), Some("Search(Focus)")),
+            (French.typing("\""), None),
+            (French.typing("&"), None),
+            (French.typing(","), None),
+            (French.typing(":"), None),
+            (French.typing("3"), Some("Triage(Later(Key(2)))")),
+            (French.typing("§"), None),
+            (French.typing("µ"), None),
+        ] {
+            assert_eq!(said(event.clone()).as_deref(), does_this, "{event:?}");
+        }
+    }
+
+    /// Every key of the `?` sheet, pressed as a real keyboard gives it,
+    /// French and US: the key iced names first is the place's alone (`"`
+    /// for the French `#`, `/` for the US `?`), not the one typed.
+    #[test]
+    fn every_key_of_the_map_is_read_as_typed_on_both_layouts() {
+        use key::Code;
+        let none = NONE;
+        let mut wrong = Vec::new();
+        for layout in LAYOUTS {
+            let mut check = |shown: &str, event: Event, does_this: &str| {
+                let did = said(event);
+                if did.as_deref() != Some(does_this) {
+                    wrong.push(format!("{layout:?} {shown}: {did:?}, not {does_this}"));
+                }
+            };
+            for (c, does_this) in [
+                ("j", "List(Key(Next))"),
+                ("k", "List(Key(Previous))"),
+                ("o", "List(Key(Open))"),
+                ("u", "List(Key(Back))"),
+                ("x", "List(Key(Check))"),
+                ("t", "Reader(Key(Plain))"),
+                ("/", "Search(Focus)"),
+                ("?", "Sheet(OpenKeys)"),
+                ("e", "Triage(Key(Archive))"),
+                ("b", "Triage(Key(Later))"),
+                ("1", "Triage(Later(Key(0)))"),
+                ("2", "Triage(Later(Key(1)))"),
+                ("3", "Triage(Later(Key(2)))"),
+                ("4", "Triage(Later(Key(3)))"),
+                ("#", "Triage(Key(Trash))"),
+                ("!", "Triage(Key(Spam))"),
+                ("*", "Triage(Key(Star))"),
+                ("a", "Triage(Key(All))"),
+                ("n", "Triage(Key(None))"),
+                ("z", "Triage(Key(Undo))"),
+                ("c", "Write(New)"),
+                ("r", "Write(Reply)"),
+                ("f", "Write(Forward)"),
+            ] {
+                check(c, layout.typing(c), does_this);
+            }
+            check(
+                "⇧i",
+                layout.holding(Modifiers::SHIFT, "i"),
+                "Triage(Key(Read))",
+            );
+            check(
+                "⇧u",
+                layout.holding(Modifiers::SHIFT, "u"),
+                "Triage(Key(Unread))",
+            );
+            check(
+                "Ctrl+C",
+                layout.holding(Modifiers::CTRL, "c"),
+                "Reader(Key(Copy))",
+            );
+            for (shown, k, held, does_this) in [
+                ("↵", key::Named::Enter, none, "List(Key(Open))"),
+                ("→", key::Named::ArrowRight, none, "List(Key(Expand))"),
+                ("←", key::Named::ArrowLeft, none, "List(Key(Collapse))"),
+                ("Échap", key::Named::Escape, none, "List(Key(Back))"),
+                (
+                    "Espace",
+                    key::Named::Space,
+                    none,
+                    "Reader(Key(Scroll(560.0)))",
+                ),
+                (
+                    "↓",
+                    key::Named::ArrowDown,
+                    none,
+                    "Reader(Key(Scroll(48.0)))",
+                ),
+                ("↑", key::Named::ArrowUp, none, "Reader(Key(Scroll(-48.0)))"),
+                ("Tab", key::Named::Tab, none, "Reader(Key(Next))"),
+                (
+                    "⇧Tab",
+                    key::Named::Tab,
+                    Modifiers::SHIFT,
+                    "Reader(Key(Previous))",
+                ),
+            ] {
+                check(shown, named(k, held), does_this);
+            }
+            // The accounts, by the top row's places.
+            for (n, place) in [
+                Code::Digit1,
+                Code::Digit2,
+                Code::Digit3,
+                Code::Digit4,
+                Code::Digit5,
+                Code::Digit6,
+                Code::Digit7,
+                Code::Digit8,
+                Code::Digit9,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                check(
+                    &format!("Alt+{}", n + 1),
+                    layout.at(place, Modifiers::ALT),
+                    &format!("Nth({n})"),
+                );
+            }
+            // `g`, then each place's key.
+            if goes(layout.typing(shortcut::GO)) != Some(Go::Wait) {
+                wrong.push(format!("{layout:?} g"));
+            }
+            for (c, place) in shortcut::PLACES {
+                let went = goes(layout.typing(c));
+                if went != Some(Go::To(place)) {
+                    wrong.push(format!("{layout:?} g {c}: {went:?}"));
+                }
+            }
+        }
+        // The numeric keypad, Num Lock on: its digits, not the arrows
+        // its places are without the lock.
+        for (shown, event, does_this) in [
+            ("keypad 2", keypad(2, true, none), "Triage(Later(Key(1)))"),
+            (
+                "keypad ↓",
+                keypad(2, false, none),
+                "Reader(Key(Scroll(48.0)))",
+            ),
+            ("Alt+keypad 3", keypad(3, true, Modifiers::ALT), "Nth(2)"),
+        ] {
+            let did = said(event);
+            if did.as_deref() != Some(does_this) {
+                wrong.push(format!("{shown}: {did:?}, not {does_this}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
-use iced::keyboard::{Key, Location, Modifiers, key};
+use iced::keyboard::{Modifiers, key};
 use owl_link::{DraftAnswer, DraftFieldsLine, DraftFile, Event, Person, Request};
 use owl_store::Audience;
 use owl_types::{ConversationId, DraftMode, LocalId};
@@ -25,6 +25,7 @@ use owl_window::link::LinkEvent;
 use owl_window::{Message, Window};
 
 use crate::common::{Bench, FakeDaemon, Linked, id, linked, new_draft, simulator, up_to_date};
+use crate::keyboard::{Layout, named};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
 
@@ -133,21 +134,9 @@ fn ctrl(window: &Window, field: iced::widget::Id, c: &str, shift: bool) -> Vec<M
     } else {
         Modifiers::CTRL
     };
-    ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        key: Key::Character(c.into()),
-        modified_key: Key::Character(c.into()),
-        // The composer's format keys go by their place (richer-writing.md
-        // 4.1).
-        physical_key: match c {
-            "b" => key::Physical::Code(key::Code::KeyB),
-            "8" => key::Physical::Code(key::Code::Digit8),
-            _ => key::Physical::Unidentified(key::NativeCode::Unidentified),
-        },
-        location: Location::Standard,
-        modifiers,
-        text: None,
-        repeat: false,
-    })]);
+    // The composer's format keys go by their place (richer-writing.md
+    // 4.1), its undo by the letter.
+    ui.simulate([iced::Event::Keyboard(Layout::French.holding(modifiers, c))]);
     ui.into_messages().collect()
 }
 
@@ -427,15 +416,10 @@ async fn undo_and_redo_go_by_word() {
     let enter = {
         let mut ui = simulator(&window, (1280.0, 800.0));
         ui.click(text_id()).expect("the text");
-        ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key: Key::Named(key::Named::Enter),
-            modified_key: Key::Named(key::Named::Enter),
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: Location::Standard,
-            modifiers: Modifiers::CTRL,
-            text: None,
-            repeat: false,
-        })]);
+        ui.simulate([iced::Event::Keyboard(named(
+            key::Named::Enter,
+            Modifiers::CTRL,
+        ))]);
         ui.into_messages().collect::<Vec<_>>()
     };
     assert!(
