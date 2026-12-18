@@ -255,22 +255,22 @@ fn key(stroke: &Stroke) -> Option<Message> {
         "?" => Some(Message::Sheet(sheets::Msg::OpenKeys)),
         // Writing (writing.md, section 8); `a` is `* a` after a star,
         // else À tous: triage tells them apart.
-        "c" => write(Write::New),
-        "r" => write(Write::Reply),
-        "f" => write(Write::Forward),
-        "e" => triage(triage::Key::Archive),
+        shortcut::NEW => write(Write::New),
+        shortcut::REPLY => write(Write::Reply),
+        shortcut::FORWARD => write(Write::Forward),
+        shortcut::ARCHIVE => triage(triage::Key::Archive),
         "z" => triage(triage::Key::Undo),
-        "b" => triage(triage::Key::Later),
-        "#" => triage(triage::Key::Trash),
-        "!" => triage(triage::Key::Spam),
+        shortcut::LATER => triage(triage::Key::Later),
+        shortcut::TRASH => triage(triage::Key::Trash),
+        shortcut::SPAM => triage(triage::Key::Spam),
         "*" => triage(triage::Key::Star),
-        "a" => triage(triage::Key::All),
+        shortcut::REPLY_ALL => triage(triage::Key::All),
         "n" => triage(triage::Key::None),
         "j" => list(list::Key::Next),
         "k" => list(list::Key::Previous),
         "o" => list(list::Key::Open),
-        "u" => list(list::Key::Back),
-        "x" => list(list::Key::Check),
+        shortcut::BACK => list(list::Key::Back),
+        shortcut::CHECK => list(list::Key::Check),
         // No key by what it types: the picker's, by its place.
         _ => later_place(stroke).and_then(later),
     }
@@ -283,17 +283,35 @@ fn key(stroke: &Stroke) -> Option<Message> {
 /// what it types: `#` and `!` are typed there too, and stay the Trash and
 /// Spam. With Shift the place is what it types, a digit or not.
 fn later_place(stroke: &Stroke) -> Option<usize> {
-    use iced::keyboard::key::{Code, Physical};
     if stroke.modifiers.shift() {
         return None;
     }
-    match stroke.place {
-        Physical::Code(Code::Digit1) => Some(0),
-        Physical::Code(Code::Digit2) => Some(1),
-        Physical::Code(Code::Digit3) => Some(2),
-        Physical::Code(Code::Digit4) => Some(3),
-        _ => None,
-    }
+    let rank = top_row(stroke.place)?.checked_sub(1)?;
+    (rank < crate::later::KEYS.len()).then_some(rank)
+}
+
+/// The digit a QWERTY keyboard types at `place`, a key of the top row:
+/// what the picker's choices and Alt+1…9 go by, whatever the layout types
+/// there.
+fn top_row(place: iced::keyboard::key::Physical) -> Option<usize> {
+    use iced::keyboard::key::{Code, Physical};
+    let Physical::Code(code) = place else {
+        return None;
+    };
+    [
+        Code::Digit0,
+        Code::Digit1,
+        Code::Digit2,
+        Code::Digit3,
+        Code::Digit4,
+        Code::Digit5,
+        Code::Digit6,
+        Code::Digit7,
+        Code::Digit8,
+        Code::Digit9,
+    ]
+    .iter()
+    .position(|digit| *digit == code)
 }
 
 /// The same, a composer open: Tab, Shift+Tab, Enter and Space go to it
@@ -394,24 +412,15 @@ fn slash_key(stroke: &Stroke) -> Option<Message> {
 /// there without Shift, and the digits with it. Any other key (the
 /// numeric keypad's) goes by the digit it types.
 fn account_key(stroke: &Stroke) -> Option<Message> {
-    use iced::keyboard::key::{Code, Physical};
     let modifiers = stroke.modifiers;
     if !modifiers.alt() || modifiers.control() || modifiers.logo() {
         return None;
     }
-    let n = match stroke.place {
-        Physical::Code(Code::Digit1) => 1,
-        Physical::Code(Code::Digit2) => 2,
-        Physical::Code(Code::Digit3) => 3,
-        Physical::Code(Code::Digit4) => 4,
-        Physical::Code(Code::Digit5) => 5,
-        Physical::Code(Code::Digit6) => 6,
-        Physical::Code(Code::Digit7) => 7,
-        Physical::Code(Code::Digit8) => 8,
-        Physical::Code(Code::Digit9) => 9,
+    let n = match top_row(stroke.place) {
         // The top row's tenth key is no account, whatever it types.
-        Physical::Code(Code::Digit0) => return None,
-        _ => stroke
+        Some(0) => return None,
+        Some(n) => n,
+        None => stroke
             .char()?
             .parse::<usize>()
             .ok()

@@ -1,10 +1,10 @@
 //! The sidebar (window-reading.md, section 4): the accounts in their three
 //! groups ("Comptes", "À la demande", "Copies gardées"), each a room with
 //! its line, its right side and the gear that opens its settings; the
-//! account's places with their counts; at its foot the copy panel while the copy runs, and
-//! "Ouvrir <compte> dans Gmail" for a Gmail account. Its counts are read
-//! from the stores on blocking threads, again after each `changed`, one
-//! read at a time an account.
+//! account's places with their counts; at its foot the copy panel while
+//! the copy runs, and "Ouvrir <compte> dans Gmail" for a Gmail account.
+//! Its counts are read from the stores on blocking threads, again after
+//! each `changed`, one read at a time an account.
 
 mod described;
 

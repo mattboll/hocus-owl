@@ -3,9 +3,8 @@
 //! banners, the stores opened read-only, the scheme from the user's choice
 //! and the portal, the account's accent, the header strip under the
 //! desktop's title bar, the sidebar and the account's state, the narrow
-//! layout. Drawn in
-//! [`view`], told to screen readers in [`described`], its keys in
-//! [`keys`].
+//! layout. Drawn in [`view`], told to screen readers in [`described`], its
+//! keys in [`keys`].
 
 mod composing;
 mod described;
