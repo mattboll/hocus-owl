@@ -178,6 +178,10 @@ struct Args {
     /// A draft's record: the draft it names (writing.md, section 11).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     draft: Option<DraftId>,
+    /// An upload of a draft in step with its base: it reads Drafts and
+    /// appends nothing (writing.md section 4, #283). Set by its SQL.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    in_step: bool,
 }
 
 /// A record, as kept.

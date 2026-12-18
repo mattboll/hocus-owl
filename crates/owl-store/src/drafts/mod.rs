@@ -314,17 +314,19 @@ impl AtClose {
     }
 }
 
-/// Whether a row of `drafts` is empty (section 4): nothing of the user's
-/// own is in it. Every recipient is one its opening put (a reply's), the
-/// subject and the text are blank or still as the opening put them (a
-/// reply's "Re: " and quote), and every file on it is the opening's (a
-/// forward's): what he took off does not count, what he added or rewrote
-/// does. De, the signature and the format are not read. Never so for a
-/// draft that stays whatever it holds.
-pub(super) const EMPTY: &str = "
-    at_close = 'ends_empty'
-    AND NOT EXISTS (SELECT 1 FROM json_each(to_list) WHERE value NOT IN
-                        (SELECT value FROM json_each(coalesce(opening_to, '[]'))))
+/// The one meaning of "nothing written" (section 4, #274, #283), as SQL
+/// over a row of `drafts`: nothing of the user's own is in it. Every
+/// recipient is one its opening put (a reply's), the subject and the text
+/// are blank or still as the opening put them (a reply's "Re: " and
+/// quote), and every file on it is the opening's (a forward's): what he
+/// took off does not count, what he added or rewrote does. De, the
+/// signature and the format are not read. Where the opening is not known
+/// (an agent's draft), only blank fields and no file are nothing written.
+macro_rules! nothing_written {
+    () => {
+        "
+    NOT EXISTS (SELECT 1 FROM json_each(to_list) WHERE value NOT IN
+                    (SELECT value FROM json_each(coalesce(opening_to, '[]'))))
     AND NOT EXISTS (SELECT 1 FROM json_each(cc_list) WHERE value NOT IN
                         (SELECT value FROM json_each(coalesce(opening_cc, '[]'))))
     AND NOT EXISTS (SELECT 1 FROM json_each(bcc_list) WHERE value NOT IN
@@ -332,7 +334,18 @@ pub(super) const EMPTY: &str = "
     AND (trim(subject, char(9, 10, 13, 32)) = '' OR subject IS opening_subject)
     AND (trim(text, char(9, 10, 13, 32)) = '' OR text IS opening_text)
     AND NOT EXISTS (SELECT 1 FROM draft_attachments
-                    WHERE draft = drafts.id AND opening = 0)";
+                    WHERE draft = drafts.id AND opening = 0)"
+    };
+}
+
+/// [`nothing_written!`]: such a draft yields to one written elsewhere
+/// beside it (section 4's table, #235).
+pub(super) const NOTHING_WRITTEN: &str = nothing_written!();
+
+/// Whether a row of `drafts` is empty (section 4): one the user's composer
+/// ends at its close, with [`NOTHING_WRITTEN`] in it. Never so for a draft
+/// that stays whatever it holds.
+pub(super) const EMPTY: &str = concat!("at_close = 'ends_empty' AND ", nothing_written!());
 
 fn json<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|e| StoreError::Sqlite {
