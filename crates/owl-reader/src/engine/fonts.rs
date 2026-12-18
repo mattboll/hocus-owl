@@ -1,4 +1,5 @@
-//! The engine's fonts: the system's (the only files the reader opens), ours,
+//! The engine's fonts: the system's (the only files the reader opens, the
+//! only folders its confinement leaves it, [`READ_ONLY`]), ours,
 //! and metric-compatible aliases (spike 4): a mail's Arial and Helvetica are
 //! drawn in Liberation Sans, else in our sans, never in whatever is wider.
 //! Built once at start, before the first mail; each mail clones it.
@@ -18,6 +19,41 @@ use crate::fonts::{LITERATA_ITALIC, LITERATA_REGULAR, MANROPE_BOLD, MANROPE_REGU
 /// systems only, and lands here on Helvetica (#216). fontconfig gives it
 /// Nimbus Sans, of the same metrics, which Vello draws softer.
 const ALIASED: [&str; 3] = ["Arial", "Helvetica", "Helvetica Neue"];
+
+/// What fontconfig reads, read-only: its configuration (whose `conf.d`
+/// links into `/usr/share/fontconfig`), the system's fonts and their
+/// cache. A user's own fonts live in the home folder: the reader does not
+/// see them, nor a link from these folders to elsewhere.
+pub const READ_ONLY: &[&str] = &[
+    "/etc/fonts",
+    "/usr/share/fontconfig",
+    "/usr/share/fonts",
+    "/usr/local/share/fonts",
+    "/var/cache/fontconfig",
+];
+
+/// For the confinement probe: `system_fonts FAMILIES LOADED`, the system
+/// families fontconfig lists and how many of them have a face that loads.
+pub fn probe() -> String {
+    let mut source_cache = SourceCache::new_shared();
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    });
+    let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
+    let loaded = names
+        .iter()
+        .filter(|name| {
+            collection.family_by_name(name).is_some_and(|family| {
+                family
+                    .fonts()
+                    .iter()
+                    .any(|font| font.load(Some(&mut source_cache)).is_some())
+            })
+        })
+        .count();
+    format!("system_fonts {} {loaded}", names.len())
+}
 
 fn blob(bytes: &'static [u8]) -> Blob<u8> {
     Blob::new(Arc::new(bytes))

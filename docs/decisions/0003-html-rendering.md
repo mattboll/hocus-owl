@@ -147,7 +147,8 @@ maintainer scores the bake-off page.
     Helvetica → Liberation Sans or the bundled sans);
   - a network namespace does not cover Unix sockets (Avahi for `.local`
     names): it stays the third wall, behind the cleaning step and an engine
-    with no network code (or WebKit's content filter);
+    with no network code (or WebKit's content filter); since 2026-12-18 an
+    empty root and a seccomp filter close them too (below);
   - if WebKitGTK is chosen, a wide mail must be scaled down to fit
     (CONT-60): WebKit clips the 700 px table where Blitz fits it.
 - Dependencies: Blitz pulls 15 MPL-2.0 crates, all unmodified (stylo
@@ -156,6 +157,54 @@ maintainer scores the bake-off page.
   cssparser-macros, app_units, dtoa-short, to_shmem, to_shmem_derive,
   uluru); no LGPL or GPL crate. WebKitGTK 6 itself is LGPL-2.1, a system
   library.
+
+## The workers' confinement (2026-12-18)
+
+The reader, and the extractor (decision 0004) that reads attachments,
+parse hostile bytes. A user and a network namespace left them the home
+folder and every Unix socket, the background process's among them (the
+audit of 2026-12-17, #250). Both now confine themselves with one module,
+`owl-confine`, first thing in `main`, while they have one thread and
+before they read a byte of their input. Their parent still sets, between
+fork and exec, an empty environment, the memory and file-size limits,
+`no_new_privs` and the parent-death signal.
+
+- **An empty root.** User, network and mount namespaces of the worker's
+  own (its own uid and gid mapped, nothing more); a tmpfs made its root
+  by `pivot_root`, the old root detached; the folders it names bound
+  read-only at their own paths; the root itself read-only, nothing on it
+  runs; every capability dropped. What each sees:
+  - the reader: `/etc/fonts`, `/usr/share/fontconfig`, `/usr/share/fonts`,
+    `/usr/local/share/fonts`, `/var/cache/fontconfig` (those the system
+    has), and nothing else. A user's own fonts live in the home folder:
+    the reader does not see them, nor a font behind a link out of those
+    folders;
+  - the extractor: nothing. Every format it reads is parsed from the
+    bytes it is given.
+- **No socket, in every layer.** A seccomp filter answers `socket` and
+  `socketpair` with EPERM (and refuses system calls of another ABI): the
+  workers talk on the pipes they were started with.
+- **The fallback: Landlock**, where the system refuses the namespaces
+  (Ubuntu's AppArmor restriction, a kernel without user namespaces).
+  Every file-system right the kernel knows is handled; only reading is
+  allowed, beneath the same folders. TCP and UDP are handled with no port
+  allowed, abstract sockets and signals scoped, as the kernel's ABI goes;
+  the seccomp filter holds the sockets, or Landlock alone from ABI 9,
+  which resolves named Unix sockets as files. The worker says
+  `Landlock { errno, abi }`.
+- **Refused**: when neither holds (no Landlock, or an ABI under 9 and no
+  seccomp), the worker still runs, with its limits, the cleaning step and
+  an engine with no network code, and says `Refused`: the reader in its
+  `ready`, which the window logs once and passes to `hocus-owl status`;
+  the extractor on its first line, `confined WORDS`, which the background
+  process logs once.
+
+The workers' tests run each worker's probe (`--confinement-probe`): the
+worker confines itself as it does to serve, then tries to read a file in
+the test's home folder and to reach a Unix socket where the background
+process keeps its own, an abstract one and a new TCP one. A layer the
+machine refuses fails the test, named, unless the fallback holds the same
+promises; the fallback is also tested on its own.
 
 ## What would change it
 

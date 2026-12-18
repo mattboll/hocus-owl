@@ -206,7 +206,9 @@ fn the_worker_runs_confined() {
     let reporter = script(
         &sandbox,
         "reporter",
-        "echo text; /usr/bin/env; /bin/cat /proc/self/limits; /bin/cat /proc/self/stat",
+        // A worker's first line is its confinement (confinement.rs).
+        "echo confined empty_root; echo text; /usr/bin/env; /bin/cat /proc/self/limits; \
+         /bin/cat /proc/self/stat",
     );
     let (outcome, _) = run_with(
         &reporter,

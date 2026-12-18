@@ -18,6 +18,7 @@ calamine.workspace = true
 chardetng.workspace = true
 encoding_rs.workspace = true
 libc.workspace = true
+owl-confine.workspace = true
 owl-mime.workspace = true
 pdf-extract.workspace = true
 quick-xml.workspace = true

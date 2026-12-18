@@ -18,6 +18,7 @@ owl-apart = { path = "crates/owl-apart" }
 owl-compose = { path = "crates/owl-compose" }
 owl-bench = { path = "crates/owl-bench" }
 owl-config = { path = "crates/owl-config" }
+owl-confine = { path = "crates/owl-confine" }
 owl-extract = { path = "crates/owl-extract" }
 owl-facts = { path = "crates/owl-facts" }
 owl-harness = { path = "crates/owl-harness" }

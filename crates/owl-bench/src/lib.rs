@@ -13,6 +13,8 @@
 
 pub mod attachments;
 #[cfg(target_os = "linux")]
+mod confinement;
+#[cfg(target_os = "linux")]
 mod dbus;
 mod dovecot;
 mod gate;
@@ -30,6 +32,8 @@ mod seed;
 mod smtp;
 mod tokens;
 
+#[cfg(target_os = "linux")]
+pub use confinement::{Confine, Probe, probe_confinement};
 #[cfg(target_os = "linux")]
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{

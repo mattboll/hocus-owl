@@ -1,5 +1,5 @@
-//! The reader process's side (decision 0003, section 6): it enters its
-//! namespaces, sets its fonts up, says `ready`, then serves the window's
+//! The reader process's side (decision 0003, section 6): it confines
+//! itself (owl-confine), sets its fonts up, says `ready`, then serves the window's
 //! requests one at a time on its standard input and output. A mail the
 //! engine fails on (Blitz is beta: it panics) is dropped and answered with
 //! an error; the process goes on.
@@ -40,34 +40,31 @@ const TEXT_COLUMNS: usize = 400;
 /// What stands for a domain in the window's words after a deceptive link.
 const DOMAIN: &str = "{domain}";
 
-/// Enters new user and network namespaces: no network, not even loopback.
-/// Called first, while the process has one thread (unshare refuses a
-/// user namespace to a threaded process).
-#[cfg(target_os = "linux")]
-fn enter_namespaces() -> Isolation {
-    // SAFETY: a system call on the calling process, no pointer passed.
-    let entered = unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) };
-    if entered == 0 {
-        Isolation::Namespaces
-    } else {
-        Isolation::Refused {
-            errno: io::Error::last_os_error().raw_os_error().unwrap_or(0),
-        }
+/// Confines the process (owl-confine): an empty root holding the fonts
+/// only, else Landlock over them; no socket. Called first, while the
+/// process has one thread (the kernel refuses a user namespace to a
+/// threaded process), before the first byte of a mail is read.
+fn confine() -> Isolation {
+    isolation(owl_confine::enter(fonts::READ_ONLY))
+}
+
+fn isolation(layer: owl_confine::Layer) -> Isolation {
+    match layer {
+        owl_confine::Layer::EmptyRoot => Isolation::Namespaces,
+        owl_confine::Layer::Landlock { errno, abi } => Isolation::Landlock { errno, abi },
+        owl_confine::Layer::Refused { errno, .. } => Isolation::Refused { errno },
     }
 }
 
-/// No namespaces elsewhere: told as a refusal, as on a Linux that forbids
-/// them (macOS's `sandbox_init`, docs/spikes/14-macos.md).
-#[cfg(not(target_os = "linux"))]
-fn enter_namespaces() -> Isolation {
-    Isolation::Refused {
-        errno: libc::ENOSYS,
-    }
+/// The confinement probe (owl-confine's `probe`), with the reader's
+/// folders; its own line says what fonts it found, confined.
+pub fn probe(args: impl Iterator<Item = String>) -> ExitCode {
+    owl_confine::probe(args, fonts::READ_ONLY, || vec![fonts::probe()])
 }
 
 /// Runs the reader until its input ends.
 pub fn serve() -> ExitCode {
-    let isolation = enter_namespaces();
+    let isolation = confine();
     // A panic is the engine's, on one mail: answered, never printed (its
     // message could quote the mail).
     std::panic::set_hook(Box::new(|_| {}));

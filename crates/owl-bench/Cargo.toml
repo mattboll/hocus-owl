@@ -11,6 +11,8 @@ autotests = false
 
 [dependencies]
 chrono.workspace = true
+# The workers' confinement probe reads their layer.
+owl-confine.workspace = true
 # The SMTP responder's certificate, made at its start: none trusted.
 rcgen.workspace = true
 rustix = { workspace = true, features = ["net"] }

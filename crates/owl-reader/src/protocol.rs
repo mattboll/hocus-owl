@@ -182,13 +182,18 @@ pub enum Event {
     },
 }
 
-/// Whether the reader runs in user and network namespaces of its own. Where
-/// the system refuses them it runs without: no network code and the
-/// cleaning step remain (section 6).
+/// What confines the reader (owl-confine, decision 0003): no file but its
+/// fonts, no socket, no network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "isolation", rename_all = "snake_case")]
 pub enum Isolation {
+    /// User, network and mount namespaces of its own, an empty root.
     Namespaces,
+    /// The namespaces refused (`errno`): Landlock at ABI `abi` holds the
+    /// files, a seccomp filter the sockets and the network.
+    Landlock { errno: i32, abi: u32 },
+    /// Neither holds: it sees what the user sees; no network code and the
+    /// cleaning step remain (section 6).
     Refused { errno: i32 },
 }
 
