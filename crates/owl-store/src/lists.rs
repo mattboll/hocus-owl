@@ -163,7 +163,7 @@ pub struct RowRead {
     /// gives them nothing to read apart).
     pub apart: Vec<ApartReason>,
     /// One of its messages is in the inbox, as the user sees it: its row
-    /// offers "Lire et ranger", else "Remettre dans la boîte". Never one
+    /// offers "Ranger", else "Remettre dans la boîte". Never one
     /// in the Trash.
     pub inbox: bool,
     /// Where its gestures not done are (triage.md, section 4): refused

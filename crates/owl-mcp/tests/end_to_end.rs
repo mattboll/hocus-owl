@@ -25,8 +25,8 @@ const PERSO: &str = "_grace.hopper@gmail.com";
 const INBOX: &str = "INBOX";
 const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings, the user chose \
                       that agents read nothing of it.";
-const APART: &str = "This conversation is set apart for agents in Travail: only its senders and \
-                     dates can be seen. The user decides this in the account's settings.";
+const APART: &str = "This conversation is not for agents in Travail: only its senders and dates \
+                     can be seen. The user decides this in the account's settings.";
 const AGENTS_OFF: &str = "The user turned agents off in Hocus Owl (\"Les agents (MCP)\"). Nothing \
                           can be read until they turn it back on.";
 

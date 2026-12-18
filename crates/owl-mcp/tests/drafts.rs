@@ -295,7 +295,7 @@ async fn agents_attachments_and_each_refusal_in_words() {
     let said = mcp
         .refused("create_draft", new(json!([{"attachment": secret}])))
         .await;
-    assert!(said.contains("set apart"), "{said}");
+    assert!(said.contains("not for agents"), "{said}");
     // Over Gmail's 25 MB, as a whole.
     let three: Vec<Value> = (1..=3)
         .map(|i| file(&format!("plan-{i}.pdf"), 9 * MB))
@@ -333,7 +333,7 @@ async fn agents_attachments_and_each_refusal_in_words() {
             json!({"account": "travail", "conversation": pivoine, "text": "Le code ?"}),
         )
         .await;
-    assert!(said.contains("set apart"), "{said}");
+    assert!(said.contains("not for agents"), "{said}");
     assert_eq!(
         crate::common::journal(&bench, "travail"),
         before,

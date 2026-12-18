@@ -37,7 +37,7 @@ impl Pass {
     fn name(self) -> &'static str {
         match self {
             Pass::Facts => "facts",
-            Pass::Apart => "set apart",
+            Pass::Apart => "not for agents",
         }
     }
 

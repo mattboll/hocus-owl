@@ -99,8 +99,12 @@ async fn set_apart_on_the_way(daemon: &Daemon, target: &Target, hits: Vec<(Local
         })
         .await;
     match kept {
-        Ok(Ok(())) => tracing::info!(account = %account, "set apart on its way to an agent"),
-        Ok(Err(e)) => tracing::error!(account = %account, error = %e, "setting mail apart"),
+        Ok(Ok(())) => {
+            tracing::info!(account = %account, "mail found not for agents on its way to an agent")
+        }
+        Ok(Err(e)) => {
+            tracing::error!(account = %account, error = %e, "marking mail as not for agents")
+        }
         Err(_) => {}
     }
 }
@@ -130,8 +134,8 @@ fn set_apart(name: &str) -> Problem {
 
 fn set_apart_words(name: &str) -> String {
     format!(
-        "This conversation is set apart for agents in {name}: only its senders and dates can be \
-         seen. The user decides this in the account's settings."
+        "This conversation is not for agents in {name}: only its senders and dates can be seen. \
+         The user decides this in the account's settings."
     )
 }
 

@@ -39,7 +39,7 @@ pub(crate) async fn set_agents_rights(
     let words = match read {
         AgentsRead::All => format!("Agents may now read everything in {name}."),
         AgentsRead::AllButSetApart => format!(
-            "Agents may now read {name}, but what is set apart: of that, only senders and dates."
+            "Agents may now read {name}, but what is not for agents: of that, only senders and dates."
         ),
         AgentsRead::Nothing => format!("Agents may now read nothing of {name}."),
     };

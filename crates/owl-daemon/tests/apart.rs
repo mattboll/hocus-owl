@@ -155,7 +155,7 @@ async fn copied_mail_comes_checked_and_set_apart_by_hand_keeps_its_replies() {
         .set_apart(id("travail"), &projet, true)
         .await
         .unwrap();
-    assert!(answer.words.contains("set apart"), "{}", answer.words);
+    assert!(answer.words.contains("not for agents"), "{}", answer.words);
     assert_eq!(found(&reader, "kestrel", &agent()).len(), 1);
     assert_eq!(found(&reader, "pangolin", &agent()), Vec::<String>::new());
 
