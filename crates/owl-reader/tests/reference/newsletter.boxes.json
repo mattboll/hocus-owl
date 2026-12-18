@@ -1,0 +1,49 @@
+{
+ "browser": "Mozilla Firefox 160.0.1",
+ "width": 656,
+ "mode": "CSS1Compat",
+ "elements": [
+  {
+   "text": "La Gazette du Potager",
+   "x": 28,
+   "y": 29,
+   "width": 600,
+   "height": 78
+  },
+  {
+   "text": "Les semis d'hiver",
+   "x": 58,
+   "y": 127,
+   "width": 270,
+   "height": 110
+  },
+  {
+   "text": "Atelier taille",
+   "x": 328,
+   "y": 127,
+   "width": 270,
+   "height": 110
+  },
+  {
+   "text": "Prochaine distribution",
+   "x": 58,
+   "y": 255,
+   "width": 359.45,
+   "height": 36
+  },
+  {
+   "text": "Lire la gazette",
+   "x": 80,
+   "y": 321,
+   "width": 171.63,
+   "height": 19
+  },
+  {
+   "text": "Vous recevez cette lettre",
+   "x": 28,
+   "y": 376,
+   "width": 600,
+   "height": 64
+  }
+ ]
+}

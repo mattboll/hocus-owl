@@ -1,0 +1,63 @@
+{
+ "browser": "Mozilla Firefox 160.0.1",
+ "width": 656,
+ "mode": "CSS1Compat",
+ "elements": [
+  {
+   "text": "Reçu n°",
+   "x": 48,
+   "y": 16,
+   "width": 560,
+   "height": 53
+  },
+  {
+   "text": "Merci pour votre commande",
+   "x": 48,
+   "y": 69,
+   "width": 560,
+   "height": 1
+  },
+  {
+   "text": "Qté",
+   "x": 72,
+   "y": 86,
+   "width": 35.33,
+   "height": 28.5
+  },
+  {
+   "text": "Article",
+   "x": 107.33,
+   "y": 86,
+   "width": 429.65,
+   "height": 28.5
+  },
+  {
+   "text": "Carnet ligné",
+   "x": 107.33,
+   "y": 114.5,
+   "width": 429.65,
+   "height": 44.5
+  },
+  {
+   "text": "Total payé",
+   "x": 72,
+   "y": 203.5,
+   "width": 464.98,
+   "height": 44.5
+  },
+  {
+   "text": "38,30",
+   "x": 536.98,
+   "y": 203.5,
+   "width": 47.02,
+   "height": 44.5
+  },
+  {
+   "text": "Une question",
+   "x": 48,
+   "y": 264,
+   "width": 560,
+   "height": 46
+  }
+ ]
+}

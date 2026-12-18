@@ -1,0 +1,49 @@
+{
+ "browser": "Mozilla Firefox 160.0.1",
+ "width": 656,
+ "mode": "BackCompat",
+ "elements": [
+  {
+   "text": "Fromagerie Exemple",
+   "x": 46,
+   "y": 17,
+   "width": 236.1,
+   "height": 28
+  },
+  {
+   "text": "Cette semaine au comptoir",
+   "x": 38,
+   "y": 53,
+   "width": 580,
+   "height": 35
+  },
+  {
+   "text": "Tomme de montagne",
+   "x": 46,
+   "y": 97.5,
+   "width": 178.57,
+   "height": 51
+  },
+  {
+   "text": "Horaires",
+   "x": 50,
+   "y": 172,
+   "width": 49.13,
+   "height": 15
+  },
+  {
+   "text": "Du mardi au samedi",
+   "x": 174,
+   "y": 166,
+   "width": 436,
+   "height": 27
+  },
+  {
+   "text": "Fromagerie Exemple, place",
+   "x": 9,
+   "y": 214,
+   "width": 506.33,
+   "height": 13
+  }
+ ]
+}

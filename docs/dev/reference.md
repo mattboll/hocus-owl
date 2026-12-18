@@ -639,6 +639,55 @@ counted: `engine::tests` checks that the passes after Blitz's layout
 (tables, breaks, quirks, `normal` line heights) lay a page out again
 only for what is measured on it.
 
+## The reader's reference mails
+
+Blitz is a pinned beta, and five passes after its layout (tables and
+their widths, breaks, quirks, `normal` line heights) put back what a
+browser does there. An upgrade can break a pass or make it a double fix.
+`owl-reader`'s `reference::` tests guard that (#253): invented mails of
+the shapes met (`crates/owl-reader/tests/reference/`, its `SOURCE`),
+each with Firefox's boxes for a few of its elements kept beside it
+(`NAME.boxes.json`); one test a mail. An element is the one holding the
+first text that starts with the words its mail's `Measured:` comment
+names, as the reader's text runs give it; its box is compared within
+half a pixel (`TOLERANCE`, its reason beside it).
+
+Firefox lays out the page Blitz is given, from the reader's own cleaning
+(the example `reference-page`, `engine::reference_page`: the light
+theme, a 656 px body as the tests', the doctype of the mail's mode), not
+the raw mail: the test compares Blitz and the passes, not the cleaning.
+One declaration differs there, said in `reference_page`.
+
+Where the reader differs today beyond the tolerance, the test holds a
+known difference: the reader's box and why (a pass or a Blitz gap). It
+fails when that box changes, and when it comes to match Firefox's: look,
+then remove the entry or update it.
+
+**When**: at each Blitz upgrade (and Firefox's numbers again when a
+mail is added or changed). **How**, from the repository's root, Firefox
+installed (`FIREFOX=` names another one):
+
+```sh
+CARGO_TARGET_DIR=... python3 crates/owl-reader/tests/reference/measure.py [NAME...]
+cargo programs && cargo nextest run -p owl-reader reference::
+```
+
+The script builds the example, serves the pages on `127.0.0.1`, runs
+Firefox headless on a profile it makes in a temporary folder (its HOME
+and XDG folders there too, no display, no session bus), measures in a
+frame 656 px wide at a scale of 1, stops that Firefox by its PID and
+deletes the folder. The fonts are the system's: the mails name Arial
+(Liberation Sans in both) and Liberation Mono, or none (the page's
+`sans-serif`, fontconfig's in both).
+
+**A failure** names the mail and the element, the reader's box and
+Firefox's. After a Blitz upgrade: a box that moved past the tolerance is
+a pass that no longer fits (look at the pass the mail's comment names),
+or Blitz now doing what the pass did (the pass may go); a known
+difference that changed or vanished is to be looked at, then its entry
+updated or removed. Never widen the tolerance to pass. After a change of
+a mail or of the cleaning: measure again.
+
 ## The tray icon
 
 The tray icon (window-reading.md section 11, `src/tray/`) is a
