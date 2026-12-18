@@ -477,16 +477,23 @@ mod tests {
 
     #[tokio::test]
     async fn the_next_address_is_tried_when_one_does_not_answer() {
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let refused = closed.local_addr().unwrap();
-        drop(closed);
+        // Bound and never listening: the kernel refuses every connection
+        // to it, and gives its port to no one else while the test holds
+        // it. A port freed first is one the listener below can be given.
+        let held = tokio::net::TcpSocket::new_v4().unwrap();
+        held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let refused = held.local_addr().unwrap();
         let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let answering = open.local_addr().unwrap();
+        assert_ne!(refused, answering);
         let tcp = connect(&[refused, answering])
             .await
             .expect("the second address");
         assert_eq!(tcp.peer_addr().unwrap(), answering);
-        assert!(connect(&[refused]).await.is_err());
+        assert!(matches!(
+            connect(&[refused]).await,
+            Err(Failed::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused
+        ));
     }
 
     #[test]
