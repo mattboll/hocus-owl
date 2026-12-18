@@ -567,7 +567,8 @@ with nothing checked).
 5. **Corbeille, the place** (#240, 2026-12-17; the mockup's S52): in
    the sidebar's places before "Spam", with the bin's icon and **no
    count**, where the Trash's gesture is offered (Gmail; a plain server
-   with UIDPLUS and a `\Trash` mailbox, else no entry). Its list is
+   with UIDPLUS and a `\Trash` mailbox, else no entry); `g #` goes
+   to it (window-reading.md, section 12). Its list is
    built as Spam's (spam.md, section 3): the conversations with a
    message in `\Trash` and those a `trash` of the user's waits to move
    there, newest first, under day headers, no folds, checkboxes and

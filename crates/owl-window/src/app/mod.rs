@@ -43,7 +43,8 @@ use crate::stores::{Store, StoreFailure};
 use crate::theme::{Accent, Look, Scheme};
 use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
-use keys::{account_key, chooser_key, escape_from_field, key, key_with_composer, slash_key};
+pub use keys::{GO_WAIT, Go};
+use keys::{Map, account_key, chooser_key, escape_from_field, slash_key};
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -199,6 +200,9 @@ pub enum Message {
     LinkSeen,
     /// A key a composer open takes first, and what it does without it.
     ComposerKey(composer::Key, Option<Box<Message>>),
+    /// A key no field took: what it is to `g`'s wait (window-reading.md,
+    /// section 12), and what it does without it.
+    Key(Go, Option<Box<Message>>),
     /// An address's signature as kept, read for the composer's block:
     /// none for a text one.
     SignatureRead(
@@ -301,6 +305,8 @@ pub struct Window {
     signatures: HashMap<(AccountId, String), Option<std::sync::Arc<owl_store::KeptSignature>>>,
     /// Those being read.
     signatures_asked: HashSet<(AccountId, String)>,
+    /// `g` pressed, and when: its place's key comes (section 12).
+    going: Option<std::time::Instant>,
     /// The clock motion runs on.
     pace: Pace,
     /// The desktop's reduced motion, once it said (opening.md, section
@@ -375,6 +381,7 @@ impl Window {
             beside_composer: None,
             signatures: HashMap::new(),
             signatures_asked: HashSet::new(),
+            going: None,
             pace: Pace::system(),
             reduced: None,
             sheet_shown: false,
@@ -495,6 +502,24 @@ impl Window {
         owl_types::NAME.to_owned()
     }
 
+    /// Which map reads a key no field took: none while a sheet has the
+    /// keyboard; a composer open takes Tab, Enter and Space first.
+    fn key_map(&self) -> Option<Map> {
+        if self.sheets.is_open() {
+            None
+        } else if self.composing.is_open() {
+            Some(Map::BesideComposer)
+        } else {
+            Some(Map::Alone)
+        }
+    }
+
+    /// What a key no field took gives, as the window's subscription
+    /// reads it: for the tests, which run no subscription.
+    pub fn key_pressed(&self, event: iced::keyboard::Event) -> Option<Message> {
+        self.key_map()?.read(event)
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
             Subscription::run_with(self.setup.clone(), link_events).map(Message::Link),
@@ -539,13 +564,12 @@ impl Window {
         }
         // A sheet open takes the keyboard, Alt+1…9 included; a search
         // shown takes the list's keys, and Escape from its field.
-        if !self.sheets.is_open() {
-            // A composer open takes Tab, Enter and Space first.
-            if self.composing.is_open() {
-                all.push(iced::keyboard::listen().filter_map(key_with_composer));
-            } else {
-                all.push(iced::keyboard::listen().filter_map(key));
-            }
+        if let Some(map) = self.key_map() {
+            all.push(
+                iced::keyboard::listen()
+                    .with(map)
+                    .filter_map(|(map, event)| map.read(event)),
+            );
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
@@ -674,6 +698,7 @@ impl Window {
             }
             Message::Composer(msg) => self.on_composer(msg),
             Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
+            Message::Key(go, otherwise) => self.go_key(go, otherwise.map(|m| *m)),
             Message::SignatureRead(account, address, kept) => {
                 self.signature_read(account, address, kept)
             }
@@ -1314,6 +1339,34 @@ impl Window {
         match account {
             Some(a) => window::search_in(self.lang, a.name.as_str()),
             None => window::SEARCH.get(self.lang).to_owned(),
+        }
+    }
+
+    /// `g`, then a place's key (section 12): what pressing that place in
+    /// the sidebar does, and nothing where the account shown has no such
+    /// place. `g` is forgotten at the next key and after [`GO_WAIT`]:
+    /// the key then does what it does without it.
+    fn go_key(&mut self, go: Go, otherwise: Option<Message>) -> Task<Message> {
+        let now = self.pace.now();
+        let waited = self
+            .going
+            .take()
+            .is_some_and(|since| now.saturating_duration_since(since) < GO_WAIT);
+        // The picker or the Trash's sheet has the keyboard.
+        let go = if self.triage_modal() { Go::Other } else { go };
+        match go {
+            Go::Wait => {
+                self.going = Some(now);
+                Task::none()
+            }
+            Go::To(place) if waited => {
+                if self.sidebar.has(self.side_context(self.look()), place) {
+                    self.on_sidebar(sidebar::Message::Place(place))
+                } else {
+                    Task::none()
+                }
+            }
+            Go::To(_) | Go::Other => otherwise.map_or_else(Task::none, |m| self.update(m)),
         }
     }
 

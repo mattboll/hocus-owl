@@ -42,7 +42,8 @@ is not taken for one.
 
 - **"Spam"** (EN "Spam"), the last of the account's places: after
   "Tout le courrier", "Pas pour les agents" when it shows, and
-  "Corbeille" (triage.md, section 11). Its icon
+  "Corbeille" (triage.md, section 11); `g !` goes to it
+  (window-reading.md, section 12). Its icon
   is an octagon with an exclamation mark, in the kit's line style (the
   shield is "Pas pour les agents"'s).
 - **Its count**: the unread conversations in Spam, in the kit's plain

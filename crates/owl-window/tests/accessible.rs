@@ -289,6 +289,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         [
             ("Lire, titre de niveau 2", Some(2)),
             ("Chercher, titre de niveau 2", Some(2)),
+            ("Aller, titre de niveau 2", Some(2)),
             ("Trier, titre de niveau 2", Some(2)),
             ("Écrire, titre de niveau 2", Some(2))
         ]
@@ -301,6 +302,10 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         tree.dump()
     );
     assert!(keys.children.iter().any(|n| n.name == "?, ces raccourcis"));
+    // `g`, then the place's key, each place by its own name.
+    for line in ["g i, Boîte de réception", "g #, Corbeille", "g !, Spam"] {
+        assert!(keys.children.iter().any(|n| n.name == line), "{line}");
+    }
     // "Fermer", pressed by a screen reader.
     let close = acts
         .on

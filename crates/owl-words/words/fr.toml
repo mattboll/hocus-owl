@@ -763,6 +763,8 @@ find = "chercher"
 run = "lancer la recherche"
 leave = "revenir à la boîte"
 keys = "ces raccourcis"
+# Aller à un endroit : `g`, puis sa touche ; chaque endroit par son nom.
+go = "Aller"
 # Le tri (triage.md, sections 4 et 6).
 sort = "Trier"
 check = "cocher"
