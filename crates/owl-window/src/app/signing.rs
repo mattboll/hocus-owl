@@ -6,30 +6,21 @@
 use std::sync::Arc;
 
 use iced::Task;
-use owl_reader::Theme;
 use owl_store::KeptSignature;
 use owl_types::AccountId;
 
 use super::{Message, Window};
 use crate::reader::aside::{Aside, Where};
 use crate::signed;
-use crate::theme::Scheme;
 
 /// The composer's block: its padding and rim, inside the reader's width.
 const BLOCK_INSET: f32 = 30.0;
 
 impl Window {
-    pub(super) fn reader_theme(&self) -> Theme {
-        match self.scheme {
-            Scheme::Light => Theme::Light,
-            Scheme::Dark => Theme::Dark,
-        }
-    }
-
     /// The signatures drawn as the window now is; a kept one not yet read
     /// is read from the account's folder.
     pub(super) fn draw_signatures(&mut self) -> Task<Message> {
-        let theme = self.reader_theme();
+        let theme = self.scheme.reader();
         let mut task = Task::none();
         let composer = self.composing.get().map(|c| c.account.clone());
         let wanted = match (composer, self.composing.draft()) {

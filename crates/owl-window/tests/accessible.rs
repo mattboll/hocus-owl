@@ -315,6 +315,24 @@ async fn the_settings_parts_are_tabs_and_the_one_shown_is_selected() {
             (Role::Group, "Tous les comptes")
         );
         assert_eq!(under(all, "settings:switch").len(), 1);
+        let appearance = find(&tree, "settings:appearance");
+        assert_eq!(
+            (appearance.role, appearance.name.as_str()),
+            (Role::RadioGroup, "Apparence")
+        );
+        let choices: Vec<(&str, Option<bool>)> = under(all, "settings:appearance")[0]
+            .children
+            .iter()
+            .map(|c| (c.name.as_str(), c.checked))
+            .collect();
+        assert_eq!(
+            choices,
+            [
+                ("Comme le bureau", Some(true)),
+                ("Clair", Some(false)),
+                ("Sombre", Some(false))
+            ]
+        );
         every_control_is_named(&tree);
     }
 

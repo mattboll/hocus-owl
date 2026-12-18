@@ -5,9 +5,7 @@
 use iced::Task;
 use iced::widget::scrollable::AbsoluteOffset;
 use owl_link::{CallError, FetchNowAnswer, Request as LinkRequest};
-use owl_reader::{
-    Body as ReaderBody, ErrorCode, Event, History, Load, PointerKind, Request, Theme,
-};
+use owl_reader::{Body as ReaderBody, ErrorCode, Event, History, Load, PointerKind, Request};
 use owl_types::LocalId;
 use owl_words::{Lang, reader as words};
 
@@ -16,7 +14,7 @@ use super::{
     Apart, Body, CLICK_SLOP, Ctx, Doc, FIRST_PAINT, FetchNow, Images, Key, LinkSheet, Mail, Msg,
     PageEvent, Read, Reader, TILES_BYTES, allowed_by_sender, ask, files, scrollable_id,
 };
-use crate::theme::{Accent, Scheme};
+use crate::theme::Accent;
 
 impl Reader {
     /// The store's answer: the mails as it has them now, those open kept
@@ -109,14 +107,6 @@ impl Reader {
         )
     }
 
-    /// The reader's theme for our scheme.
-    fn theme(&self) -> Theme {
-        match self.scheme {
-            Scheme::Light => Theme::Light,
-            Scheme::Dark => Theme::Dark,
-        }
-    }
-
     /// `message` given to the reader, when it has a body to draw and a
     /// reader is there.
     pub(super) fn load(&mut self, message: LocalId) {
@@ -126,7 +116,7 @@ impl Reader {
         let images_allowed = self.images_allowed(message);
         let id = self.next_doc;
         let width = self.width;
-        let (scale, theme) = (self.scale, self.theme());
+        let (scale, theme) = (self.scale, self.scheme.reader());
         let text_says = words::text_says(self.lang, "{domain}");
         let find = self
             .hit

@@ -438,6 +438,8 @@ pub(crate) async fn accounts(daemon: &Arc<Daemon>, agent: Option<&AgentName>) ->
     }
     AccountsAnswer {
         agents_on: on,
+        // The window's own: nothing an agent reads or changes.
+        appearance: agent.is_none().then(|| daemon.appearance()),
         accounts: out,
     }
 }

@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use owl_config::Appearance;
 use owl_types::{AccountId, AgentsDo, AgentsRead};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,10 @@ pub struct Person {
 pub struct AccountsAnswer {
     /// "Les agents (MCP)".
     pub agents_on: bool,
+    /// "Apparence", the window's light or dark: said to the user's
+    /// programs, not to agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
     pub accounts: Vec<AccountRights>,
 }
 

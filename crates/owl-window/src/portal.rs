@@ -3,8 +3,10 @@
 //! followed live: light or dark, `org.freedesktop.appearance`'s
 //! `color-scheme`; whether things move, its `reduced-motion`, else GNOME's
 //! `enable-animations`; the double-click time, GNOME's mouse's
-//! `double-click` (the reader's double and triple clicks). Without a
-//! portal: dark, motion on, and the reader's default double-click time.
+//! `double-click` (the reader's double and triple clicks). A desktop that
+//! says neither light nor dark, whether its portal has no preference,
+//! does not say or is not there, is light ([`UNSAID`]); without a portal,
+//! motion on and the reader's default double-click time.
 
 use std::time::Duration;
 
@@ -25,6 +27,10 @@ const ANIMATIONS: &str = "enable-animations";
 const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
 /// Milliseconds.
 const DOUBLE_CLICK: &str = "double-click";
+
+/// The scheme of a desktop that says neither light nor dark: one
+/// fallback, whatever the reason (#247).
+pub const UNSAID: Scheme = Scheme::Light;
 
 /// A setting the desktop gave, or changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,13 +60,14 @@ trait Settings {
 }
 
 /// The scheme a `color-scheme` value asks for: 1 prefers dark, 2 light;
-/// 0, no preference, is the desktop's default look, light (GNOME's).
+/// 0, no preference, says neither.
 #[cfg(target_os = "linux")]
 fn scheme_of(value: &Variant<'_>) -> Option<Scheme> {
     match value {
         Variant::Variant(inner) => scheme_of(inner),
         Variant::U32(1) => Some(Scheme::Dark),
-        Variant::U32(_) => Some(Scheme::Light),
+        Variant::U32(2) => Some(Scheme::Light),
+        Variant::U32(_) => Some(UNSAID),
         _ => None,
     }
 }
@@ -134,7 +141,7 @@ impl Motion {
 
 /// Sends the scheme and the motion the portal on `connection` says, then
 /// each change, until the connection or `out` closes. With no portal,
-/// dark and motion on, once.
+/// [`UNSAID`] and motion on, once.
 #[cfg(target_os = "linux")]
 pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     let settings = match SettingsProxy::builder(&connection)
@@ -144,9 +151,8 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     {
         Ok(settings) => settings,
         Err(e) => {
-            tracing::info!(error = %e, "no Settings portal: dark, and motion on");
-            let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
-            let _ = out.send(Setting::Reduced(false)).await;
+            tracing::info!(error = %e, "no Settings portal: light, and motion on");
+            without(out).await;
             return;
         }
     };
@@ -155,8 +161,8 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     let scheme = read(&settings, APPEARANCE, SCHEME, scheme_of)
         .await
         .unwrap_or_else(|| {
-            tracing::info!("the Settings portal does not say the colour scheme: dark");
-            Scheme::Dark
+            tracing::info!("the Settings portal does not say the colour scheme: light");
+            UNSAID
         });
     let mut motion = Motion {
         reduced: read(&settings, APPEARANCE, REDUCED, reduced_of).await,
@@ -207,9 +213,9 @@ pub async fn follow(connection: zbus::Connection, mut out: Sender<Setting>) {
     }
 }
 
-/// Without a portal: dark, motion on.
+/// Without a portal: [`UNSAID`], motion on.
 async fn without(mut out: Sender<Setting>) {
-    let _ = out.send(Setting::Scheme(Scheme::Dark)).await;
+    let _ = out.send(Setting::Scheme(UNSAID)).await;
     let _ = out.send(Setting::Reduced(false)).await;
 }
 
@@ -220,7 +226,7 @@ pub async fn run(_address: Option<String>, out: Sender<Setting>) {
     without(out).await;
 }
 
-/// [`follow`] on the session's bus at `address`; dark and motion on
+/// [`follow`] on the session's bus at `address`; [`UNSAID`] and motion on
 /// without one.
 #[cfg(target_os = "linux")]
 pub async fn run(address: Option<String>, out: Sender<Setting>) {
@@ -234,7 +240,7 @@ pub async fn run(address: Option<String>, out: Sender<Setting>) {
     {
         Ok(connection) => follow(connection, out).await,
         Err(e) => {
-            tracing::info!(error = %e, "no session bus: dark, and motion on");
+            tracing::info!(error = %e, "no session bus: light, and motion on");
             without(out).await;
         }
     }

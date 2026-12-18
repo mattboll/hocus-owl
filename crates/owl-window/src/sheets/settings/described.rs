@@ -1,14 +1,14 @@
 //! The settings sheet for screen readers, a step at a time as
 //! [`Settings::view`] draws it: a modal dialog of its controls.
 
-use owl_config::Provider;
+use owl_config::{Appearance, Provider};
 use owl_link::{AccountRights, AccountSettings};
 use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, PARTS, Part, READS, Settings, Under, apart_said, erase_line, kept_said, leaves,
-    on, on_server_key, sign_in_words,
+    APPEARANCES, At, DOES, Msg, PARTS, Part, READS, Settings, Under, apart_said, erase_line,
+    kept_said, leaves, on, on_server_key, sign_in_words,
 };
 use crate::a11y::{Acts, Node, Role, join};
 use crate::app::Message;
@@ -18,6 +18,26 @@ use crate::sheets::{
 };
 use crate::sidebar;
 use crate::states::AccountState;
+
+/// "Apparence" for screen readers: its three choices, `chosen` checked.
+fn appearance_described(lang: Lang, chosen: Appearance, acts: &mut Acts<Message>) -> Node {
+    let mut group = Node::new(
+        "settings:appearance",
+        Role::RadioGroup,
+        words::APPEARANCE.get(lang),
+    );
+    for (n, (appearance, title)) in APPEARANCES.into_iter().enumerate() {
+        let choice = Node::new(
+            format!("settings:appearance:{n}"),
+            Role::RadioButton,
+            title.get(lang),
+        )
+        .checked(chosen == appearance)
+        .set(n + 1, APPEARANCES.len());
+        group = group.child(acts.click(choice, on(Msg::Appearance(appearance))));
+    }
+    group
+}
 
 /// What every step says of the account.
 struct Said<'a> {
@@ -182,8 +202,9 @@ impl Settings {
             "settings:switch",
             button.get(lang),
             Some(on(Msg::Agents(on_switch))),
-        ));
-        self.with_refused(d.child(parts).child(panel).child(all), Under::Switch)
+        ))
+        .child(appearance_described(lang, around.appearance, acts));
+        self.with_refused(d.child(parts).child(panel).child(all), Under::AllAccounts)
             .child(button_described(
                 acts,
                 "settings:close",

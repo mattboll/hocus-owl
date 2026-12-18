@@ -800,6 +800,7 @@ pub fn accounts(colour: &str) -> Event {
     };
     Event::Accounts(AccountsAnswer {
         agents_on: true,
+        appearance: None,
         accounts: vec![
             AccountRights {
                 agents_read: AgentsRead::AllButSetApart,

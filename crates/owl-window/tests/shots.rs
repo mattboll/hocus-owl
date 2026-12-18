@@ -989,6 +989,7 @@ mod sheets {
                     Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
                         AccountsAnswer {
                             agents_on: true,
+                            appearance: None,
                             accounts: Vec::new(),
                         },
                     )))),
@@ -1212,6 +1213,7 @@ mod settings {
             Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
                 AccountsAnswer {
                     agents_on,
+                    appearance: Some(window.appearance()),
                     accounts,
                 },
             )))),
@@ -1381,6 +1383,57 @@ mod settings {
                 w.view(),
                 (iced::Point::new(640.0, 400.0), 2000.0),
             );
+        }
+    }
+
+    /// "Apparence" (section 3, #247, S55): "Sombre" chosen on a light
+    /// desktop and "Clair" on a dark one, as the daemon tells the choice;
+    /// the window with a mail the reader drew, then the settings sheet
+    /// over it, its choice shown in "Tous les comptes".
+    #[tokio::test]
+    #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+    async fn the_window_s_own_look() {
+        use owl_config::Appearance;
+        use owl_window::reader::{self, Body};
+
+        use crate::reader::{mail_of, scene};
+
+        let dir = shots();
+        for (name, desktop, appearance) in [
+            ("dark-on-a-light-desktop", Scheme::Light, Appearance::Dark),
+            ("light-on-a-dark-desktop", Scheme::Dark, Appearance::Light),
+        ] {
+            let mut s = scene(false).await;
+            s.w.update(Message::Reader(reader::Msg::Scale(2.0)));
+            s.w.update(Message::Scheme(desktop));
+            let accounts = s.w.window.accounts().to_vec();
+            s.w.update(Message::Link(LinkEvent::Event(Box::new(Event::Accounts(
+                AccountsAnswer {
+                    agents_on: true,
+                    appearance: Some(appearance),
+                    accounts,
+                },
+            )))));
+            let mail = s.mail("inbox-01-lenoir.eml");
+            s.open("inbox-01-lenoir.eml").await;
+            s.w.until("the mail drawn", move |w| {
+                mail_of(w, mail).is_some_and(
+                    |m| matches!(&m.body, Body::Read { doc: Some(d), .. } if !d.tiles.is_empty()),
+                )
+            })
+            .await;
+            let shot = |part: &str, window: &Window| {
+                shoot(
+                    &dir,
+                    &format!("look-{name}-{part}-fr"),
+                    WINDOW,
+                    window.look(),
+                    window.view(),
+                );
+            };
+            shot("window", &s.w.window);
+            open(&mut s.w.window, "travail", Part::Account);
+            shot("sheet", &s.w.window);
         }
     }
 

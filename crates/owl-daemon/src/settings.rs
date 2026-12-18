@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use owl_config::{Colour, Presence, Provider};
+use owl_config::{Appearance, Colour, Presence, Provider};
 use owl_link::{AccountRights, DoneAnswer, Peer, Problem};
 use owl_store::{Reader, Who};
 use owl_sync::Storage;
@@ -189,6 +189,31 @@ pub(crate) async fn set_agents(
         "Agents are back on, in every account, as each account's settings allow."
     } else {
         "Agents are cut off, in every account: they read nothing until they are back on."
+    };
+    answer(DoneAnswer {
+        words: words.to_owned(),
+    })
+}
+
+/// `set_appearance`: "Apparence", the window's light or dark. Written to
+/// the configuration; every window follows the `accounts` event that
+/// taking it sends (window-reading.md, section 3).
+pub(crate) async fn set_appearance(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    appearance: Appearance,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    daemon
+        .configure(|config| {
+            config.window.appearance = appearance;
+            Ok(())
+        })
+        .await?;
+    let words = match appearance {
+        Appearance::Desktop => "The window is light or dark as the desktop is.",
+        Appearance::Light => "The window is light.",
+        Appearance::Dark => "The window is dark.",
     };
     answer(DoneAnswer {
         words: words.to_owned(),

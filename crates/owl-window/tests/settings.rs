@@ -6,7 +6,7 @@
 //! copy readable and searchable that never connects, and erasing takes
 //! the folder only at the second step.
 
-use owl_config::{Colour, Presence};
+use owl_config::{Appearance, Colour, Presence};
 use owl_link::{Client, Hello, Speaker};
 use owl_store::EntryKind;
 use owl_types::{AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind};
@@ -24,11 +24,12 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 const PERSO: &str = "alex.martin@example.com";
 
 /// What the settings sheet changes through the background process.
-const ASKED: [&str; 7] = [
+const ASKED: [&str; 8] = [
     "set_account",
     "set_apart_senders",
     "set_agents_rights",
     "set_agents",
+    "set_appearance",
     "remove_account",
     "erase_copy",
     "reconnect",
@@ -145,7 +146,7 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
         green.clone(),
     ))));
     w.until("the window in green", |w| {
-        w.look().accent == Accent::of_colour(&green, Scheme::Dark)
+        w.look().accent == Accent::of_colour(&green, Scheme::Light)
     })
     .await;
     assert!(
@@ -232,6 +233,12 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     assert!(w.shows(words::AGENTS_CUT.get(FR)));
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
+    // "Apparence", beside it: asked too, and the daemon's answer shown
+    // (`theme::` follows it to the window's look and the reader).
+    w.click(words::DARK.get(FR));
+    w.until("the window dark", |w| w.appearance() == Appearance::Dark)
+        .await;
+    assert!(s.bench.config().contains("appearance = \"dark\""));
 
     // Its name in "Le compte", the name its mail shows and its signature
     // in "Écrire", each taken as the sheet closes, one after the other.
@@ -275,6 +282,7 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
             "set_agents_rights",
             "set_agents",
             "set_agents",
+            "set_appearance",
             "set_account",
             "set_account",
             "set_account",

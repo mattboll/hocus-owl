@@ -197,9 +197,13 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 ),
             }
         }
-        Ask::Agents(on) => call(client, Request::SetAgents { on }, n, move |r| {
-            Answer::Agents(on, r)
-        }),
+        Ask::Agents(on) => call(client, Request::SetAgents { on }, n, Answer::Agents),
+        Ask::Appearance(appearance) => call(
+            client,
+            Request::SetAppearance { appearance },
+            n,
+            Answer::Appearance,
+        ),
         Ask::Remove { account, keep } => call(
             client,
             Request::RemoveAccount { account, keep },

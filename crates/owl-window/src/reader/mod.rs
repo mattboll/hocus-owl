@@ -449,7 +449,7 @@ impl Reader {
             process: Process::Starting,
             next_doc: 1,
             generation: 0,
-            scheme: Scheme::Dark,
+            scheme: Scheme::default(),
             accent: None,
             refocus: None,
             hit: None,
@@ -596,13 +596,12 @@ impl Reader {
         self.double_click = time;
     }
 
-    pub fn set_scheme(&mut self, scheme: Scheme) -> Task<Msg> {
-        if self.scheme == scheme {
-            return Task::none();
+    /// The window's scheme: each mail laid out is drawn again in it.
+    pub fn set_scheme(&mut self, scheme: Scheme) {
+        if self.scheme != scheme {
+            self.scheme = scheme;
+            self.reload_all();
         }
-        self.scheme = scheme;
-        self.reload_all();
-        Task::none()
     }
 
     /// What the list opened: `None` closes the conversation.
