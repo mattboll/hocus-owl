@@ -3,6 +3,7 @@
 
 mod colours;
 mod common;
+mod confinement;
 mod network;
 mod process;
 mod quotes;

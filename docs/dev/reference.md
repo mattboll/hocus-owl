@@ -440,7 +440,12 @@ The background process reads attachments' text with `hocus-owl-extract`
 (crate `owl-extract`, copy.md section 8), started from beside its own
 program, one at a time, under spike 10's limits; `cargo programs` builds
 it, and its tests run it from there (`owl-extract`'s `worker::`, the
-daemon's `extract::`). Spike 10's files are made by `owl_bench::attachments`.
+daemon's `extract::`). It confines itself as the reader does, with an
+empty root, and says how on its first line. Both workers'
+`confinement::` tests run their probe (`--confinement-probe`,
+`owl_bench::probe_confinement`): a file in the test's home folder and the
+test's sockets out of reach. Spike 10's files are made by
+`owl_bench::attachments`.
 
 ## The background process by hand, signals, check
 
@@ -578,9 +583,10 @@ runs `claude mcp add` (README.md has the line for the user).
 ## The reader (owl-reader) and its speed
 
 The reader (window-reading.md section 6, crate `owl-reader`) is
-`hocus-owl-reader`: Blitz in a process of its own, which first enters user
-and network namespaces (where the system refuses, it says so in its
-`ready` and runs without), cleans every body (ammonia and the CSS step),
+`hocus-owl-reader`: Blitz in a process of its own, which first confines
+itself (`owl-confine`, decision 0003: an empty root holding its fonts
+only, else Landlock; no socket; it says which in its `ready`, and runs
+without where both are refused), cleans every body (ammonia and the CSS step),
 draws it in 512 px tiles, and reports the links it shows (deceptive ones by
 `owl-facts`), the characters it hides (counted for display only) and the
 body's AccessKit subtree, on its standard input and output. After
