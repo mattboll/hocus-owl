@@ -5,7 +5,6 @@
 //! the maintainer's screenshots of them.
 
 use owl_link::Request;
-use owl_store::EntryKind;
 use owl_types::{ConversationId, GestureKind};
 use owl_window::clock::Clock;
 use owl_window::list::{self, Place, Spot};
@@ -14,27 +13,9 @@ use owl_window::triage::{Key, Msg};
 use owl_window::{Message, Window};
 use owl_words::Lang;
 
-use crate::common::{Bench, FakeDaemon, Linked, id, linked_in, run, up_to_date};
+use crate::common::{Bench, FakeDaemon, Linked, conversations, id, linked_in, up_to_date, update};
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
-
-async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
-}
-
-fn conversations(window: &Window) -> Vec<ConversationId> {
-    window
-        .list()
-        .listing()
-        .entries
-        .iter()
-        .filter_map(|e| match e.kind {
-            EntryKind::Conversation { id, .. } => Some(id),
-            EntryKind::Fold(_) => None,
-        })
-        .collect()
-}
 
 fn gestures(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)> {
     fake.gestures()

@@ -13,8 +13,8 @@ use owl_types::GestureKind;
 use owl_window::list;
 use owl_window::{Message, Window, sheets};
 
-use crate::common::{Bench, id, simulator};
-use crate::go::{asked, open_first, pressed, update, world};
+use crate::common::{Bench, id, simulator, update};
+use crate::go::{asked, open_first, pressed, world};
 use crate::keyboard::{LAYOUTS, Layout, keypad};
 
 /// Ctrl and the key that types a comma on `layout`.

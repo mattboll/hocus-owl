@@ -5,8 +5,7 @@
 //! at start) opens that conversation; and "Me prévient" says the bubbles.
 
 use owl_link::Event;
-use owl_store::EntryKind;
-use owl_types::{AccountId, ConversationId};
+use owl_types::AccountId;
 use owl_window::desktop::Desktop;
 use owl_window::link::LinkEvent;
 use owl_window::list::Spot;
@@ -14,34 +13,16 @@ use owl_window::{Boot, Message, Window};
 use owl_words::Lang;
 
 use crate::common::{
-    Bench, FakeDaemon, Linked, accounts, id, linked, run, simulator, up_to_date, world_boot,
+    Bench, FakeDaemon, Linked, accounts, conversations, id, linked, run, simulator, up_to_date,
+    update, world_boot,
 };
 
 const TRAVAIL: &str = "alex.martin@ondine.example";
-
-async fn update(window: &mut Window, message: Message) {
-    let task = window.update(message);
-    run(window, task).await;
-}
 
 async fn world(bench: &Bench) -> (Window, FakeDaemon, Linked) {
     bench.configure_world();
     bench.seed_world("travail", TRAVAIL);
     linked(bench, Desktop::none(), vec![(id("travail"), up_to_date())]).await
-}
-
-/// The list's conversations, newest first.
-fn conversations(window: &Window) -> Vec<ConversationId> {
-    window
-        .list()
-        .listing()
-        .entries
-        .iter()
-        .filter_map(|e| match e.kind {
-            EntryKind::Conversation { id, .. } => Some(id),
-            EntryKind::Fold(_) => None,
-        })
-        .collect()
 }
 
 fn state(focused: bool, account: &str) -> (bool, Option<AccountId>) {
