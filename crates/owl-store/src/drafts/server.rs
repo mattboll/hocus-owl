@@ -20,6 +20,7 @@ use super::{
     row, set_draft_state, supersede,
 };
 use crate::error::StoreError;
+use crate::faults::{Step, hook, next_step};
 use crate::journal::{
     ChangeKind, RecordId, RecordState, Undoable, Who, add_draft_change, insert_draft_record,
     last_seq, set_state,
@@ -369,6 +370,25 @@ fn insert_elsewhere(
     )
 }
 
+/// In `tx`: `record`, the upload that read the base, ends with what it
+/// found there (a successor taken, a conflict, the draft gone), in the same
+/// write. Ended in a write of its own, a stop between the two left it to be
+/// sent again over what it had just kept: its version appended in the
+/// place of the one taken, or of the one the user then chose, and that one
+/// moved to the Trash (#272). Nothing for the reading of an open draft,
+/// which has no record.
+fn ends_with(
+    tx: &Transaction<'_>,
+    draft: DraftId,
+    record: Option<RecordId>,
+) -> Result<(), StoreError> {
+    let Some(record) = record else {
+        return Ok(());
+    };
+    set_state(tx, record, RecordState::Done)?;
+    add_draft_change(tx, ChangeKind::Settled, draft, Some(record))
+}
+
 impl Store {
     /// Whether the account's drafts go on the server, as its gesture
     /// session found it.
@@ -658,8 +678,9 @@ impl Store {
             .map_err(StoreError::sqlite("keeping a version gone"))
     }
 
-    /// A draft's record ended without anything left to send: its draft
-    /// stays here, taken from elsewhere, or in conflict.
+    /// A draft's record ended with nothing left to send. One that read the
+    /// base and found it changed ends with what it found instead, in one
+    /// write ([`ends_with`]).
     pub fn draft_record_done(&mut self, record: RecordId) -> Result<i64, StoreError> {
         let tx = self
             .db
@@ -710,8 +731,20 @@ impl Store {
         })
     }
 
+    /// What a record read of the base is committed, and the record's end
+    /// with it: its one step ([`Step::GestureStep`]).
+    fn base_read(&self, record: Option<RecordId>, doing: &'static str) -> Result<(), StoreError> {
+        if record.is_none() {
+            return Ok(());
+        }
+        next_step();
+        hook(Step::GestureStep).map_err(|e| StoreError::io(doing, &self.dir, e))
+    }
+
     /// The successor, unchanged here since the base: it becomes the draft,
     /// its fields ours, its version the base (section 4's table, row 2).
+    /// `record`, the upload that read it, ends in the same write
+    /// ([`ends_with`]).
     pub fn take_successor(
         &mut self,
         draft: DraftId,
@@ -731,7 +764,9 @@ impl Store {
         take_fields(&tx, draft, version.fields)?;
         base_to(&tx, draft, Some(number), false)?;
         add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
+        ends_with(&tx, draft, record)?;
         tx.commit().map_err(err("committing a successor"))?;
+        self.base_read(record, "committing a successor")?;
         tracing::info!(
             draft = draft.0,
             number,
@@ -742,6 +777,7 @@ impl Store {
 
     /// The successor, and ours changed here too: both kept, nothing sent
     /// or overwritten; the draft in `conflict` until the user chooses.
+    /// `record` ends in the same write ([`ends_with`]).
     pub fn draft_conflict(
         &mut self,
         draft: DraftId,
@@ -760,7 +796,9 @@ impl Store {
         let number = insert_elsewhere(&tx, draft, version, &hash, record)?;
         set_draft_state(&tx, draft, DraftState::Conflict)?;
         add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
+        ends_with(&tx, draft, record)?;
         tx.commit().map_err(err("committing a conflict"))?;
+        self.base_read(record, "committing a conflict")?;
         tracing::info!(
             draft = draft.0,
             number,
@@ -770,6 +808,7 @@ impl Store {
     }
 
     /// The base gone and no successor: "supprimé ou envoyé ailleurs".
+    /// `record` ends in the same write ([`ends_with`]).
     pub fn draft_gone(
         &mut self,
         draft: DraftId,
@@ -788,7 +827,9 @@ impl Store {
         .map_err(err("replacing a draft's versions"))?;
         set_draft_state(&tx, draft, DraftState::GoneElsewhere)?;
         add_draft_change(&tx, ChangeKind::Draft, draft, record)?;
+        ends_with(&tx, draft, record)?;
         tx.commit().map_err(err("committing a draft gone"))?;
+        self.base_read(record, "committing a draft gone")?;
         tracing::info!(draft = draft.0, "a draft gone from the server");
         Ok(last_seq(&self.db)?)
     }
