@@ -22,6 +22,19 @@
 //!
 //! Each is put in the part's own `style`, after the mail's declarations
 //! and `!important`: the strongest a mail can set.
+//!
+//! Upstream (searched 2026-12-19), each still open on Blitz's `main`
+//! unless said:
+//! - the part made a block: https://github.com/DioxusLabs/blitz/issues/1430,
+//!   pull requests https://github.com/DioxusLabs/blitz/pull/781 and
+//!   https://github.com/DioxusLabs/blitz/pull/783;
+//! - the cell's height: https://github.com/DioxusLabs/blitz/issues/1431,
+//!   pull request https://github.com/DioxusLabs/blitz/pull/1481;
+//! - the cell's width: see `widths`;
+//! - the float: https://github.com/DioxusLabs/taffy/issues/1456, fixed by
+//!   https://github.com/DioxusLabs/taffy/pull/1457 in taffy 0.17, which
+//!   Blitz 0.3.0-beta.8 takes: a Blitz from then on should make this one
+//!   needless (not measured).
 
 use blitz_dom::{BaseDocument, CopyStyleGetters as _, Node, NodeId, local_name};
 use style::computed_values::float::T as Float;
