@@ -257,12 +257,17 @@ async fn certificate_and_offline_rows() {
     let offline = Stopped::Offline {
         words: owl_types::Words::new("Offline: Travail's copy is readable and searchable here."),
     };
-    // Nothing listens.
-    let closed = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let nowhere = closed.local_addr().unwrap();
-    drop(closed);
+    // Nothing listens: a socket bound and never listening, which the kernel
+    // refuses every connection to, and whose port it gives to no one else
+    // while the test holds it. A port freed first is one another test's
+    // server can be given.
+    let held = tokio::net::TcpSocket::new_v4().unwrap();
+    held.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .unwrap();
+    let nowhere = held.local_addr().unwrap();
     let mut travail = opener(nowhere, GoaSignIn::on(bus.connection().await));
     assert_eq!(stopped(&mut travail).await, offline);
+    drop(held);
     // A link that closes before a word.
     let dovecot = sandbox.gmail_dovecot();
     let proxy = Proxy::gmail(
