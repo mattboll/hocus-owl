@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
-use owl_config::{Config, ConfigError, ConfigFile, Paths};
+use owl_config::{Appearance, Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
     AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, Handler, Hello, Kinds,
@@ -783,6 +783,12 @@ impl Daemon {
         (list, config.agents.on)
     }
 
+    /// "Apparence": the window's light or dark, as the configuration
+    /// says it now.
+    pub(crate) fn appearance(&self) -> Appearance {
+        read(&self.config).window.appearance
+    }
+
     /// The account's last `sync` object: how complete its copy is.
     pub(crate) fn last_sync(&self, id: &AccountId) -> Option<SyncStatus> {
         self.reports_of(id).borrow().clone()
@@ -1221,6 +1227,9 @@ impl Handler for Link {
                 settings::set_apart_senders(daemon, peer, &account, senders).await
             }
             Request::SetAgents { on } => settings::set_agents(daemon, peer, on).await,
+            Request::SetAppearance { appearance } => {
+                settings::set_appearance(daemon, peer, appearance).await
+            }
             Request::AllowImages {
                 account,
                 message,

@@ -16,7 +16,7 @@ use owl_bench::{
     Act, Event as ProxyEvent, FakeGoa, Gmail, GoaAccount, Locale, Proxy, Refusal, Smtp, SmtpSetup,
     SmtpTls, Step,
 };
-use owl_config::{Colour, Presence, SignInMethod};
+use owl_config::{Appearance, Colour, Presence, SignInMethod};
 use owl_link::{
     AccountRights, AccountsAnswer, AddAccount, AddAccountAnswer, AppPassword, CallError, Client,
     DamagedAnswer, DesktopAccountsAnswer, DoneAnswer, Event, FetchNowAnswer, FoundBy, FoundServer,
@@ -576,6 +576,65 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     )
     .await;
     assert!(damaged.damaged);
+}
+
+/// "Apparence" (#247): the user's choice is one value of the
+/// configuration, told to every window at once and again at the next
+/// start; an agent neither reads nor changes it.
+#[tokio::test]
+async fn the_window_s_appearance_is_kept_and_told_to_every_window() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("perso", "Perso")]);
+    let offline = [("OWL_TEST_IMAP", "127.0.0.1:1")];
+    let daemon = bench.start_with(&offline).await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let other = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let said = |appearance| {
+        move |e| match e {
+            Event::Accounts(answer) if answer.appearance == Some(appearance) => Some(()),
+            _ => None,
+        }
+    };
+
+    // A configuration that does not say it: as the desktop.
+    assert!(!config(&bench).contains("appearance"));
+    for client in [&window, &other] {
+        let first: AccountsAnswer = ask(client, Request::Accounts).await;
+        assert_eq!(first.appearance, Some(Appearance::Desktop));
+    }
+    let theirs: AccountsAnswer = ask(&agent, Request::Accounts).await;
+    assert_eq!(theirs.appearance, None, "an agent is not told");
+
+    for (appearance, written) in [
+        (Appearance::Dark, "dark"),
+        (Appearance::Light, "light"),
+        (Appearance::Desktop, "desktop"),
+        (Appearance::Dark, "dark"),
+    ] {
+        let _: DoneAnswer = ask(&window, Request::SetAppearance { appearance }).await;
+        // The window that asked and the other one, at once.
+        event(&window, said(appearance)).await;
+        event(&other, said(appearance)).await;
+        let text = config(&bench);
+        assert!(
+            text.contains(&format!("[window]\nappearance = \"{written}\"")),
+            "{text}"
+        );
+    }
+
+    let light = Request::SetAppearance {
+        appearance: Appearance::Light,
+    };
+    assert_eq!(refused(&agent, light).await.code, "not_allowed");
+
+    // The next start reads it in the configuration.
+    daemon.stop().await;
+    let daemon = bench.start_with(&offline).await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let again: AccountsAnswer = ask(&window, Request::Accounts).await;
+    assert_eq!(again.appearance, Some(Appearance::Dark));
+    daemon.stop().await;
 }
 
 fn alter_every_blob(store: &Path) {

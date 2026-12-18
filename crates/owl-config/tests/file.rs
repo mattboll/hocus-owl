@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 
 use owl_bench::Sandbox;
-use owl_config::{Account, ConfigError, ConfigFile, Presence, SignInMethod};
+use owl_config::{Account, Appearance, ConfigError, ConfigFile, Presence, SignInMethod};
 use owl_types::{AccountId, AgentsDo, AgentsRead};
 
 /// The example of foundations.md, section 7.
@@ -117,6 +117,57 @@ fn a_duplicate_id_and_another_version_are_named_by_line() {
 /// process changes a setting from what it read before: the change is made
 /// in the file as it is now, so their edits (a setting, an account,
 /// comments, order) stay, and so do the spec's comments.
+/// "Apparence" (#247): a file that does not say it follows the desktop;
+/// the choice is one value under `[window]`, written where a person's
+/// file had none and changed in place after that, the rest as it was.
+#[test]
+fn the_window_s_appearance_is_one_value() {
+    let sandbox = Sandbox::new();
+    let path = sandbox.root().join("config.toml");
+    std::fs::write(&path, EXAMPLE).unwrap();
+    let (mut file, problem) = ConfigFile::open(&path);
+    assert!(problem.is_none(), "{problem:?}");
+    let read = file.config().clone();
+    assert_eq!(read.window.appearance, Appearance::Desktop);
+
+    let mut dark = read.clone();
+    dark.window.appearance = Appearance::Dark;
+    let written = file.change(&read, dark.clone()).unwrap();
+    assert_eq!(written, dark);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with(EXAMPLE.trim_end()), "{text}");
+    assert!(text.contains("[window]\nappearance = \"dark\""), "{text}");
+    // Read again, as at the next start.
+    let (again, problem) = ConfigFile::open(&path);
+    assert!(problem.is_none(), "{problem:?}");
+    assert_eq!(again.config().window.appearance, Appearance::Dark);
+
+    for (appearance, said) in [
+        (Appearance::Light, "light"),
+        (Appearance::Desktop, "desktop"),
+    ] {
+        let base = file.current().unwrap();
+        let mut next = base.clone();
+        next.window.appearance = appearance;
+        file.change(&base, next).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(&format!("[window]\nappearance = \"{said}\"")),
+            "{text}"
+        );
+        assert_eq!(text.matches("appearance").count(), 1, "{text}");
+    }
+
+    // A value that is none of the three: the file is refused by its line.
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("\"desktop\"", "\"sepia\"")).unwrap();
+    let Err(ConfigError::Invalid { line, .. }) = file.reload() else {
+        panic!("sepia taken");
+    };
+    assert!(line.is_some());
+    assert_eq!(file.config().window.appearance, Appearance::Desktop);
+}
+
 #[test]
 fn a_change_keeps_what_a_person_wrote_since() {
     let sandbox = Sandbox::new();

@@ -307,6 +307,9 @@ version = 1
 [agents]
 on = true                  # "Les agents (MCP)": off stops every agent at once
 
+[window]
+appearance = "desktop"     # "Apparence": desktop | light | dark (Sprint 12)
+
 [[account]]
 id = "travail"             # permanent: the store's folder
 name = "Travail"

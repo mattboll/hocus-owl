@@ -24,7 +24,7 @@ mod view;
 pub use signature::{KeptNow, SigMsg, removed_words};
 
 use iced::widget::text_editor;
-use owl_config::{Colour, Presence, Provider, SignInMethod};
+use owl_config::{Appearance, Colour, Presence, Provider, SignInMethod};
 use owl_link::{AccountRights, AccountSettings, Problem};
 use owl_store::ApartCounts;
 use owl_types::{AccountId, AgentsDo, AgentsRead, Reason, same_identity};
@@ -86,6 +86,8 @@ pub enum Msg {
     SeeWhich,
     /// "Tout couper" (false), "Rebrancher" (true).
     Agents(bool),
+    /// "Apparence": "Comme le bureau", "Clair", "Sombre".
+    Appearance(Appearance),
     /// "Se reconnecter", "Reconnecter le compte".
     Reconnect,
     /// "Retirer…": the second step.
@@ -164,7 +166,8 @@ enum Under {
     Do,
     Apart,
     Senders,
-    Switch,
+    /// "Tous les comptes": the agents' switch, "Apparence".
+    AllAccounts,
     /// Removing, erasing, reconnecting a kept copy.
     Step,
     /// The servers tried.
@@ -181,7 +184,7 @@ impl Under {
             Self::Account => Some(Part::Account),
             Self::Writing | Self::Addresses => Some(Part::Writing),
             Self::Read | Self::Do | Self::Apart | Self::Senders => Some(Part::Agents),
-            Self::Switch | Self::Step | Self::Servers => None,
+            Self::AllAccounts | Self::Step | Self::Servers => None,
         }
     }
 }
@@ -601,6 +604,7 @@ impl Settings {
             }
             Msg::SeeWhich => self.leave(Leave::SeeWhich, ctx),
             Msg::Agents(on) => Effect::Ask(Ask::Agents(on)),
+            Msg::Appearance(appearance) => Effect::Ask(Ask::Appearance(appearance)),
             Msg::Reconnect if !self.asking => self.leave(Leave::Reconnect, ctx),
             Msg::Remove if self.at == At::Settings => {
                 self.at = At::Remove { keep: true };
@@ -827,18 +831,18 @@ impl Settings {
                 self.refusal = Some((under, words));
                 Effect::None
             }
-            Answer::Agents(_, Ok(_)) => {
+            Answer::Agents(Ok(_)) | Answer::Appearance(Ok(_)) => {
                 if self
                     .refusal
                     .as_ref()
-                    .is_some_and(|(p, _)| *p == Under::Switch)
+                    .is_some_and(|(p, _)| *p == Under::AllAccounts)
                 {
                     self.refusal = None;
                 }
                 Effect::None
             }
-            Answer::Agents(_, Err(problem)) => {
-                self.refusal = Some((Under::Switch, said(&problem)));
+            Answer::Agents(Err(problem)) | Answer::Appearance(Err(problem)) => {
+                self.refusal = Some((Under::AllAccounts, said(&problem)));
                 Effect::None
             }
             Answer::Removed(keep, Ok(_)) => {
@@ -890,6 +894,13 @@ impl Settings {
 fn on(msg: Msg) -> Message {
     Message::Sheet(SheetMsg::Settings(msg))
 }
+
+/// "Apparence": each choice, its words.
+const APPEARANCES: [(Appearance, Text); 3] = [
+    (Appearance::Desktop, words::AS_DESKTOP),
+    (Appearance::Light, words::LIGHT),
+    (Appearance::Dark, words::DARK),
+];
 
 /// What agents may read of an account: each choice, its words.
 const READS: [(AgentsRead, Text, Text); 3] = [

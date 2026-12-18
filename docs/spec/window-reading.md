@@ -113,9 +113,18 @@ surface; a canvas only where the look draws (the copy's ring, the dots).
 | `Sheet`, `Choice`, `Field`, `Facts` | a modal with step dots; radio and check cards; inputs, password inputs; the key and value grid |
 | `MessageHead`, `Attachment`, `StatusLine` | a message's head, open or folded; an attachment's card; a link's real target |
 
-**Theme and fonts.** Light and dark, the mockup's tokens as constants,
-following the desktop through the Settings portal (`color-scheme`),
-live; dark without a portal. The account's colour gives the accent and
+**Theme and fonts.** Light and dark, the mockup's tokens as constants.
+"Apparence" (section 9; Sprint 12, #247, mockup S55) chooses: "Comme le
+bureau", a new configuration's, follows the desktop through the
+Settings portal (`color-scheme`), live, and is light when the desktop
+says neither (no preference, a portal without the key, no portal);
+"Clair" and "Sombre" hold whatever the desktop says. The choice is one
+value of the configuration (`[window]` `appearance`: `desktop`, `light`
+or `dark`), written by the background process and told in `accounts`:
+the window that asked and any other follow its event at once, the mail
+shown drawn again by the reader in the new theme, and the window reads
+it again at each start, light or as the desktop until the background
+process answers. The account's colour gives the accent and
 its text variant, darkened to read at 4.5:1. The mockup's motion, none
 with reduced motion. Bundled fonts (SIL OFL 1.1, with their notices):
 Manrope (interface), Literata (subjects, plain mail), Unbounded
@@ -508,10 +517,14 @@ the part that holds what was asked.
   checks with one line each of what counts; "Et tout ce qui vient de ces
   expéditeurs", chips with ✕ and a field ("une adresse, ou @domaine");
   the count by reason and "Voir lesquelles".
-- **"Tous les comptes"**, one framed block under the part shown,
-  whatever the part: what holds for every account, a line each. "Les
-  agents" — "Tout couper"; once cut, "Les agents sont coupés" —
-  "Rebrancher".
+- **"Tous les comptes"**, one framed block pinned at the sheet's foot
+  with "Fermer", whatever the part: what holds for every account, a
+  line each, always on the screen (#247). In a window too short for the
+  sheet, the part shown scrolls alone, between the parts' titles and the
+  block, its bar at its right. "Les agents" — "Tout couper"; once cut,
+  "Les agents sont coupés" — "Rebrancher". "Apparence" — a `Seg` of
+  "Comme le bureau", "Clair", "Sombre" (section 3), the daemon's value
+  shown.
 - **"Retirer <compte> de hocus-owl"**: a second step with the facts
   ("Sur Gmail : rien ne change"; it no longer connects; its password
   leaves the keyring, or it stays in GNOME's accounts) and its copy:
@@ -672,7 +685,8 @@ subtree from the reader process (ids namespaced, links with their real
 targets), attachments as buttons; the status line and banners polite
 live regions; sheets modal dialogs; the settings' parts a tab list, each
 a tab named by its title, the one shown selected, what it holds a panel
-of that name, "Tous les comptes" a group. In a sheet the keyboard types
+of that name, "Tous les comptes" a group, "Apparence" a radio group in
+it. In a sheet the keyboard types
 in the field that has the focus and Escape closes: the parts, like the
 sheet's cards and buttons, are pressed by the pointer or a screen
 reader (no Tab order in the window yet). **Orca's two gaps** (spike 3): a
@@ -686,13 +700,13 @@ a vendored copy, and meanwhile the node's name says them.
 
 | Request | What it does |
 |---|---|
-| `accounts` (+ event) | each account's settings: name, address, colour, presence, provider, sign-in, `kept`, agents' rights, set apart, `images-from` |
+| `accounts` (+ event) | each account's settings: name, address, colour, presence, provider, sign-in, `kept`, agents' rights, set apart, `images-from`; for the user's programs, `appearance` (#247) |
 | `desktop_accounts` (+ event) | GNOME's Google accounts with mail: id, address, Gmail or Workspace, already added |
 | `find_server {address}` | `{server, found_by: gmail\|srv\|mx\|guess, answered}` |
 | `try_sign_in {address, sign_in, goa_account?, server?, app_password?}` | `{attempt, gmail}`, then `survey` events; forgotten after 30 minutes or with its connection |
 | `forget_attempt {attempt}` | the attempt dropped and its password wiped at once: the sheet closed, or gone back, before `add_account` (added in #73) |
 | `add_account {attempt, name, colour, presence}` | Sprint 3's answer; the old form stays |
-| `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images` | sections 6 and 9, written to `config.toml` |
+| `set_account`, `set_apart_senders`, `set_agents {on}`, `allow_images`, `set_appearance {appearance}` (#247) | sections 3, 6 and 9, written to `config.toml` |
 | `reconnect {account, app_password?}` | signs in again |
 | `remove_account {account, keep}`, `erase_copy {account}` | section 9 |
 | `catch_up {account}`, `fetch_now {account, message}` | an on-demand account caught up now; a header-only message whole, in the budget |
@@ -780,7 +794,7 @@ IMAP server; settings changed; the tray's dot; Gmail unchanged.
 Approved with the spec by the maintainer on 2026-11-22.
 
 1. The inbox is by date only in Sprint 5; "Ce qui attend" is decided later.
-2. Light or dark, French or English: the window follows the desktop, with no setting of its own.
+2. Light or dark, French or English: the window follows the desktop, with no setting of its own. Amended 2026-12-18 (#247): light or dark is the window's own choice, "Apparence" in the settings' "Tous les comptes" — "Comme le bureau" (the start), "Clair", "Sombre"; a desktop that says neither is light. The language still follows the desktop.
 3. The desktop's title bar stays; hocus-owl's header strip sits under it, with no window controls. Amended 2026-12-07 (#209): the strip moves the window and ends with ✕, for desktops that draw no title bar.
 4. The index keeps Sprint 3's visible text (from styles); the reader counts hidden text for display only.
 5. `hocus-owl copy pause|resume` goes with the `dev` commands.

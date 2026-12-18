@@ -25,6 +25,7 @@ impl Window {
             LinkEvent::Connected(connection) => {
                 self.accounts = connection.accounts.accounts.clone();
                 self.agents_on = connection.accounts.agents_on;
+                self.told_appearance(connection.accounts.appearance);
                 for account in &connection.status.accounts {
                     if let Some(sync) = &account.sync {
                         self.states.insert(account.id.clone(), sync.clone());
@@ -194,6 +195,7 @@ impl Window {
             Event::Accounts(answer) => {
                 self.accounts = answer.accounts;
                 self.agents_on = answer.agents_on;
+                self.told_appearance(answer.appearance);
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);

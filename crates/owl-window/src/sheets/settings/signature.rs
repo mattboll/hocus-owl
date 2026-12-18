@@ -727,8 +727,8 @@ fn themes<'a>(look: Look, lang: Lang, theme: Theme) -> Element<'a, Message> {
     ui::seg::seg(
         look,
         [
-            (words::SIG_LIGHT.get(lang).to_owned(), Theme::Light),
-            (words::SIG_DARK.get(lang).to_owned(), Theme::Dark),
+            (words::LIGHT.get(lang).to_owned(), Theme::Light),
+            (words::DARK.get(lang).to_owned(), Theme::Dark),
         ],
         &theme,
         |t| on(Msg::Sig(SigMsg::Theme(t))),

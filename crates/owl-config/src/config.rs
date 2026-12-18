@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Config {
     pub agents: Agents,
+    pub window: WindowSettings,
     pub accounts: Vec<Account>,
 }
 
@@ -27,6 +28,28 @@ impl Default for Agents {
 
 fn yes() -> bool {
     true
+}
+
+/// `[window]`: what holds for the window whatever the account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSettings {
+    /// "Apparence".
+    #[serde(default)]
+    pub appearance: Appearance,
+}
+
+/// Whether the window, and the mail it shows, is light or dark
+/// (window-reading.md, section 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Appearance {
+    /// "Comme le bureau": what the desktop says, followed live; light
+    /// when it says neither.
+    #[default]
+    Desktop,
+    Light,
+    Dark,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,6 +452,8 @@ struct FileIn {
     #[serde(default)]
     agents: Agents,
     #[serde(default)]
+    window: WindowSettings,
+    #[serde(default)]
     account: Vec<toml::Spanned<Account>>,
 }
 
@@ -437,6 +462,7 @@ struct FileIn {
 struct FileOut<'a> {
     version: u32,
     agents: &'a Agents,
+    window: &'a WindowSettings,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     account: &'a [Account],
 }
@@ -479,6 +505,7 @@ impl Config {
         }
         Ok(Config {
             agents: file.agents,
+            window: file.window,
             accounts,
         })
     }
@@ -487,6 +514,7 @@ impl Config {
         let out = FileOut {
             version: VERSION,
             agents: &self.agents,
+            window: &self.window,
             account: &self.accounts,
         };
         toml::to_string_pretty(&out).expect("a configuration always serialises")

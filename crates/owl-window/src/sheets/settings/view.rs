@@ -9,24 +9,16 @@ use owl_types::AgentsRead;
 use owl_words::{Lang, account as account_words, number, settings as words, sheet, state};
 
 use super::{
-    At, DOES, Msg, PARTS, Part, READS, Settings, Under, apart_said, erase_line, kept_said, leaves,
-    on, on_server_key, sign_in_words,
+    APPEARANCES, At, DOES, Msg, PARTS, Part, READS, Settings, Under, apart_said, erase_line,
+    kept_said, leaves, on, on_server_key, sign_in_words,
 };
 use crate::app::Message;
 use crate::fonts;
-use crate::sheets::{Seen, add, colours, ids, presences};
+use crate::sheets::{Around, Seen, add, colours, ids, presences};
 use crate::sidebar;
 use crate::states::AccountState;
 use crate::theme::Look;
 use crate::ui::{self, Icon, facts::Tone, note::Kind, sheet::Sheet, strip};
-
-/// The reader's theme the window is in.
-fn window_theme(see: &Seen<'_>) -> owl_reader::Theme {
-    match see.scheme {
-        crate::theme::Scheme::Light => owl_reader::Theme::Light,
-        crate::theme::Scheme::Dark => owl_reader::Theme::Dark,
-    }
-}
 
 impl Settings {
     /// The sheet, while its account is there.
@@ -53,12 +45,15 @@ impl Settings {
                 looks.look,
                 looks.lang,
                 see.around.clock,
-                window_theme(see),
+                see.scheme.reader(),
                 see.around.asides,
             ),
-            At::Html => {
-                self.html_step(looks.look, looks.lang, window_theme(see), see.around.asides)
-            }
+            At::Html => self.html_step(
+                looks.look,
+                looks.lang,
+                see.scheme.reader(),
+                see.around.asides,
+            ),
         })
     }
 
@@ -67,8 +62,8 @@ impl Settings {
         (*at == under).then(|| ui::note(looks.look, Kind::Refused, words.clone()).into())
     }
 
-    /// The connection, the three parts and the one shown, then what
-    /// holds for every account.
+    /// The connection and the three parts; the one shown, which alone
+    /// scrolls; pinned under it, what holds for every account.
     fn settings<'a>(
         &'a self,
         see: &Seen<'a>,
@@ -83,14 +78,15 @@ impl Settings {
             .push(self.connection(see, looks, rights, settings))
             .push(ui::seg::parts(look, parts, &self.part, |part| {
                 on(Msg::Part(part))
-            }));
+            }))
+            .scrolls();
         let s = match self.part {
             Part::Account => self.account_part(s, looks, settings),
             Part::Writing => self.writing_part(s, see, looks, settings),
             Part::Agents => self.agents_part(s, looks, rights, settings),
         };
-        s.push(all_accounts(looks, see.around.agents_on))
-            .push_maybe(self.refused(looks, Under::Switch))
+        s.pin(all_accounts(looks, &see.around))
+            .pin_maybe(self.refused(looks, Under::AllAccounts))
             .action(
                 ui::button(look, sheet::CLOSE.get(lang))
                     .primary()
@@ -158,7 +154,7 @@ impl Settings {
                 look,
                 lang,
                 looks.gmail,
-                window_theme(see),
+                see.scheme.reader(),
                 see.around.asides,
                 settings,
             ))
@@ -501,11 +497,11 @@ impl Looks<'_> {
     }
 }
 
-/// "Tous les comptes": what holds for each, whatever the part shown. The
-/// agents' switch; the next thing global is one more strip.
-fn all_accounts<'a>(looks: &Looks<'_>, agents_on: bool) -> Element<'a, Message> {
+/// "Tous les comptes": what holds for each, whatever the part shown, a
+/// strip each. The agents' switch; "Apparence", the window light or dark.
+fn all_accounts<'a>(looks: &Looks<'_>, around: &Around<'_>) -> Element<'a, Message> {
     let (look, lang) = (looks.look, looks.lang);
-    let switch = if agents_on {
+    let switch = if around.agents_on {
         ui::strip(look, strip::Tone::Plain, words::AGENTS_ON.get(lang))
             .action(ui::button(look, words::CUT_ALL.get(lang)).on_press(on(Msg::Agents(false))))
     } else {
@@ -515,7 +511,13 @@ fn all_accounts<'a>(looks: &Looks<'_>, agents_on: bool) -> Element<'a, Message> 
                 .on_press(on(Msg::Agents(true))),
         )
     };
-    strip::strips(look, words::ALL_ACCOUNTS.get(lang), [switch])
+    let choices = APPEARANCES.map(|(appearance, words)| (words.get(lang).to_owned(), appearance));
+    let appearance = ui::strip(look, strip::Tone::Plain, words::APPEARANCE.get(lang)).action(
+        ui::seg(look, choices, &around.appearance, |appearance| {
+            on(Msg::Appearance(appearance))
+        }),
+    );
+    strip::strips(look, words::ALL_ACCOUNTS.get(lang), [switch, appearance])
 }
 
 /// A small line under what it qualifies (`.note2`).

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use iced::widget::Id;
 use iced::{Element, Subscription, Task};
-use owl_config::{Colour, Presence, SignInMethod, SmtpTls};
+use owl_config::{Appearance, Colour, Presence, SignInMethod, SmtpTls};
 use owl_link::{
     AccountRights, AddAccountAnswer, AppPassword, Client, CopyFacts, DesktopAccountsAnswer,
     DoneAnswer, FoundServer, Problem, StartCopyAnswer, StatusAnswer, SurveyEvent, SyncStatus,
@@ -116,7 +116,9 @@ pub enum Answer {
     /// (none for agents' rights, whose answer is theirs).
     Setting(Setting, Result<Option<Box<AccountRights>>, Problem>),
     /// "Tout couper", "Rebrancher".
-    Agents(bool, Result<DoneAnswer, Problem>),
+    Agents(Result<DoneAnswer, Problem>),
+    /// "Apparence".
+    Appearance(Result<DoneAnswer, Problem>),
     /// "Reprendre ta signature de Gmail"'s find.
     GmailSignature(Result<owl_link::GmailSignatureAnswer, Problem>),
     /// An address's kept signature, read; none for a text one.
@@ -235,6 +237,8 @@ pub enum Ask {
     Setting(AccountId, Setting),
     /// "Les agents (MCP)", in every account.
     Agents(bool),
+    /// "Apparence", in every window.
+    Appearance(Appearance),
     Remove {
         account: AccountId,
         keep: bool,
@@ -886,6 +890,8 @@ pub struct Around<'a> {
     pub clock: Clock,
     /// "Les agents (MCP)", in every account.
     pub agents_on: bool,
+    /// "Apparence", as the daemon last said.
+    pub appearance: Appearance,
     /// The desktop's reduced motion: spinners are still.
     pub still: bool,
     /// Where the sheet is as it comes (opening.md, section 6.1).

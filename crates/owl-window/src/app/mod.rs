@@ -1,8 +1,9 @@
 //! The window's state, its messages and its frame (window-reading.md,
 //! sections 2, 3, 4 and 10): the link to the background process and its
-//! banners, the stores opened read-only, the scheme from the portal and
-//! the account's accent, the header strip under the desktop's title bar,
-//! the sidebar and the account's state, the narrow layout. Drawn in
+//! banners, the stores opened read-only, the scheme from the user's choice
+//! and the portal, the account's accent, the header strip under the
+//! desktop's title bar, the sidebar and the account's state, the narrow
+//! layout. Drawn in
 //! [`view`], told to screen readers in [`described`], its keys in
 //! [`keys`].
 
@@ -21,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
-use owl_config::Paths;
+use owl_config::{Appearance, Paths};
 use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
 use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
@@ -130,6 +131,8 @@ impl Link {
 #[derive(Debug, Clone)]
 pub enum Message {
     Link(LinkEvent),
+    /// What the desktop says, light or dark (`portal`): the window's own
+    /// with "Comme le bureau".
     Scheme(Scheme),
     /// The desktop's reduced motion, on or off (opening.md, section 6.2).
     Motion(bool),
@@ -244,7 +247,14 @@ pub struct Window {
     paths: Paths,
     setup: Setup,
     session_bus: Option<String>,
+    /// What the window is in: the user's choice over the desktop's.
     scheme: Scheme,
+    /// What the desktop says, light until it does and when it says
+    /// neither (`portal`).
+    desktop_says: Scheme,
+    /// "Apparence", as the daemon last said the configuration has it:
+    /// as the desktop until it does.
+    appearance: Appearance,
     link: Link,
     accounts: Vec<AccountRights>,
     /// "Les agents (MCP)", in every account, as the daemon last said.
@@ -337,7 +347,9 @@ impl Window {
             },
             paths: boot.paths,
             session_bus: boot.session_bus,
-            scheme: Scheme::Dark,
+            scheme: portal::UNSAID,
+            desktop_says: portal::UNSAID,
+            appearance: Appearance::Desktop,
             link: Link::Starting,
             accounts: Vec::new(),
             agents_on: true,
@@ -442,6 +454,25 @@ impl Window {
     /// "Les agents (MCP)", in every account, as the daemon last said.
     pub fn agents_on(&self) -> bool {
         self.agents_on
+    }
+
+    /// "Apparence", as the daemon last said.
+    pub fn appearance(&self) -> Appearance {
+        self.appearance
+    }
+
+    /// "Apparence" as the daemon says it, in its `accounts`: the window
+    /// follows at once, and the mail it shows.
+    pub(super) fn told_appearance(&mut self, appearance: Option<Appearance>) {
+        self.appearance = appearance.unwrap_or_default();
+        self.apply_scheme();
+    }
+
+    /// The user's choice over what the desktop says, for the window and
+    /// for the reader.
+    fn apply_scheme(&mut self) {
+        self.scheme = Scheme::chosen(self.appearance, self.desktop_says);
+        self.reader.set_scheme(self.scheme);
     }
 
     /// The accounts, as the background process last told them.
@@ -616,9 +647,10 @@ impl Window {
     fn step(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Link(event) => self.on_link(event),
-            Message::Scheme(scheme) => {
-                self.scheme = scheme;
-                self.reader.set_scheme(scheme).map(Message::Reader)
+            Message::Scheme(desktop) => {
+                self.desktop_says = desktop;
+                self.apply_scheme();
+                Task::none()
             }
             Message::Motion(reduced) => {
                 self.set_reduced(reduced);
@@ -1267,6 +1299,7 @@ impl Window {
             states: &self.states,
             clock: self.clock,
             agents_on: self.agents_on,
+            appearance: self.appearance,
             still: self.still(),
             pose: self.sheet_pose(),
             asides: self.reader.asides(),

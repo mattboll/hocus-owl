@@ -6,7 +6,7 @@
 //! copy readable and searchable that never connects, and erasing takes
 //! the folder only at the second step.
 
-use owl_config::{Colour, Presence};
+use owl_config::{Appearance, Colour, Presence};
 use owl_link::{Client, Hello, Speaker};
 use owl_store::EntryKind;
 use owl_types::{AgentName, AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind};
@@ -24,11 +24,12 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 const PERSO: &str = "alex.martin@example.com";
 
 /// What the settings sheet changes through the background process.
-const ASKED: [&str; 7] = [
+const ASKED: [&str; 8] = [
     "set_account",
     "set_apart_senders",
     "set_agents_rights",
     "set_agents",
+    "set_appearance",
     "remove_account",
     "erase_copy",
     "reconnect",
@@ -145,7 +146,7 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
         green.clone(),
     ))));
     w.until("the window in green", |w| {
-        w.look().accent == Accent::of_colour(&green, Scheme::Dark)
+        w.look().accent == Accent::of_colour(&green, Scheme::Light)
     })
     .await;
     assert!(
@@ -232,6 +233,12 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
     assert!(w.shows(words::AGENTS_CUT.get(FR)));
     w.click(words::PLUG_BACK.get(FR));
     w.until("agents back", |w| w.agents_on()).await;
+    // "Apparence", beside it: asked too, and the daemon's answer shown
+    // (`theme::` follows it to the window's look and the reader).
+    w.click(words::DARK.get(FR));
+    w.until("the window dark", |w| w.appearance() == Appearance::Dark)
+        .await;
+    assert!(s.bench.config().contains("appearance = \"dark\""));
 
     // Its name in "Le compte", the name its mail shows and its signature
     // in "Écrire", each taken as the sheet closes, one after the other.
@@ -275,6 +282,7 @@ async fn each_control_asks_its_request_and_shows_the_answer() {
             "set_agents_rights",
             "set_agents",
             "set_agents",
+            "set_appearance",
             "set_account",
             "set_account",
             "set_account",
@@ -427,6 +435,58 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
         crate::driven::shows(w, &words::archive_in(FR, "Archives"))
     })
     .await;
+}
+
+/// "Tous les comptes" and "Fermer" are pinned at the sheet's foot (section
+/// 9, #247): in the window as it opens, "Les agents" is taller than what
+/// is left for it and scrolls alone, under the parts' titles; the block
+/// is on the screen at its top and at its end, as under each part.
+#[tokio::test]
+async fn the_block_for_every_account_stays_on_the_screen() {
+    const WINDOW: (f32, f32) = (1280.0, 800.0);
+    /// Whether `words` are drawn, in the window.
+    fn seen(ui: &mut iced_test::Simulator<'_, Message>, words: &str) -> bool {
+        ui.find(words)
+            .unwrap_or_else(|e| panic!("no \"{words}\": {e}"))
+            .visible_bounds()
+            .is_some_and(|b| b.y >= 0.0 && b.y + b.height <= WINDOW.1)
+    }
+    let pinned = [
+        words::ALL_ACCOUNTS.get(FR),
+        words::CUT_ALL.get(FR),
+        sheet::CLOSE.get(FR),
+    ];
+
+    let mut s = scene().await;
+    let w = &mut s.w;
+    open_settings(w, "travail").await;
+    w.until("what Travail sets apart, counted", |w| {
+        w.sheets().settings().is_some_and(|s| s.counts().is_some())
+    })
+    .await;
+    for part in [Part::Account, Part::Writing, Part::Agents] {
+        show(w, part);
+        let mut ui = crate::common::simulator(&w.window, WINDOW);
+        for words in pinned {
+            assert!(seen(&mut ui, words), "{words}, under {part:?}");
+        }
+    }
+
+    // "Les agents", at its top: its end is under what the window shows.
+    let mut ui = crate::common::simulator(&w.window, WINDOW);
+    let (first, last) = (words::READ_ALL.get(FR), words::SEE_WHICH.get(FR));
+    assert!(seen(&mut ui, first));
+    assert!(!seen(&mut ui, last));
+    // The wheel, over the part: it scrolls to its end, alone.
+    ui.point_at(iced::Point::new(640.0, 400.0));
+    let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+        delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -2000.0 },
+    })]);
+    assert!(!seen(&mut ui, first));
+    assert!(seen(&mut ui, last));
+    for words in pinned.into_iter().chain([words::PART_ACCOUNT.get(FR)]) {
+        assert!(seen(&mut ui, words), "{words}, the part scrolled");
+    }
 }
 
 #[tokio::test]

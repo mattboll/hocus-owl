@@ -7,6 +7,11 @@ version = 1
 # "Les agents (MCP)": off stops every agent at once.
 on = true
 
+[window]
+# "Apparence": desktop (as the desktop says, light when it says neither) |
+# light | dark. The window and the mail it shows.
+appearance = "desktop"
+
 # What each [[account]] takes for a setting it leaves out. `id`, `name` and
 # `address` have none: every account says them; `goa-account` is only for
 # `sign-in = "goa"`, and `imap = "host:port"` only for `provider = "imap"`
