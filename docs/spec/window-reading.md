@@ -641,8 +641,17 @@ The comma is read as typed: its own key on a QWERTY keyboard, the key
 at that keyboard's `m` on a French one, without Shift on both. Nothing
 while a sheet, the Plus tard picker, the Trash's sheet or a sheet of
 the reader's has the keyboard. A field that has the focus (the
-search's, the composer's) takes the key as it takes every character
-typed with Ctrl that is no control character: it types a comma.
+search's, the composer's) takes the key and types nothing.
+
+**Ctrl in a field** (#284, 2026-12-19): with Ctrl held, a key is
+another key in a field too: it types nothing there, `,` `;` `1` or `é`
+as much as a letter, on any layout (xkb gives them their character
+under Ctrl). The field still takes the key, so the window's keys stay
+quiet while a field has the keyboard. The fields' own Ctrl keys do
+their work (select all, copy, cut, paste, Ctrl and the arrows or
+Backspace), and the window's (Ctrl+Entrée sends, Ctrl+Z, the
+composer's formats). AltGr is no Ctrl: `@`, `#`, `{`, `[`, `|`, `\`
+and `€` typed with it on a French keyboard are typed.
 
 **Going to a place** (#243, 2026-12-18; the mockup's S56): `g`, then
 the place's key, in the sheet under "Aller", after "Chercher": `g i`

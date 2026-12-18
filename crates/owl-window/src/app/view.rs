@@ -79,7 +79,8 @@ impl Window {
                 .over(page, None),
             None => page,
         };
-        self.sheets.view(self.around(), page)
+        // A key pressed with Ctrl types nothing in a field (section 12).
+        ui::typing(self.sheets.view(self.around(), page)).into()
     }
 
     /// The window's foot (`.wfoot`): the outbox's bars, newest on top,

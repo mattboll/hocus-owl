@@ -1358,6 +1358,36 @@ impl Screen {
     }
 }
 
+impl Screen {
+    /// `events` given to the field `field` of `window`, which gets the
+    /// focus first, `clipboard` standing for the session's: each event's
+    /// status, and the messages. What the widgets keep stays for the next
+    /// call, as from one frame to the next.
+    pub fn keys(
+        &mut self,
+        window: &Window,
+        field: iced::widget::Id,
+        events: &[iced::Event],
+        clipboard: &mut dyn iced::advanced::Clipboard,
+    ) -> (Vec<iced::event::Status>, Vec<Message>) {
+        use iced_test::core::{mouse, widget::operation::focusable};
+        use iced_test::runtime::UserInterface;
+        let cache = self.cache.take().unwrap_or_default();
+        let mut ui = UserInterface::build(window.view(), self.size, cache, &mut self.renderer);
+        ui.operate(&self.renderer, &mut focusable::focus(field));
+        let mut messages = Vec::new();
+        let (_, statuses) = ui.update(
+            events,
+            mouse::Cursor::Unavailable,
+            &mut self.renderer,
+            clipboard,
+            &mut messages,
+        );
+        self.cache = Some(ui.into_cache());
+        (statuses, messages)
+    }
+}
+
 /// Presses what shows `words` in `window`, and runs what it asks: every
 /// message it gave, in order.
 pub async fn press(window: &mut Window, words: &str) -> Vec<Message> {
