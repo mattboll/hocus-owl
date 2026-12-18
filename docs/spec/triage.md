@@ -26,8 +26,8 @@ narrow and named (section 12, "Safety").
 In the window: **checkboxes** and "Tout cocher" (in the list and in
 search results), a **batch bar** ("Ranger", "Lu", "Plus tard",
 "Corbeille"), Gmail's keys (`x e ⇧I ⇧U b # z`), **toasts with
-Annuler**, opening a mail **marks it read**, a fold's **"Lire et
-ranger"**, **Plus tard** (a reminder: a label the phone sees, brought
+Annuler**, opening a mail **marks it read**, a fold's **"Ranger"**,
+**Plus tard** (a reminder: a label the phone sees, brought
 back by hocus-owl, late if the computer was off), the **Trash** as the
 user's own confirmed gesture, and **importance**: written to you
 directly (Sprint 5), or an agent's mark, which "Pas important" removes. Through
@@ -315,10 +315,8 @@ itself a record, which Annuler never picks (no redo).
   picker; in its chooser, the arrows, the hour's digits and `↵`:
   section 8, #129), `#` (the conversation open, with no sheet; those
   checked, once the sheet asked; in the Trash, "Remettre", with no
-  sheet), `z`,
-  `* a` (tout cocher), `* n` (tout décocher). They
-  join the `?` sheet under "Trier". Sprint 7's `r a f c` still do
-  nothing.
+  sheet), `z`, `* a` (tout cocher), `* n` (tout décocher). They join
+  the `?` sheet under "Trier". Sprint 7's `r a f c` still do nothing.
 
 ## 7. Folds
 
@@ -554,9 +552,10 @@ with nothing checked).
    but the move out. **On a plain server**: `UID MOVE` to `\Trash`; a
    server without a `\Trash` mailbox gets no Corbeille (absent).
 3. **Undo** (the toast, `z`, or later "Remettre" in Corbeille or on a
-   row found with `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to INBOX when it
-   was in the inbox, else to `\All` [?: Gmail's answer to a move into
-   All Mail, checked on the test account first]), then its labels back
+   row found with `in:trash`): `UID MOVE` out of `\Trash` (on Gmail to
+   INBOX when it was in the inbox, else to `\All` [?: Gmail's answer to
+   a move into All Mail, checked on the test account first]), then its
+   labels back
    (`+X-GM-LABELS`); its `X-GM-MSGID` is read again from `COPYUID`'s
    UID (the catalogue's open question 3: does it survive?).
 4. **hocus-owl never empties the Trash** and never deletes from it.
@@ -567,9 +566,9 @@ with nothing checked).
 5. **Corbeille, the place** (#240, 2026-12-17; the mockup's S52): in
    the sidebar's places before "Spam", with the bin's icon and **no
    count**, where the Trash's gesture is offered (Gmail; a plain server
-   with UIDPLUS and a `\Trash` mailbox, else no entry); `g #` goes
-   to it (window-reading.md, section 12). Its list is
-   built as Spam's (spam.md, section 3): the conversations with a
+   with UIDPLUS and a `\Trash` mailbox, else no entry); `g #` goes to
+   it (window-reading.md, section 12). Its list is built as Spam's
+   (spam.md, section 3): the conversations with a
    message in `\Trash` and those a `trash` of the user's waits to move
    there, newest first, under day headers, no folds, checkboxes and
    "Tout cocher"; the head says "Corbeille" and the account's name,

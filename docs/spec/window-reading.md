@@ -124,9 +124,9 @@ or `dark`), written by the background process and told in `accounts`:
 the window that asked and any other follow its event at once, the mail
 shown drawn again by the reader in the new theme, and the window reads
 it again at each start, light or as the desktop until the background
-process answers. The account's colour gives the accent and
-its text variant, darkened to read at 4.5:1. The mockup's motion, none
-with reduced motion. Bundled fonts (SIL OFL 1.1, with their notices):
+process answers. The account's colour gives the accent and its text
+variant, darkened to read at 4.5:1. The mockup's motion, none with
+reduced motion. Bundled fonts (SIL OFL 1.1, with their notices):
 Manrope (interface), Literata (subjects, plain mail), Unbounded
 (counts), the weights used only; the reader gets them, and aliases from
 Arial and Helvetica to Liberation Sans or the bundled sans (spike 4).
@@ -161,14 +161,14 @@ pointer; the other rows keep their whole width, and no line under the
 accounts says "Régler". The gear is pressed by the pointer or a screen
 reader: no row takes the keyboard's focus (no Tab order in the window
 yet), and the keyboard opens the open account's settings with Ctrl+`,`
-(section 12; #275, 2026-12-17). Then the open
-account's places: Boîte de réception (unread count, red when an
-important mail is unread), Envoyés, Tout le courrier (its count), "Pas
-pour les agents" (with its count, when agents read "all but set apart"
-and something is), then Corbeille (never counted; triage.md, section
-11) and Spam (spam.md, section 2), each where the account's server has
-it. At the bottom, the copy panel while it runs, and
-"Ouvrir <compte> dans Gmail" for a Gmail account.
+(section 12; #275, 2026-12-17). Then the open account's places: Boîte
+de réception (unread count, red when an important mail is unread),
+Envoyés, Tout le courrier (its count), "Pas pour les agents" (with its
+count, when agents read "all but set apart" and something is), then
+Corbeille (never counted; triage.md, section 11) and Spam (spam.md,
+section 2), each where the account's server has it. At the bottom, the
+copy panel while it runs, and "Ouvrir <compte> dans Gmail" for a Gmail
+account.
 
 **A room's right side**, the first that applies: a warning (a state
 needing the user), the copy's ring, pause (paused, waiting, our budget),
@@ -455,9 +455,9 @@ accounts and any IMAP server on equal footing).
 1. **Which account.** "Un compte des comptes en ligne de GNOME":
    GNOME's accounts with mail (`desktop_accounts`), address and "Gmail"
    or "Google Workspace", those added greyed. "Ton compte n'y est pas ?
-   L'ajouter aux comptes en ligne" starts GNOME's Settings there
-   (`XDG_CURRENT_DESKTOP=GNOME` outside GNOME, spike 12) and waits for
-   the daemon to report it. No GNOME accounts: no block. Then "Ou un
+   L'ajouter aux comptes en ligne de GNOME" starts GNOME's Settings
+   there (`XDG_CURRENT_DESKTOP=GNOME` outside GNOME, spike 12) and waits
+   for the daemon to report it. No GNOME accounts: no block. Then "Ou un
    serveur de courrier": **"Un serveur IMAP"**, address, server,
    password. The server is **found from the address** by the daemon
    (`find_server`): `gmail.com`, `googlemail.com`; DNS SRV `_imaps._tcp`
@@ -615,8 +615,7 @@ mail's plain text and back; Tab through the reader's links (and a
 composer's controls; no Tab order for the whole window yet); Space, Page
 Up/Down and arrows scroll the reader; Alt+1…9 the accounts; Ctrl+`,` the
 open account's settings; Ctrl+C copies the selection. Sprints 6 and 7's
-keys (`x e I U
-b z r a f c`) do nothing yet and are not in the sheet.
+keys (`x e I U b z r a f c`) do nothing yet and are not in the sheet.
 
 **How a key is read** (#280, 2026-12-18): by the character it types,
 whatever it takes to type it: `#` is AltGr and `"` on a French
@@ -679,17 +678,17 @@ rooms as buttons (name, state, counts), each followed by its settings'
 button ("Régler <compte>", there whether its gear shows or not); the
 list as a list box with its size, rows on screen with their position
 ("3 sur 48 213"), each named by who, subject, "non lu", "important",
-"suspect", time; folds expandable;
-the reader's subject a heading, each message a group holding the body's
+"suspect", time; folds expandable; the reader's subject a heading, each
+message a group holding the body's
 subtree from the reader process (ids namespaced, links with their real
 targets), attachments as buttons; the status line and banners polite
 live regions; sheets modal dialogs; the settings' parts a tab list, each
 a tab named by its title, the one shown selected, what it holds a panel
 of that name, "Tous les comptes" a group, "Apparence" a radio group in
-it. In a sheet the keyboard types
-in the field that has the focus and Escape closes: the parts, like the
-sheet's cards and buttons, are pressed by the pointer or a screen
-reader (no Tab order in the window yet). **Orca's two gaps** (spike 3): a
+it. In a sheet the keyboard types in the field that has the focus and
+Escape closes: the parts, like the sheet's cards and buttons, are
+pressed by the pointer or a screen reader (no Tab order in the window
+yet). **Orca's two gaps** (spike 3): a
 table's row and column counts and a heading's level reach AT-SPI; if
 `accesskit_unix` drops them, the fix goes upstream with its test, never
 a vendored copy, and meanwhile the node's name says them.
