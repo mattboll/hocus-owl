@@ -20,7 +20,7 @@ use owl_store::{DraftFields, Keep, NewDraft, Pace, Person, RecordId, RecordState
 use owl_sync::Storage;
 use owl_types::{DraftId, DraftMode, DraftState};
 
-use crate::sending::{Kind, Lot, changing, user_rights};
+use crate::sending::{Kind, Lot, changing, killed_after, user_rights};
 
 const ME: &str = "_moi@example.com";
 
@@ -1490,24 +1490,6 @@ async fn sync_13_a_star_given_elsewhere_goes_to_the_version_kept_on_gmail() {
 #[tokio::test]
 async fn sync_13_a_star_given_elsewhere_goes_to_the_version_kept_on_a_plain_server() {
     marks_carried(Kind::Plain).await;
-}
-
-/// The sending, in a child killed right after its `kill`th step is
-/// committed.
-fn killed_after(bench: &crate::bench::Bench<'_>, kill: u64) {
-    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-    command
-        .args(["sending::child", "--exact", "--ignored", "--nocapture"])
-        .env_clear()
-        .envs(bench.sandbox.vars())
-        .env("OWL_SEND_STORE", &bench.store)
-        .env("OWL_SEND_PROXY", bench.proxy.addr().to_string())
-        .env("OWL_SEND_KILL", kill.to_string())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
-    let mut child = owl_bench::Helper::spawn("sender", command);
-    let status = child.child().wait().unwrap();
-    assert!(!status.success(), "step {kill}: the sender was not killed");
 }
 
 /// S30: an upload killed after each of its steps (the version appended,

@@ -75,29 +75,38 @@ fn reply(conversation: ConversationId, answered: LocalId, text: &str) -> NewDraf
     }
 }
 
+/// The draft as `create_draft` makes it for `who`: an agent's, or the
+/// user's as the composer opens it, with what the opening puts there and
+/// nothing of his.
+fn created(store: &mut Store, who: &Who, draft: &NewDraft) -> DraftId {
+    store
+        .create_draft(
+            who,
+            draft,
+            &rights(AgentsDo::Drafts),
+            &mut Pace::new(),
+            Instant::now(),
+        )
+        .unwrap()
+        .draft
+}
+
+/// The user's draft as the composer opens it ([`created`]).
+fn opened(store: &mut Store, draft: &NewDraft) -> DraftId {
+    created(store, &Who::user(), draft)
+}
+
+/// A draft written: an agent's, or the user's, opened with nothing in it,
+/// then its fields typed (one left as opened is [`opened`]'s).
 fn new_draft(store: &mut Store, who: &Who, draft: &NewDraft) -> DraftId {
-    let create = |store: &mut Store, draft: &NewDraft| {
-        store
-            .create_draft(
-                who,
-                draft,
-                &rights(AgentsDo::Drafts),
-                &mut Pace::new(),
-                Instant::now(),
-            )
-            .unwrap()
-            .draft
-    };
     match who.actor {
-        Actor::Agent(_) => create(store, draft),
-        // The user's, written: opened empty, then its fields typed (one
-        // left as opened is `an_untouched_draft_...`'s).
+        Actor::Agent(_) => created(store, who, draft),
         Actor::User => {
-            let opened = NewDraft {
+            let empty = NewDraft {
                 fields: DraftFields::default(),
                 ..draft.clone()
             };
-            let id = create(store, &opened);
+            let id = opened(store, &empty);
             store.save_draft(id, &draft.fields).unwrap();
             id
         }
@@ -267,13 +276,8 @@ fn send<'a>(fields: &'a DraftFields, bytes: &'a [u8], recipients: &'a [String]) 
 
 fn new_message(store: &mut Store) -> DraftId {
     let new = NewDraft {
-        mode: DraftMode::New,
-        conversation: None,
-        answered: None,
-        from: person("bob@example.org"),
         fields: fields("Bonjour"),
-        in_reply_to: None,
-        references: Vec::new(),
+        ..new_draft_fields()
     };
     new_draft(store, &Who::user(), &new)
 }
@@ -896,6 +900,7 @@ fn discard_draft_is_unrecordable_for_an_agent() {
     );
 }
 
+/// A new message, "Le rapport" written in it.
 fn new_draft_fields() -> NewDraft {
     NewDraft {
         mode: DraftMode::New,
@@ -1236,7 +1241,7 @@ fn an_unconfirmed_upload_makes_the_draft_s_end_look_on_the_server() {
         (version.number, version.message_id.as_str(), version.size),
         (number, "v1@example.org", bytes.len() as u64)
     );
-    assert!(version.here && version.server.is_none());
+    assert!(version.written == Written::Here && version.server.is_none());
     assert_eq!(store.server_versions(draft).unwrap(), [version]);
     // Its copy found and moved: nothing more to look for.
     store.version_trashed(draft, number).unwrap();
@@ -1269,21 +1274,6 @@ fn a_version_the_server_took_counts_in_the_day_s_uploads() {
         .version_appended(draft, number, &Base::Gmail(owl_types::GmMsgId(77)), None)
         .unwrap();
     assert_eq!(store.uploaded_since(0).unwrap(), size, "once");
-}
-
-/// The user's draft as the composer opens it, with what the opening puts
-/// there and nothing of his.
-fn opened(store: &mut Store, draft: &NewDraft) -> DraftId {
-    store
-        .create_draft(
-            &Who::user(),
-            draft,
-            &rights(AgentsDo::Drafts),
-            &mut Pace::new(),
-            Instant::now(),
-        )
-        .unwrap()
-        .draft
 }
 
 fn state(store: &Store, draft: DraftId) -> DraftState {

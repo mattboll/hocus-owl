@@ -264,7 +264,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     undo(&window, "marked as unread").await;
     until_server(&dovecot, &daemon, 1, "read again", |_, f| has(f, SEEN)).await;
 
-    // Lire et ranger.
+    // Ranger.
     tidy(&mcp, &daemon, "archive", on(&c1)).await;
     until_server(&dovecot, &daemon, 1, "archived", |i, _| !i).await;
     undo(&window, "read and archived").await;
@@ -444,8 +444,7 @@ async fn each_refusal_in_words_and_the_limits() {
         (
             "archive",
             json!({"account": "travail", "conversations": [conversations[1], apart]}),
-            "This conversation is set apart for agents in Travail: it can be neither read nor \
-             tidied.",
+            "This conversation is not for agents in Travail: it can be neither read nor tidied.",
         ),
         (
             "add_label",

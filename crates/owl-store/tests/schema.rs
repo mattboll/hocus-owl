@@ -1302,6 +1302,8 @@ fn a_v13_store_migrates_to_v14_and_a_copy_may_be_appending() {
 /// Migration 0019 (#234) on a v18 store with drafts, one open and one
 /// closed: every row kept, and none of them untouched: a draft written
 /// before, with something in it (0022), is kept and uploaded as it was.
+/// The column is read here as 0019 left it; since 0022 nothing reads nor
+/// writes it (`drafts.at_close` and the opening's fields say it).
 #[test]
 fn a_v18_store_migrates_to_v19_and_its_drafts_are_not_untouched() {
     let bench = Bench::new();

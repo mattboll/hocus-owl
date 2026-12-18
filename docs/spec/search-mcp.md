@@ -242,7 +242,7 @@ A message, in `read_conversation`:
 | Agents off | The user turned agents off in hocus-owl ("Les agents (MCP)"). Nothing can be read until they turn it back on. |
 | Account closed | The account "Perso" is closed to agents: in its settings, the user chose that agents read nothing of it. |
 | Unknown account | There is no account "x". Accounts: Travail (travail), Perso (perso). |
-| Set apart | This conversation is set apart for agents in Travail: only its senders and dates can be seen. The user decides this in the account's settings. |
+| Set apart | This conversation is not for agents in Travail: only its senders and dates can be seen. The user decides this in the account's settings. |
 | Query | the parser's words (section 2) |
 | Limits | At most 200 conversations a call: ask fewer, or page with next_cursor. / Too many calls, at most 300 a minute: wait 20 seconds. |
 | Old cursor | This cursor is older than what hocus-owl keeps: search again, then call changes without a cursor. |

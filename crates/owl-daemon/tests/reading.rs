@@ -215,8 +215,8 @@ async fn clients(daemon: &Daemon) -> (Client, Client) {
 
 const CLOSED: &str = "The account \"Perso\" is closed to agents: in its settings, the user chose \
                       that agents read nothing of it.";
-const APART: &str = "This conversation is set apart for agents in Travail: only its senders and \
-                     dates can be seen. The user decides this in the account's settings.";
+const APART: &str = "This conversation is not for agents in Travail: only its senders and dates \
+                     can be seen. The user decides this in the account's settings.";
 
 #[tokio::test(flavor = "current_thread")]
 async fn each_right_level_answers_in_its_words() {

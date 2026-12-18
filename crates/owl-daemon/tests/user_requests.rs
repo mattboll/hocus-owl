@@ -69,7 +69,7 @@ async fn agents_rights_are_written_by_the_background_process_alone() {
     let answer: owl_link::AgentsRightsAnswer = window.typed(set).await.unwrap();
     assert_eq!(
         answer.words,
-        "Agents may now read Travail, but what is set apart: of that, only senders and dates."
+        "Agents may now read Travail, but what is not for agents: of that, only senders and dates."
     );
 
     // The background process wrote config.toml, and nothing else changed.
@@ -213,8 +213,8 @@ async fn set_apart_by_hand_and_its_list_are_the_users_alone() {
     let set = window.set_apart(id("travail"), "t4", true).await.unwrap();
     assert_eq!(
         set.words,
-        "This conversation is set apart for agents in Travail, its new messages too: they see \
-         only its senders and dates."
+        "This conversation is not for agents in Travail, its new messages too: they see only \
+         its senders and dates."
     );
     let list = window.set_apart_list(id("travail"), None).await.unwrap();
     assert_eq!(list.counts.conversations, 3);
@@ -245,13 +245,13 @@ async fn set_apart_by_hand_and_its_list_are_the_users_alone() {
     let off = window.set_apart(id("travail"), "t4", false).await.unwrap();
     assert_eq!(
         off.words,
-        "This conversation is no longer set apart by hand in Travail."
+        "This conversation is no longer marked by hand as not for agents in Travail."
     );
     let list = window.set_apart_list(id("travail"), None).await.unwrap();
     assert_eq!(list.counts.conversations, 2);
     let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
     assert_eq!(
         refused(agent.set_apart_list(id("travail"), None).await),
-        "Only the user reviews what is set apart from agents."
+        "Only the user reviews what is not for agents."
     );
 }

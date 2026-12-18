@@ -121,8 +121,8 @@ impl Mail {
 
     #[tool(
         description = concat!(
-            "Reads and archives conversations (the user's \"Lire et ranger\"): read, and out \
-             of the inbox.",
+            "Reads and archives conversations (the user's \"Ranger\", \"Archive\" in \
+             English): read, and out of the inbox.",
             as_the_user!()
         ),
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)

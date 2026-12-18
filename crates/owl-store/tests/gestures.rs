@@ -934,8 +934,7 @@ fn a_set_apart_conversation_is_refused_to_an_agent_and_allowed_to_the_user() {
     assert_eq!(r.code(), "set_apart");
     assert_eq!(
         r.to_string(),
-        "This conversation is set apart for agents in Travail: it can be neither read nor \
-         tidied."
+        "This conversation is not for agents in Travail: it can be neither read nor tidied."
     );
     try_as(&agent(), ARCHIVED).unwrap();
     try_as(&Who::user(), THREE).unwrap();

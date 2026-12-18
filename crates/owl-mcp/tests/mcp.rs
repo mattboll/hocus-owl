@@ -362,8 +362,8 @@ async fn each_tool_answers_in_its_shape_and_refuses_in_words() {
             json!({"account": "travail", "conversation": stub["conversation"]})
         )
         .await,
-        "This conversation is set apart for agents in Travail: only its senders and dates can \
-         be seen. The user decides this in the account's settings."
+        "This conversation is not for agents in Travail: only its senders and dates can be \
+         seen. The user decides this in the account's settings."
     );
     // Logs on stderr hold no word of the mail.
     let log = mcp.log().to_lowercase();

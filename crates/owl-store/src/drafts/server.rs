@@ -70,8 +70,11 @@ pub struct Lineage {
     pub known: Vec<String>,
     /// Nothing written in it: no text, no file. Beside a draft written
     /// elsewhere in its conversation, such a draft yields; a written one
-    /// raises the conflict (section 4, #235).
-    pub empty: bool,
+    /// raises the conflict (section 4's table, #235). Not the rule of a
+    /// draft that is never kept ([`super::EMPTY`], #274), which reads what
+    /// the opening put and what the user added: a reply still as it opened
+    /// is empty by that one, and written by this one, for its quote.
+    pub nothing_written: bool,
 }
 
 /// A version of a draft, as the sender looks for it in Drafts: where the
@@ -84,9 +87,9 @@ pub struct ServerVersion {
     /// Its bytes' count: with its Message-ID, what the copy links a version
     /// by (section 4, "Drafts and the copy").
     pub size: u64,
-    /// Built here: its Message-ID is ours alone. One taken from elsewhere
+    /// Built here, its Message-ID is ours alone. One taken from elsewhere
     /// is known by its place only.
-    pub here: bool,
+    pub written: Written,
     /// Where the server holds it, once it said.
     pub server: Option<Base>,
     pub state: VersionState,
@@ -203,19 +206,21 @@ const VERSION: &str =
 /// How many they are: the index of what a query selects after them.
 const VERSION_COLUMNS: usize = 9;
 
-/// A row of [`VERSION`]; `None` when its state is not one we know.
+/// A row of [`VERSION`]; `None` when its state, or where it was written,
+/// is not one we know.
 fn server_version(r: &rusqlite::Row<'_>) -> rusqlite::Result<Option<ServerVersion>> {
     let size: i64 = r.get(2)?;
     let written: String = r.get(3)?;
     let state: String = r.get(8)?;
-    let Some(state) = VersionState::parse(&state) else {
+    let (Some(written), Some(state)) = (Written::parse(&written), VersionState::parse(&state))
+    else {
         return Ok(None);
     };
     Ok(Some(ServerVersion {
         number: r.get(0)?,
         message_id: r.get(1)?,
         size: u64::try_from(size).unwrap_or_default(),
-        here: written == "here",
+        written,
         server: server_of(r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?),
         state,
     }))
@@ -259,7 +264,7 @@ const THREAD: &str = "coalesce(
 /// In `db`: a draft's base, and what tells a successor from ours.
 fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
     let err = StoreError::sqlite;
-    let (base, changed, in_reply_to, thread, empty): (
+    let (base, changed, in_reply_to, thread, nothing_written): (
         Option<Base>,
         bool,
         Option<String>,
@@ -296,7 +301,7 @@ fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
         changed_since_base: changed,
         in_reply_to,
         known,
-        empty,
+        nothing_written,
     })
 }
 
@@ -1029,15 +1034,18 @@ impl Store {
     }
 
     /// The drafts whose upload is due at `at` (seconds, UTC), by section
-    /// 4's rule: changed since their base, and not empty (an empty one
-    /// is never uploaded), nothing of theirs waiting to go,
-    /// and closed, or open and still for [`IDLE`] seconds (a big one,
-    /// [`BIG_EVERY`] since its last upload). And, at once and once (#235),
-    /// a draft on the server in whose conversation the copy brought a
-    /// draft written elsewhere: its record reads Drafts, where ours yields
-    /// or the conflict is raised (should the sender find none beside it,
-    /// gone since, the version goes as any upload: once, whence the mark).
-    /// Empty where drafts stay here.
+    /// 4's rule. Nothing of theirs is waiting to go, and either:
+    ///
+    /// - changed since their base and not empty ([`super::EMPTY`]: an
+    ///   empty one is never uploaded), and closed, or open and still for
+    ///   [`IDLE`] seconds (a big one, [`BIG_EVERY`] since its last upload);
+    /// - or on the server, with a draft written elsewhere that the copy
+    ///   brought into their conversation (#235): at once, and once
+    ///   (`drafts.beside_read`). The record reads Drafts, where ours yields
+    ///   or the conflict is raised; should the sender find none beside it,
+    ///   gone since, the version goes as any upload.
+    ///
+    /// None where drafts stay here.
     pub fn drafts_due(&self, at: i64) -> Result<Vec<DraftId>, StoreError> {
         if self.server_drafts()? != Some(true) {
             return Ok(Vec::new());

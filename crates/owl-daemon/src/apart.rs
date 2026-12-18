@@ -42,15 +42,18 @@ impl Daemon {
             .map_err(|_| stopping(&name))?;
         match done {
             Ok(ByHand::Done) => {
-                tracing::info!(account = %account, on, "conversation set apart by hand");
+                tracing::info!(account = %account, on, "conversation marked by hand as not for agents");
                 Ok(SetApartAnswer {
                     words: if on {
                         format!(
-                            "This conversation is set apart for agents in {name}, its new \
-                             messages too: they see only its senders and dates."
+                            "This conversation is not for agents in {name}, its new messages \
+                             too: they see only its senders and dates."
                         )
                     } else {
-                        format!("This conversation is no longer set apart by hand in {name}.")
+                        format!(
+                            "This conversation is no longer marked by hand as not for agents \
+                             in {name}."
+                        )
                     },
                 })
             }
@@ -59,11 +62,11 @@ impl Daemon {
                 code::NO_SUCH_CONVERSATION,
                 format!(
                     "This conversation in {name} has no Message-ID to keep it by: it cannot be \
-                     set apart by hand."
+                     marked by hand as not for agents."
                 ),
             )),
             Err(e) => {
-                tracing::error!(account = %account, error = %e, "setting a conversation apart");
+                tracing::error!(account = %account, error = %e, "marking a conversation as not for agents");
                 Err(Problem::new(
                     code::STORE_ERROR,
                     format!("{name}: the change could not be written: {e}."),
@@ -80,7 +83,7 @@ impl Daemon {
         account: &AccountId,
         cursor: Option<String>,
     ) -> Result<SetApartListAnswer, Problem> {
-        only_the_user(peer, "Only the user reviews what is set apart from agents.")?;
+        only_the_user(peer, "Only the user reviews what is not for agents.")?;
         let (settings, dir, _) = self.readable(account.as_str())?;
         let cursor = match cursor.as_deref().map(ApartCursor::parse) {
             None => None,
@@ -110,10 +113,10 @@ impl Daemon {
         .map_err(|e| e.to_string())
         .and_then(|r| r);
         let list = read.map_err(|e| {
-            tracing::error!(account = %account, error = %e, "listing what is set apart");
+            tracing::error!(account = %account, error = %e, "listing what is not for agents");
             Problem::new(code::STORE_ERROR, format!("{name} could not be read: {e}."))
         })?;
-        tracing::info!(account = %account, count = list.listed.len(), "set-apart list read");
+        tracing::info!(account = %account, count = list.listed.len(), "not-for-agents list read");
         let c = list.counts;
         Ok(SetApartListAnswer {
             account: account.clone(),
