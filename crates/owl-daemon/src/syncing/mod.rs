@@ -486,12 +486,7 @@ impl Runner {
             turns = turns.saturating_add(1);
             let turn = async {
                 if panics {
-                    // Words the log must never show: a panic's message
-                    // may quote a mail.
-                    #[allow(clippy::panic, reason = "a test's panic, to show it is caught")]
-                    {
-                        panic!("a test's panic, words the log never shows");
-                    }
+                    crate::tasks::test_panic();
                 }
                 self.once().await
             };

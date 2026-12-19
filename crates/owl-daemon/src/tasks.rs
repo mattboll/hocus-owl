@@ -105,6 +105,17 @@ pub async fn caught<T>(work: impl Future<Output = T>) -> Option<T> {
     .await
 }
 
+/// A test's panic, a task's or an account's sync's (their switches never
+/// read in a release build). Its words the log must never show: a
+/// panic's message may quote a mail. The log says its caller's place.
+#[track_caller]
+pub fn test_panic() -> ! {
+    #[allow(clippy::panic, reason = "a test's panic, to show it is caught")]
+    {
+        panic!("a test's panic, words the log never shows");
+    }
+}
+
 /// Test-only (docs/dev/reference.md, "Test-only features"): a task made
 /// to die, by its name, as it starts. Absent from a release build, so
 /// from the package.
@@ -118,14 +129,9 @@ mod fault {
     const ENDS: &str = "OWL_TEST_TASK_ENDS";
 
     pub(super) async fn armed(name: &'static str, task: impl Future<Output = ()>) {
-        let named = |var: &str| std::env::var(var).is_ok_and(|v| v == name);
+        let named = |var: &str| owl_link::test_switch::var(var).is_some_and(|v| v == name);
         if named(PANICS) {
-            // Words the log must never show: a panic's message may quote
-            // a mail.
-            #[allow(clippy::panic, reason = "a test's panic, to show it is caught")]
-            {
-                panic!("a test's panic, words the log never shows");
-            }
+            super::test_panic();
         }
         if named(ENDS) {
             return;

@@ -31,15 +31,43 @@ fn days(seconds: u64) -> u64 {
     (seconds + DAY / 2) / DAY
 }
 
+/// [`reporting`], started again after its own panic, as the account's
+/// runner is (#287): a reporter dead by half would leave the state shown
+/// frozen. It ends with the runner or the writer.
+pub(super) async fn report(
+    writer: Arc<Writer>,
+    run: watch::Receiver<Running>,
+    look_again: Arc<Notify>,
+    settings: Account,
+    wire: Wire,
+    reports: watch::Sender<Option<SyncStatus>>,
+) {
+    loop {
+        let once = reporting(
+            writer.clone(),
+            run.clone(),
+            look_again.clone(),
+            settings.clone(),
+            wire.clone(),
+            &reports,
+        );
+        if crate::tasks::caught(once).await.is_some() {
+            return;
+        }
+        tracing::error!(account = %settings.id, "the account's report panicked: started again");
+        tokio::time::sleep(REPORT_EVERY).await;
+    }
+}
+
 /// Tells `reports` the account's sync whenever its runner or its store
 /// moved, at most once a second.
-pub(super) async fn report(
+async fn reporting(
     writer: Arc<Writer>,
     mut run: watch::Receiver<Running>,
     look_again: Arc<Notify>,
     settings: Account,
     wire: Wire,
-    reports: watch::Sender<Option<SyncStatus>>,
+    reports: &watch::Sender<Option<SyncStatus>>,
 ) {
     let mut seq = writer.seq();
     loop {
