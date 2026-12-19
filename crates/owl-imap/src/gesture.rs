@@ -909,24 +909,21 @@ fn uid_set_of(uids: &[u32], during: &'static str) -> Result<String> {
     let mut sorted = uids.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
-    if sorted.is_empty() || sorted[0] == 0 {
+    if sorted.first().is_none_or(|&uid| uid == 0) {
         return Err(Error::misuse("not UIDs", during));
     }
     let mut parts = Vec::new();
-    let mut i = 0;
-    while i < sorted.len() {
-        let start = sorted[i];
+    let mut uids = sorted.into_iter().peekable();
+    while let Some(start) = uids.next() {
         let mut end = start;
-        while i + 1 < sorted.len() && sorted[i + 1] == end + 1 {
-            i += 1;
-            end = sorted[i];
+        while let Some(next) = uids.next_if(|&uid| end.checked_add(1) == Some(uid)) {
+            end = next;
         }
         parts.push(if start == end {
             start.to_string()
         } else {
             format!("{start}:{end}")
         });
-        i += 1;
     }
     Ok(parts.join(","))
 }
@@ -1139,6 +1136,11 @@ mod tests {
         assert_eq!(uid_set_of(&[1], "t").unwrap(), "1");
         assert!(uid_set_of(&[], "t").is_err());
         assert!(uid_set_of(&[0, 1], "t").is_err());
+        // The highest UID a server may give, at a range's end.
+        assert_eq!(
+            uid_set_of(&[u32::MAX, u32::MAX - 1], "t").unwrap(),
+            format!("{}:{}", u32::MAX - 1, u32::MAX)
+        );
     }
 
     #[test]

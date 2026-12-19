@@ -65,39 +65,44 @@ fn split(raw: &[u8]) -> Vec<Param> {
         // At a `;`.
         i += 1;
         let start = i;
-        while i < s.len() && !matches!(s[i], b'=' | b';') {
+        while s.get(i).is_some_and(|b| !matches!(b, b'=' | b';')) {
             i += 1;
         }
-        if i >= s.len() || s[i] == b';' {
+        // Stopped at a `;` or the end: a parameter without a value.
+        if s.get(i) != Some(&b'=') {
             continue;
         }
-        let name = String::from_utf8_lossy(&s[start..i])
+        let name = String::from_utf8_lossy(s.get(start..i).unwrap_or_default())
             .trim()
             .to_ascii_lowercase();
         i += 1;
-        while i < s.len() && matches!(s[i], b' ' | b'\t') {
+        while s.get(i).is_some_and(|b| matches!(b, b' ' | b'\t')) {
             i += 1;
         }
         let mut value = Vec::new();
         if s.get(i) == Some(&b'"') {
             i += 1;
-            while i < s.len() && s[i] != b'"' {
-                if s[i] == b'\\' {
+            while let Some(&b) = s.get(i)
+                && b != b'"'
+            {
+                if b == b'\\' {
                     i += 1;
-                    if i >= s.len() {
-                        break;
-                    }
                 }
-                value.push(s[i]);
+                let Some(&b) = s.get(i) else {
+                    break;
+                };
+                value.push(b);
                 i += 1;
             }
         } else {
-            while i < s.len() && !matches!(s[i], b';' | b' ' | b'\t') {
-                value.push(s[i]);
+            while let Some(&b) = s.get(i)
+                && !matches!(b, b';' | b' ' | b'\t')
+            {
+                value.push(b);
                 i += 1;
             }
         }
-        while i < s.len() && s[i] != b';' {
+        while s.get(i).is_some_and(|&b| b != b';') {
             i += 1;
         }
         value.retain(|b| !b.is_ascii_control());
@@ -114,13 +119,11 @@ fn extended(value: &[u8]) -> Option<String> {
 }
 
 fn charset_and_text(value: &[u8]) -> Option<(Charset, &[u8])> {
-    let first = value.iter().position(|b| *b == b'\'')?;
-    let rest = &value[first + 1..];
-    let text = match rest.iter().position(|b| *b == b'\'') {
-        Some(second) => &rest[second + 1..],
-        None => rest,
-    };
-    let label = &value[..first];
+    // `charset'language'text`; a value with one quote is `charset'text`.
+    let mut parts = value.splitn(3, |b| *b == b'\'');
+    let label = parts.next()?;
+    let rest = parts.next()?;
+    let text = parts.next().unwrap_or(rest);
     if label.is_empty() {
         return None;
     }
@@ -135,9 +138,9 @@ fn strict(charset: Charset, bytes: &[u8]) -> Option<String> {
 fn percent_decode(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
-    while i < text.len() {
+    while let Some(&b) = text.get(i) {
         let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
-        if text[i] == b'%'
+        if b == b'%'
             && let (Some(high), Some(low)) = (
                 text.get(i + 1).copied().and_then(hex),
                 text.get(i + 2).copied().and_then(hex),
@@ -147,7 +150,7 @@ fn percent_decode(text: &[u8]) -> Vec<u8> {
             i += 3;
             continue;
         }
-        out.push(text[i]);
+        out.push(b);
         i += 1;
     }
     out

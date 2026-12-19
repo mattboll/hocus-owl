@@ -376,7 +376,9 @@ impl Guard {
                 let Some(i) = unwritten else {
                     return refuse("a RCPT TO not among the record's, or twice");
                 };
-                self.written[i] = true;
+                if let Some(written) = self.written.get_mut(i) {
+                    *written = true;
+                }
                 Awaiting::Rcpt
             }
             "DATA" if args.is_empty() => {
@@ -476,10 +478,12 @@ impl Guard {
         let hash = |bytes: &[u8]| BlobHash(Sha256::digest(bytes).into());
         let content = &self.content[..];
         let size = record.size;
+        // The record's bytes, and the line end the DATA's end may add.
+        let before_end = content.len().checked_sub(2).and_then(|n| content.get(..n));
         (content.len() as u64 == size && hash(content) == record.blob)
             || (content.len() as u64 == size + 2
-                && !content[..content.len() - 2].ends_with(b"\r\n")
-                && hash(&content[..content.len() - 2]) == record.blob)
+                && before_end
+                    .is_some_and(|body| !body.ends_with(b"\r\n") && hash(body) == record.blob))
     }
 
     /// One line of the server's answer.
