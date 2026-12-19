@@ -56,20 +56,25 @@ impl<'a, S: Storage, C: Clock> Copy<'a, S, C> {
             let mut groups: Vec<Vec<Queued>> = Vec::new();
             for q in queue {
                 match groups.last_mut() {
-                    Some(group) if group[0].at.mailbox == q.at.mailbox => group.push(q),
+                    Some(group) if group.first().is_some_and(|g| g.at.mailbox == q.at.mailbox) => {
+                        group.push(q)
+                    }
                     _ => groups.push(vec![q]),
                 }
             }
             for group in groups {
-                let examined = session.examine(&group[0].at.mailbox).await?;
+                let Some(first) = group.first() else {
+                    continue;
+                };
+                let examined = session.examine(&first.at.mailbox).await?;
                 // Without it, the queue would be read again as it is, for
                 // ever (#77).
                 let Some(validity) = examined.uid_validity.and_then(NonZeroU32::new) else {
                     return Err(CopyError::Unusable(NO_UIDVALIDITY));
                 };
-                if validity != group[0].at.validity.0 {
+                if validity != first.at.validity.0 {
                     let place = Place {
-                        wire: group[0].at.mailbox.clone(),
+                        wire: first.at.mailbox.clone(),
                         role: None,
                         how: How::Whole,
                     };

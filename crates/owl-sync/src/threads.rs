@@ -142,25 +142,26 @@ pub fn tree(members: &[Member]) -> Vec<Node> {
     for (i, m) in members.iter().enumerate() {
         let known = m.message_id.as_ref().and_then(|id| by_id.get(id).copied());
         let c = match known {
-            Some(c) if containers[c].member.is_none() => c,
+            Some(c) if containers.get(c).is_some_and(|x| x.member.is_none()) => c,
             // A second message with the same id is a message of its own.
             _ => new_container(&mut containers, m.message_id.clone()),
         };
-        containers[c].member = Some(i);
+        if let Some(x) = containers.get_mut(c) {
+            x.member = Some(i);
+        }
         if let Some(id) = &m.message_id {
             by_id.entry(id.clone()).or_insert(c);
         }
         of_member.push(c);
     }
-    for (i, m) in members.iter().enumerate() {
-        let own = of_member[i];
+    for (m, &own) in members.iter().zip(&of_member) {
         let mut previous: Option<usize> = None;
         for reference in &m.references {
             let c = *by_id
                 .entry(reference.clone())
                 .or_insert_with(|| new_container(&mut containers, Some(reference.clone())));
             if let Some(p) = previous
-                && containers[c].parent.is_none()
+                && containers.get(c).is_some_and(|x| x.parent.is_none())
                 && !makes_loop(&containers, p, c)
             {
                 link(&mut containers, p, c);
@@ -168,7 +169,9 @@ pub fn tree(members: &[Member]) -> Vec<Node> {
             previous = Some(c);
         }
         if let Some(parent) = previous
-            && containers[own].parent != Some(parent)
+            && containers
+                .get(own)
+                .is_some_and(|x| x.parent != Some(parent))
             && !makes_loop(&containers, parent, own)
         {
             unlink(&mut containers, own);
@@ -176,15 +179,19 @@ pub fn tree(members: &[Member]) -> Vec<Node> {
         }
     }
     let date = |c: usize| earliest(&containers, members, c);
-    let mut roots: Vec<Node> = (0..containers.len())
-        .filter(|&c| containers[c].parent.is_none())
-        .flat_map(|c| node(&containers, members, c, true, &date))
+    let mut roots: Vec<Node> = containers
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| x.parent.is_none())
+        .flat_map(|(c, _)| node(&containers, members, c, true, &date))
         .collect();
     roots.sort_by_key(|n| subtree_date(n, members));
     if roots.len() > 1 {
         let rest = roots.split_off(1);
-        roots[0].children.extend(rest);
-        roots[0].children.sort_by_key(|n| subtree_date(n, members));
+        if let Some(first) = roots.first_mut() {
+            first.children.extend(rest);
+            first.children.sort_by_key(|n| subtree_date(n, members));
+        }
     }
     roots
 }
@@ -206,7 +213,7 @@ fn makes_loop(containers: &[Container], parent: usize, child: usize) -> bool {
     for _ in 0..=containers.len() {
         match at {
             Some(c) if c == child => return true,
-            Some(c) => at = containers[c].parent,
+            Some(c) => at = containers.get(c).and_then(|x| x.parent),
             None => return false,
         }
     }
@@ -214,19 +221,31 @@ fn makes_loop(containers: &[Container], parent: usize, child: usize) -> bool {
 }
 
 fn link(containers: &mut [Container], parent: usize, child: usize) {
-    containers[child].parent = Some(parent);
-    containers[parent].children.push(child);
+    if let Some(x) = containers.get_mut(child) {
+        x.parent = Some(parent);
+    }
+    if let Some(x) = containers.get_mut(parent) {
+        x.children.push(child);
+    }
 }
 
 fn unlink(containers: &mut [Container], child: usize) {
-    if let Some(parent) = containers[child].parent.take() {
-        containers[parent].children.retain(|&c| c != child);
+    if let Some(parent) = containers.get_mut(child).and_then(|x| x.parent.take())
+        && let Some(x) = containers.get_mut(parent)
+    {
+        x.children.retain(|&c| c != child);
     }
 }
 
 fn earliest(containers: &[Container], members: &[Member], c: usize) -> i64 {
-    let own = containers[c].member.map(|m| members[m].internal_date);
-    containers[c]
+    let Some(container) = containers.get(c) else {
+        return i64::MAX;
+    };
+    let own = container
+        .member
+        .and_then(|m| members.get(m))
+        .map(|m| m.internal_date);
+    container
         .children
         .iter()
         .map(|&child| earliest(containers, members, child))
@@ -257,23 +276,26 @@ fn node(
     root: bool,
     date: &dyn Fn(usize) -> i64,
 ) -> Vec<Node> {
-    let mut order = containers[c].children.clone();
+    let Some(container) = containers.get(c) else {
+        return Vec::new();
+    };
+    let mut order = container.children.clone();
     order.sort_by_key(|&child| date(child));
     let children: Vec<Node> = order
         .into_iter()
         .flat_map(|child| node(containers, members, child, false, date))
         .collect();
-    match containers[c].member {
-        Some(m) => vec![Node {
-            message: Some(members[m].id),
-            message_id: members[m].message_id.clone(),
+    match container.member.and_then(|m| members.get(m)) {
+        Some(member) => vec![Node {
+            message: Some(member.id),
+            message_id: member.message_id.clone(),
             children,
         }],
         None if children.is_empty() => Vec::new(),
         None if children.len() == 1 || !root => children,
         None => vec![Node {
             message: None,
-            message_id: containers[c].message_id.clone(),
+            message_id: container.message_id.clone(),
             children,
         }],
     }
