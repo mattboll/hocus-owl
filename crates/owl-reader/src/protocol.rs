@@ -155,7 +155,7 @@ pub enum PointerKind {
 /// What the reader tells the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// First, once: whether it entered its namespaces.
+    /// First, once: what confines it.
     Ready {
         isolation: Isolation,
     },

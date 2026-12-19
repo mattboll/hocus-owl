@@ -103,8 +103,8 @@ impl Reader {
         })
     }
 
-    /// Whether it runs in namespaces of its own: the window logs a refusal
-    /// once and passes it on to `hocus-owl status`.
+    /// What confines it: the window logs a layer less than an empty root
+    /// once, and passes a refusal of both on to `hocus-owl status`.
     pub fn isolation(&self) -> Isolation {
         self.isolation
     }

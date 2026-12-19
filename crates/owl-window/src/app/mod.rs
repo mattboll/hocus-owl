@@ -277,9 +277,9 @@ pub struct Window {
     /// What the list or the search had opened when the reader last
     /// followed it.
     followed: Option<Option<(AccountId, list::Opened)>>,
-    /// The system refused the reader namespaces of its own (`errno`):
-    /// told to the background process, for `hocus-owl status`, at each
-    /// connection.
+    /// The system refused the reader its namespaces and Landlock
+    /// (`errno`, the namespaces'): told to the background process, for
+    /// `hocus-owl status`, at each connection.
     reader_refused: Option<i32>,
     /// Screen readers are offered the window ([`Window::accessible`]).
     describes: bool,
@@ -902,7 +902,7 @@ impl Window {
         }
     }
 
-    /// A reader started without namespaces of its own: the background
+    /// A reader started with no confinement holding: the background
     /// process told, once.
     fn refused(&mut self, msg: &reader::Msg) -> Task<Message> {
         let reader::Msg::Hosted(reader::process::Hosted::Ready {
