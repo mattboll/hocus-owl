@@ -465,7 +465,7 @@ async fn a_conversation_half_in_the_trash_keeps_its_gestures_out_of_the_trash() 
 /// spam.md, section 3). In the inbox it offers what every conversation
 /// does, on its row, in the reader's bar, over the rows checked and by
 /// the keys, on its mail out of Spam; in Spam, Spam's gestures. There,
-/// with it checked, `#` does what the bar says: nothing.
+/// with it checked, `#`, `b` and `e` do what the bar says: nothing.
 #[tokio::test]
 async fn a_conversation_half_in_spam_keeps_its_gestures_out_of_spam() {
     let bench = Bench::new();
@@ -515,11 +515,13 @@ async fn a_conversation_half_in_spam_keeps_its_gestures_out_of_spam() {
     for absent in ["archive", "later", "trash", "spam"] {
         assert!(!has(&window, &format!("list:batch:{absent}")), "{absent}");
     }
-    // The keys say what the bar says: no Corbeille's sheet, no picker.
+    // The keys say what the bar says: no Corbeille's sheet, no picker,
+    // no Ranger (nothing asked before "Pas un spam").
     key(&mut window, Key::Trash).await;
     assert!(window.trash_ask().is_none(), "no Corbeille in Spam's bar");
     key(&mut window, Key::Later).await;
     assert!(window.picker().is_none(), "no Plus tard in Spam's bar");
+    key(&mut window, Key::Archive).await;
     key(&mut window, Key::Spam).await;
     assert_eq!(
         asked(&fake)[2..],
