@@ -137,8 +137,10 @@ fn each_command_says_plainly_that_no_background_process_runs() {
             .args(args)
             .output()
             .expect("hocus-owl runs");
-        let said = String::from_utf8_lossy(&out.stdout);
+        // On stderr: a script reading `--json` gets no prose.
+        let said = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {said}");
+        assert!(out.stdout.is_empty(), "{args:?}: {:?}", out.stdout);
         assert!(
             said.starts_with("No background process runs (nothing answers at ")
                 && said.ends_with("): start hocus-owl-daemon.\n"),
