@@ -741,8 +741,8 @@ pub(crate) fn run(
         Some(c) => groups.partition_point(|g| (g.newest, g.key) >= (c.newest, c.conversation)),
         None => 0,
     };
-    let rest = &groups[start..];
-    let shown = &rest[..rest.len().min(limit)];
+    let rest = groups.get(start..).unwrap_or_default();
+    let shown = rest.get(..limit).unwrap_or(rest);
     if rest.len() > shown.len()
         && let Some(last) = shown.last()
     {

@@ -122,7 +122,7 @@ async fn read_conversation_once(
                     .is_some_and(|m| m.id.0 == p.message)
             })
             .map_or(0, |p| p.offset);
-        for m in &read.messages[start..] {
+        for m in read.messages.get(start..).unwrap_or_default() {
             let here = Place {
                 date: m.internal_date,
                 message: m.id.0,

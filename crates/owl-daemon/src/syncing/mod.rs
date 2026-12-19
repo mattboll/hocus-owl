@@ -488,7 +488,10 @@ impl Runner {
                 if panics {
                     // Words the log must never show: a panic's message
                     // may quote a mail.
-                    panic!("a test's panic, words the log never shows");
+                    #[allow(clippy::panic, reason = "a test's panic, to show it is caught")]
+                    {
+                        panic!("a test's panic, words the log never shows");
+                    }
                 }
                 self.once().await
             };

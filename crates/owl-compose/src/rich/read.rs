@@ -445,13 +445,11 @@ fn parse_colour(value: &str) -> Option<[u8; 3]> {
             .chars()
             .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
             .collect::<Option<_>>()?;
-        return match digits.len() {
-            3 | 4 => Some([digits[0] * 17, digits[1] * 17, digits[2] * 17]),
-            6 | 8 => Some([
-                digits[0] * 16 + digits[1],
-                digits[2] * 16 + digits[3],
-                digits[4] * 16 + digits[5],
-            ]),
+        return match *digits.as_slice() {
+            [r, g, b] | [r, g, b, _] => Some([r * 17, g * 17, b * 17]),
+            [r1, r2, g1, g2, b1, b2] | [r1, r2, g1, g2, b1, b2, _, _] => {
+                Some([r1 * 16 + r2, g1 * 16 + g2, b1 * 16 + b2])
+            }
             _ => None,
         };
     }
@@ -471,7 +469,7 @@ fn parse_colour(value: &str) -> Option<[u8; 3]> {
                     .map(|n| n.clamp(0.0, 255.0) as u8)
             })
             .collect::<Option<_>>()?;
-        return (parts.len() == 3).then(|| [parts[0], parts[1], parts[2]]);
+        return parts.try_into().ok();
     }
     Some(match v.as_str() {
         "black" => [0, 0, 0],

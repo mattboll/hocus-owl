@@ -19,14 +19,14 @@ pub fn html(part: &[u8]) -> String {
 fn decode(bytes: &[u8]) -> String {
     if let Some((encoding, bom)) = Encoding::for_bom(bytes) {
         return encoding
-            .decode_without_bom_handling(&bytes[bom..])
+            .decode_without_bom_handling(bytes.get(bom..).unwrap_or_default())
             .0
             .into_owned();
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_owned();
     }
-    let prefix = &bytes[..bytes.len().min(GUESS_PREFIX)];
+    let prefix = bytes.get(..GUESS_PREFIX).unwrap_or(bytes);
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(prefix, prefix.len() == bytes.len());
     detector

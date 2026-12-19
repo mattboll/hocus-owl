@@ -61,7 +61,7 @@ pub fn pixmaps(dot: Dot) -> Vec<Pixmap> {
     SIZES
         .iter()
         .zip(TRAY)
-        .filter_map(|(&size, pngs)| match decode(pngs[dot.index()], size) {
+        .filter_map(|(&size, pngs)| match decode(pngs.get(dot.index())?, size) {
             Ok(pixels) => Some((size as i32, size as i32, argb(&pixels))),
             Err(error) => {
                 tracing::error!(size, ?dot, %error, "the owl's pixmap does not decode");
@@ -132,12 +132,19 @@ fn over(top: [u8; 4], under: [u8; 4]) -> [u8; 4] {
     if alpha <= 0.0 {
         return [0; 4];
     }
-    let channel = |i: usize| {
-        ((f32::from(top[i]) * a + f32::from(under[i]) * b * (1.0 - a)) / alpha)
+    let channel = |t: u8, u: u8| {
+        ((f32::from(t) * a + f32::from(u) * b * (1.0 - a)) / alpha)
             .round()
             .clamp(0.0, 255.0) as u8
     };
-    rgba([channel(0), channel(1), channel(2)], alpha)
+    rgba(
+        [
+            channel(top[0], under[0]),
+            channel(top[1], under[1]),
+            channel(top[2], under[2]),
+        ],
+        alpha,
+    )
 }
 
 fn rgba(colour: [u8; 3], alpha: f32) -> [u8; 4] {

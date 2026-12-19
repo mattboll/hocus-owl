@@ -421,10 +421,12 @@ pub(crate) fn listing(
                 at
             }
         };
-        listing.folds[at]
-            .mails
-            .extend(mails.get(&g.key).into_iter().flatten().copied());
-        listing.folds[at].unread |= unread.contains(&g.key);
+        // `at` is a fold this loop pushed, its index kept by its source.
+        if let Some(fold) = listing.folds.get_mut(at) {
+            fold.mails
+                .extend(mails.get(&g.key).into_iter().flatten().copied());
+            fold.unread |= unread.contains(&g.key);
+        }
     }
     let waiting = if listing.folds.is_empty() {
         Waiting::default()

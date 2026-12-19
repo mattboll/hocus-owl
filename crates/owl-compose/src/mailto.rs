@@ -94,13 +94,13 @@ fn decoded(text: &str) -> Result<String, Malformed> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
+    while let Some(&byte) = bytes.get(at) {
+        if byte == b'%' {
             let hex = text.get(at + 1..at + 3).ok_or(Malformed)?;
             out.push(u8::from_str_radix(hex, 16).map_err(|_| Malformed)?);
             at += 3;
         } else {
-            out.push(bytes[at]);
+            out.push(byte);
             at += 1;
         }
     }

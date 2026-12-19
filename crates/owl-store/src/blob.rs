@@ -64,10 +64,10 @@ fn write_steps(blobs: &Path, tmp: &Path, hash: &str, raw: &[u8]) -> io::Result<(
         .mode(0o600)
         .open(tmp)?;
     hook(Step::TmpCreated)?;
-    let half = z.len() / 2;
-    file.write_all(&z[..half])?;
+    let (first, second) = z.split_at(z.len() / 2);
+    file.write_all(first)?;
     hook(Step::HalfWritten)?;
-    file.write_all(&z[half..])?;
+    file.write_all(second)?;
     hook(Step::Written)?;
     file.sync_all()?;
     hook(Step::FileSynced)?;

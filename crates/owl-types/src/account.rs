@@ -23,10 +23,11 @@ impl AccountId {
         if !taken(&first) {
             return first;
         }
-        (2u32..)
+        (2..=u32::MAX)
             .map(|n| AccountId(format!("{base}-{n}")))
             .find(|id| !taken(id))
-            .expect("an unbounded range always has a free number")
+            // No one has four billion accounts of one name.
+            .unwrap_or(first)
     }
 
     pub fn as_str(&self) -> &str {
