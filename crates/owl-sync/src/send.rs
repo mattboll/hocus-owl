@@ -736,7 +736,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         // Each member at its place: the mailbox to select, its UID there.
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let Some(run) = runs.get_mut(i) else {
+            let Some(run) = run_at(runs, i) else {
                 continue;
             };
             match place_for(run, pass.server) {
@@ -774,7 +774,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             Ok(stored) => {
                 for (i, at) in chunk {
                     if !stored.modified.contains(&at.uid.get())
-                        && let Some(run) = runs.get_mut(*i)
+                        && let Some(run) = run_at(runs, *i)
                     {
                         run.applied = true;
                         run.sent_to = Some(at.clone());
@@ -848,7 +848,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         for (i, at) in &again {
             let (Some(f), Some(run)) = (
                 fetched.iter().find(|f| f.uid == at.uid.get()),
-                runs.get_mut(*i),
+                run_at(runs, *i),
             ) else {
                 continue;
             };
@@ -876,7 +876,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             Ok(stored) => {
                 for (i, at) in &still {
                     if !stored.modified.contains(&at.uid.get())
-                        && let Some(run) = runs.get_mut(*i)
+                        && let Some(run) = run_at(runs, *i)
                     {
                         run.applied = true;
                         run.sent_to = Some(at.clone());
@@ -1099,7 +1099,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         }
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let Some(run) = runs.get_mut(i) else {
+            let Some(run) = run_at(runs, i) else {
                 continue;
             };
             // From the inbox first, else the folder it is in (the archive,
@@ -1191,7 +1191,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         };
         if server.moves {
             for (i, from) in chunk {
-                let Some(run) = runs.get_mut(*i) else {
+                let Some(run) = run_at(runs, *i) else {
                     continue;
                 };
                 run.applied = true;
@@ -1206,7 +1206,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         let mut copied = Vec::new();
         let mut kept = Vec::new();
         for (i, from) in chunk {
-            let Some(run) = runs.get_mut(*i) else {
+            let Some(run) = run_at(runs, *i) else {
                 continue;
             };
             match dest(from.uid.get()) {
@@ -1247,7 +1247,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             };
         }
         for (i, from) in chunk {
-            let Some(run) = runs.get_mut(*i) else {
+            let Some(run) = run_at(runs, *i) else {
                 continue;
             };
             run.applied = true;
@@ -1397,10 +1397,22 @@ fn attribute_of(delta: &Delta) -> Option<(Attribute, bool)> {
     }
 }
 
+/// The run a member names. Its index comes from the same runs, so it is
+/// always there: one missing would be a bug, said once here, its member
+/// skipped rather than the record's other targets.
+fn run_at(runs: &mut [Run], i: usize) -> Option<&mut Run> {
+    let len = runs.len();
+    let run = runs.get_mut(i);
+    if run.is_none() {
+        tracing::warn!(index = i, runs = len, "a member names no run: skipped");
+    }
+    run
+}
+
 /// Each of `members` refused, the server's words (or ours) given.
 fn refuse_all(runs: &mut [Run], members: impl IntoIterator<Item = usize>, words: &str) {
     for i in members {
-        if let Some(run) = runs.get_mut(i) {
+        if let Some(run) = run_at(runs, i) {
             run.result = Some(TargetResult::Refused(words.to_owned()));
         }
     }
@@ -1412,7 +1424,7 @@ fn take_answers(runs: &mut [Run], chunk: &[(usize, Uid)], fetched: &[Fetched]) {
         let Some((run, at)) = chunk
             .iter()
             .find(|(_, at)| at.uid.get() == f.uid)
-            .and_then(|(i, at)| Some((runs.get_mut(*i)?, at)))
+            .and_then(|(i, at)| Some((run_at(runs, *i)?, at)))
         else {
             continue;
         };
