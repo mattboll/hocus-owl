@@ -542,9 +542,9 @@ impl Window {
             Key::None if !star => Task::none(),
             Key::All => self.check_all(true),
             Key::None => self.check_all(false),
-            Key::Archive => self.act_on_target(Act::Archive),
-            Key::Read => self.act_on_target(Act::Read),
-            Key::Unread => self.act_on_target(Act::Unread),
+            Key::Archive => self.mark_or_move(Act::Archive),
+            Key::Read => self.mark_or_move(Act::Read),
+            Key::Unread => self.mark_or_move(Act::Unread),
             // A send in its hold is the most recent thing to undo.
             Key::Undo => self.cancel_held().unwrap_or_else(|| self.undo()),
             Key::Later => {
@@ -560,6 +560,23 @@ impl Window {
             Key::Trash => self.trash_key(),
             Key::Spam => self.spam_key(),
         }
+    }
+
+    /// `e`, `⇧I`, `⇧U`: over the rows checked, where the bar over them
+    /// offers "Ranger" (or "Remettre dans la boîte") and "Lu", as `#` and
+    /// `b` (#278): none of them in Spam's but "Lu", whose marks go
+    /// together; else on the conversation open.
+    fn mark_or_move(&mut self, act: Act) -> Task<Message> {
+        if self.checked_count() > 0 {
+            let offered = self.batch_tools().is_some_and(|t| match act {
+                Act::Archive => matches!(t.first, Some(Act::Archive | Act::ToInbox)),
+                _ => t.read,
+            });
+            if !offered {
+                return Task::none();
+            }
+        }
+        self.act_on_target(act)
     }
 
     /// `* a`, `* n`: every conversation checked, or none.

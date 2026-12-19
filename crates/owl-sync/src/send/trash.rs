@@ -32,7 +32,7 @@ use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 
 use super::{
     ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Pass, Run, Sender, Server, Stop, failure,
-    fetch_in, now_of, refuse_all,
+    fetch_in, now_of, refuse_all, run_at,
 };
 use crate::storage::Storage;
 
@@ -235,7 +235,7 @@ impl<S: Storage> Sender<'_, S> {
                 .map_err(|f| self.stop(f, true))?
         };
         for (i, _, was) in &members {
-            let Some(run) = runs.get_mut(*i) else {
+            let Some(run) = run_at(runs, *i) else {
                 continue;
             };
             match found.get(i) {
@@ -547,7 +547,7 @@ impl<S: Storage> Sender<'_, S> {
         let mut kept = Vec::new();
         let mut copied = Vec::new();
         for (i, from) in chunk {
-            let Some(run) = runs.get_mut(*i) else {
+            let Some(run) = run_at(runs, *i) else {
                 continue;
             };
             let d = dest(from.uid.get());
@@ -573,7 +573,7 @@ impl<S: Storage> Sender<'_, S> {
         if !copied.is_empty() {
             self.end_move(session, pass, runs, &copied).await?;
             for (i, _) in &copied {
-                if let Some(run) = runs.get_mut(*i) {
+                if let Some(run) = run_at(runs, *i) {
                     run.want.clear();
                 }
             }
