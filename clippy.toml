@@ -1,0 +1,6 @@
+# The no-panic lints (Cargo.toml, `[workspace.lints.clippy]`) are for the
+# code the background process runs; a test may panic, that is how it fails.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

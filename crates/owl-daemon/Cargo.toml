@@ -63,3 +63,6 @@ tokio = { workspace = true, features = ["macros", "rt", "time"] }
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[lints]
+workspace = true
