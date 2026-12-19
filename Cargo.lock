@@ -4307,6 +4307,7 @@ name = "owl-bench"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "owl-confine",
  "rcgen",
  "rustix 1.1.6",
  "rustls",
@@ -4364,6 +4365,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "owl-confine"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "owl-daemon"
 version = "0.1.0"
 dependencies = [
@@ -4412,6 +4420,7 @@ dependencies = [
  "encoding_rs",
  "libc",
  "owl-bench",
+ "owl-confine",
  "owl-mime",
  "pdf-extract",
  "quick-xml 0.42.0",
@@ -4522,6 +4531,7 @@ dependencies = [
 name = "owl-net"
 version = "0.1.0"
 dependencies = [
+ "rcgen",
  "rustls",
  "rustls-native-certs",
  "tracing",
@@ -4551,6 +4561,7 @@ dependencies = [
  "image",
  "libc",
  "owl-bench",
+ "owl-confine",
  "owl-facts",
  "owl-sanitize",
  "owl-types",

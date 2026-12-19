@@ -1,0 +1,18 @@
+Written for hocus-owl by its maintainers. Licence: MIT (the repository's).
+People, companies, brands and addresses are invented (RFC 2606 domains);
+no image, nothing fetched.
+
+The reader's reference mails (#253), each shaped like mail met in use;
+its last comment says what it is, the passes it exercises and the
+elements measured (`Measured:`):
+
+- newsletter.html: a newsletter in nested tables (XHTML 1.0 Transitional).
+- receipt.html: a transactional receipt (`<!DOCTYPE html>`).
+- code-host.html: a code host's notification (`<!DOCTYPE html>`).
+- reply.html: a person's webmail reply with its quoted history (no
+  doctype).
+- quirks.html: a shop's letter written for the quirks mode (no doctype).
+
+NAME.boxes.json: Firefox's boxes for NAME.html's measured elements,
+written by measure.py (docs/dev/reference.md, "The reader's reference
+mails"); never edited by hand.

@@ -30,3 +30,6 @@ tracing-subscriber.workspace = true
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[lints]
+workspace = true

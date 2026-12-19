@@ -115,11 +115,12 @@ pub(crate) fn read_whole<'r>(
         Some(read) => message.apart = read.whole,
         None => {
             // Kept with what its header says, when even that reads.
-            let end = raw
+            let header = raw
                 .windows(4)
                 .position(|w| w == b"\r\n\r\n")
-                .map_or(raw.len(), |i| i + 4);
-            parsed_into(&mut message, &raw[..end], internal_date, account);
+                .and_then(|i| raw.get(..i + 4))
+                .unwrap_or(raw);
+            parsed_into(&mut message, header, internal_date, account);
             message.visible_text.clear();
             message.visible_folded = None;
             message.attachments.clear();

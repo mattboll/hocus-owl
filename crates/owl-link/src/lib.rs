@@ -15,6 +15,7 @@ mod names;
 pub mod reading;
 pub mod server;
 pub mod signatures;
+pub mod test_switch;
 pub mod window;
 
 pub use client::{CallError, Client, LinkError};

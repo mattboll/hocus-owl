@@ -5,6 +5,7 @@
 //! [`Hosted`] messages. Its input and output run on two tasks, so that a
 //! large load and a stream of tiles never wait on each other.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -41,24 +42,33 @@ pub enum Hosted {
     Gone,
 }
 
-/// Runs readers at `program`, one after the other, until `out` closes.
-pub async fn run(program: PathBuf, mut out: Sender<Hosted>) {
+/// Runs readers at `program` with `env` (`owl_reader::font_env`), one
+/// after the other, until `out` closes.
+pub async fn run(program: PathBuf, env: Vec<(String, OsString)>, mut out: Sender<Hosted>) {
     let mut wait = FIRST;
-    let mut said_refused = false;
+    // Its layer, said once for the window's life where it is less than
+    // an empty root, as the extractor's is.
+    let mut said_layer = false;
     loop {
         let started = Instant::now();
-        match Reader::start(&program).await {
+        match Reader::start_with(&program, &env).await {
             Ok(reader) => {
                 let isolation = reader.isolation();
-                if let Isolation::Refused { errno } = isolation
-                    && !said_refused
-                {
-                    said_refused = true;
-                    tracing::warn!(
-                        errno,
-                        "the system refuses the reader namespaces of its own: it runs without \
-                         them, with no network code and its cleaning step"
-                    );
+                if isolation != Isolation::Namespaces && !said_layer {
+                    said_layer = true;
+                    match isolation {
+                        Isolation::Landlock { errno, abi } => tracing::info!(
+                            errno,
+                            abi,
+                            "the system refuses the reader namespaces of its own: Landlock and \
+                             seccomp confine it instead"
+                        ),
+                        _ => tracing::warn!(
+                            confinement = ?isolation,
+                            "the system refuses the reader its confinement: it runs with the \
+                             user's files in reach, with no network code and its cleaning step"
+                        ),
+                    }
                 }
                 let pid = reader.id().unwrap_or_default();
                 let (mut requests, mut events, child) = reader.into_parts();

@@ -154,9 +154,10 @@ impl Due {
 }
 
 /// Reconnection's delays: doubling from the first to the ceiling, ±20%
-/// jitter, on the monotonic clock.
+/// jitter, on the monotonic clock. The account's: its sync, started again
+/// after a panic, waits as long (the background process).
 #[derive(Debug)]
-pub(super) struct Backoff {
+pub struct Backoff {
     pub(super) next: Duration,
     pub(super) first: Duration,
     pub(super) max: Duration,
@@ -164,7 +165,7 @@ pub(super) struct Backoff {
 }
 
 impl Backoff {
-    pub(super) fn new(sched: &Schedule) -> Backoff {
+    pub fn new(sched: &Schedule) -> Backoff {
         let seed = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0x9e37_79b9, |d| d.as_nanos() as u64)
@@ -178,7 +179,7 @@ impl Backoff {
     }
 
     /// The next delay, at least `at_least`.
-    pub(super) fn next(&mut self, at_least: Duration) -> Duration {
+    pub fn next(&mut self, at_least: Duration) -> Duration {
         // xorshift64: jitter needs no more.
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
@@ -189,7 +190,7 @@ impl Backoff {
         delay.max(at_least)
     }
 
-    pub(super) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         self.next = self.first;
     }
 }

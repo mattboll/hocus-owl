@@ -102,6 +102,8 @@ pub struct Desktop {
     pub downloads: Option<PathBuf>,
     /// `hocus-owl-reader`.
     pub reader: PathBuf,
+    /// Its variables, for the user's fonts (`owl_reader::font_env`).
+    pub reader_env: Vec<(String, std::ffi::OsString)>,
     /// Where remote images come from, after the user's gesture.
     pub web: Web,
     /// What the file chooser answers, for a test: `None` asks the
@@ -206,10 +208,13 @@ impl Relaunch {
                 let mut command = tokio::process::Command::new(&program);
                 command
                     .arg("--version")
-                    .env_remove(owl_link::TEST_VERSION)
                     .stdin(Stdio::null())
                     .stderr(Stdio::null())
                     .kill_on_drop(true);
+                // A test's switch, which only a debug build has.
+                if cfg!(debug_assertions) {
+                    command.env_remove(owl_link::TEST_VERSION);
+                }
                 let output =
                     tokio::time::timeout(std::time::Duration::from_secs(5), command.output())
                         .await
@@ -236,7 +241,10 @@ impl Relaunch {
             Relaunch::Exec(program) => {
                 tracing::info!(program = %program.display(), "running the new window in this one's place");
                 let mut command = std::process::Command::new(program);
-                command.args(args).env_remove(owl_link::TEST_VERSION);
+                command.args(args);
+                if cfg!(debug_assertions) {
+                    command.env_remove(owl_link::TEST_VERSION);
+                }
                 match token {
                     Some(token) => command.env(ACTIVATION_TOKEN, token),
                     None => command.env_remove(ACTIVATION_TOKEN),
@@ -272,6 +280,7 @@ impl Desktop {
             opener: Program::named("xdg-open", &[]),
             downloads,
             reader: crate::reader::process::beside_me(),
+            reader_env: owl_reader::font_env(|name| std::env::var_os(name)),
             web: Web::Http,
             chosen: None,
             relaunch: Relaunch::mine(),
@@ -289,6 +298,7 @@ impl Desktop {
             opener: Program::named("/nonexistent/xdg-open", &[]),
             downloads: None,
             reader: PathBuf::from("/nonexistent/hocus-owl-reader"),
+            reader_env: Vec::new(),
             web: Web::Fake(FakeWeb::new(|_| None)),
             chosen: Some(Vec::new()),
             relaunch: Relaunch::Fake(Arc::default()),

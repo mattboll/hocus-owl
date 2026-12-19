@@ -1,5 +1,5 @@
-//! The reader process's side (decision 0003, section 6): it enters its
-//! namespaces, sets its fonts up, says `ready`, then serves the window's
+//! The reader process's side (decision 0003, section 6): it confines
+//! itself (owl-confine), sets its fonts up, says `ready`, then serves the window's
 //! requests one at a time on its standard input and output. A mail the
 //! engine fails on (Blitz is beta: it panics) is dropped and answered with
 //! an error; the process goes on.
@@ -9,6 +9,7 @@ mod clean;
 mod colour;
 mod doc;
 mod fold;
+mod font_files;
 mod fonts;
 mod inspect;
 mod normal;
@@ -40,34 +41,66 @@ const TEXT_COLUMNS: usize = 400;
 /// What stands for a domain in the window's words after a deceptive link.
 const DOMAIN: &str = "{domain}";
 
-/// Enters new user and network namespaces: no network, not even loopback.
-/// Called first, while the process has one thread (unshare refuses a
-/// user namespace to a threaded process).
-#[cfg(target_os = "linux")]
-fn enter_namespaces() -> Isolation {
-    // SAFETY: a system call on the calling process, no pointer passed.
-    let entered = unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) };
-    if entered == 0 {
-        Isolation::Namespaces
-    } else {
-        Isolation::Refused {
-            errno: io::Error::last_os_error().raw_os_error().unwrap_or(0),
-        }
+/// Confines the process (owl-confine): an empty root holding the fonts
+/// only, else Landlock over them; no socket. Called first, while the
+/// process has one thread (the kernel refuses a user namespace to a
+/// threaded process), before the first byte of a mail is read.
+fn confine() -> Isolation {
+    let read_only = font_files::read_only();
+    let read_only: Vec<&str> = read_only.iter().map(String::as_str).collect();
+    isolation(owl_confine::enter(&read_only))
+}
+
+fn isolation(layer: owl_confine::Layer) -> Isolation {
+    match layer {
+        owl_confine::Layer::EmptyRoot => Isolation::Namespaces,
+        owl_confine::Layer::Landlock { errno, abi } => Isolation::Landlock { errno, abi },
+        owl_confine::Layer::Refused { errno, .. } => Isolation::Refused { errno },
     }
 }
 
-/// No namespaces elsewhere: told as a refusal, as on a Linux that forbids
-/// them (macOS's `sandbox_init`, docs/spikes/14-macos.md).
-#[cfg(not(target_os = "linux"))]
-fn enter_namespaces() -> Isolation {
-    Isolation::Refused {
-        errno: libc::ENOSYS,
+/// An HTML mail's page as Blitz is given it, cleaned, in the light theme,
+/// for a body `width` wide; its doctype is the one that puts a browser in
+/// the mail's mode, where the passes stand in for that mode
+/// (`quirks`). The reference mails' boxes are measured in a browser on
+/// it (`examples/reference-page.rs`, `tests/reference/measure.py`): their
+/// test then compares Blitz and the passes with a browser on the same
+/// page, whatever the cleaning does.
+///
+/// One declaration differs: the card's `overflow-wrap: anywhere`
+/// (CONT-60) is `break-word` there. Both break a word too long for its
+/// line; `anywhere` also lets a browser narrow a column to a letter,
+/// which the widths pass (`tables`) undoes for Blitz: a cell as wide as
+/// its widest word is what `break-word` gives.
+pub fn reference_page(html: &str, width: u32) -> String {
+    let cleaned = clean::clean(html, &HashMap::new(), &HashMap::new());
+    let page = clean::page(&cleaned, Theme::Light, width).replacen(
+        "overflow-wrap:anywhere",
+        "overflow-wrap:break-word",
+        1,
+    );
+    let rest = page.strip_prefix("<!doctype html>").unwrap_or(&page);
+    match cleaned.mode {
+        Mode::Standards => page,
+        Mode::LimitedQuirks => format!(
+            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" \
+             \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">{rest}"
+        ),
+        Mode::Quirks => rest.to_owned(),
     }
+}
+
+/// The confinement probe (owl-confine's `probe`), with the reader's
+/// folders; its own line says what fonts it found, confined.
+pub fn probe(args: impl Iterator<Item = String>) -> ExitCode {
+    let read_only = font_files::read_only();
+    let read_only: Vec<&str> = read_only.iter().map(String::as_str).collect();
+    owl_confine::probe(args, &read_only, fonts::probe)
 }
 
 /// Runs the reader until its input ends.
 pub fn serve() -> ExitCode {
-    let isolation = enter_namespaces();
+    let isolation = confine();
     // A panic is the engine's, on one mail: answered, never printed (its
     // message could quote the mail).
     std::panic::set_hook(Box::new(|_| {}));

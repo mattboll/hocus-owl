@@ -41,8 +41,7 @@ pub const TEST_VERSION: &str = "OWL_TEST_VERSION";
 /// The version this program says: [`VERSION`], or the test's.
 pub fn version() -> &'static str {
     static SAID: LazyLock<String> = LazyLock::new(|| {
-        std::env::var(TEST_VERSION)
-            .ok()
+        crate::test_switch::var(TEST_VERSION)
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| VERSION.to_owned())
     });

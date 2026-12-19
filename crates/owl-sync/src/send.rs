@@ -710,7 +710,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             let delta = gmail_delta(&attribute, !remove);
             let members: Vec<usize> = members
                 .into_iter()
-                .filter(|i| runs[*i].result.is_none())
+                .filter(|&i| runs.get(i).is_some_and(|run| run.result.is_none()))
                 .collect();
             if members.is_empty() {
                 continue;
@@ -736,13 +736,15 @@ impl<'s, S: Storage> Sender<'s, S> {
         // Each member at its place: the mailbox to select, its UID there.
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
-            let at = place_for(&runs[i], pass.server);
-            match at {
+            let Some(run) = run_at(runs, i) else {
+                continue;
+            };
+            match place_for(run, pass.server) {
                 Some(uid) => by_mailbox
                     .entry(uid.mailbox.clone())
                     .or_default()
                     .push((i, uid)),
-                None => runs[i].want.remove(attribute).map_or((), drop),
+                None => run.want.remove(attribute).map_or((), drop),
             }
         }
         for (mailbox, members) in by_mailbox {
@@ -766,14 +768,16 @@ impl<'s, S: Storage> Sender<'s, S> {
         let server = pass.server;
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
         let since = (pass.undo && server.condstore)
-            .then(|| chunk.iter().filter_map(|(i, _)| runs[*i].modseq).max())
+            .then(|| chunk.iter().filter_map(|&(i, _)| runs.get(i)?.modseq).max())
             .flatten();
         match session.uid_store(&uids, delta, since).await {
             Ok(stored) => {
                 for (i, at) in chunk {
-                    if !stored.modified.contains(&at.uid.get()) {
-                        runs[*i].applied = true;
-                        runs[*i].sent_to = Some(at.clone());
+                    if !stored.modified.contains(&at.uid.get())
+                        && let Some(run) = run_at(runs, *i)
+                    {
+                        run.applied = true;
+                        run.sent_to = Some(at.clone());
                     }
                 }
                 take_answers(runs, chunk, &stored.fetched);
@@ -802,7 +806,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                     Ok(())
                 }
                 Failure::Refused(words) => {
-                    runs[chunk[0].0].result = Some(TargetResult::Refused(words));
+                    refuse_all(runs, chunk.iter().map(|&(i, _)| i), &words);
                     Ok(())
                 }
                 other => Err(self.stop(other, true)),
@@ -842,36 +846,40 @@ impl<'s, S: Storage> Sender<'s, S> {
             .map_err(|e| self.stop(failure(e, None), true))?;
         let mut still = Vec::new();
         for (i, at) in &again {
-            let Some(f) = fetched.iter().find(|f| f.uid == at.uid.get()) else {
+            let (Some(f), Some(run)) = (
+                fetched.iter().find(|f| f.uid == at.uid.get()),
+                run_at(runs, *i),
+            ) else {
                 continue;
             };
             let now = now_of(f, server.gmail, at);
-            runs[*i].modseq = now.modseq;
+            run.modseq = now.modseq;
             let ours = attribute_of(delta).is_some_and(|(attribute, value)| {
-                runs[*i]
-                    .before
+                run.before
                     .get(&attribute)
                     .is_some_and(|was| now.get(&attribute) == *was && value != *was)
             });
             if ours {
                 still.push((*i, at.clone()));
             } else {
-                runs[*i].answer.flags.clone_from(&now.flags);
-                runs[*i].answer.labels.clone_from(&now.labels);
-                runs[*i].answer.modseq = now.read_at.clone().zip(now.modseq);
+                run.answer.flags.clone_from(&now.flags);
+                run.answer.labels.clone_from(&now.labels);
+                run.answer.modseq = now.read_at.clone().zip(now.modseq);
             }
         }
         if still.is_empty() {
             return Ok(());
         }
         let uids: Vec<u32> = still.iter().map(|(_, u)| u.uid.get()).collect();
-        let since = still.iter().filter_map(|(i, _)| runs[*i].modseq).max();
+        let since = still.iter().filter_map(|&(i, _)| runs.get(i)?.modseq).max();
         match session.uid_store(&uids, delta, since).await {
             Ok(stored) => {
                 for (i, at) in &still {
-                    if !stored.modified.contains(&at.uid.get()) {
-                        runs[*i].applied = true;
-                        runs[*i].sent_to = Some(at.clone());
+                    if !stored.modified.contains(&at.uid.get())
+                        && let Some(run) = run_at(runs, *i)
+                    {
+                        run.applied = true;
+                        run.sent_to = Some(at.clone());
                     }
                 }
                 take_answers(runs, &still, &stored.fetched);
@@ -879,9 +887,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             }
             Err(e) => match failure(e, session.said()) {
                 Failure::Refused(words) => {
-                    for (i, _) in &still {
-                        runs[*i].result = Some(TargetResult::Refused(words.clone()));
-                    }
+                    refuse_all(runs, still.iter().map(|&(i, _)| i), &words);
                     Ok(())
                 }
                 other => Err(self.stop(other, true)),
@@ -955,7 +961,7 @@ impl<'s, S: Storage> Sender<'s, S> {
         for (dest, members) in moving {
             let members: Vec<usize> = members
                 .into_iter()
-                .filter(|i| runs[*i].result.is_none())
+                .filter(|&i| runs.get(i).is_some_and(|run| run.result.is_none()))
                 .collect();
             if members.is_empty() {
                 continue;
@@ -979,11 +985,11 @@ impl<'s, S: Storage> Sender<'s, S> {
                 Dest::Later(label) => match self.later_folder(session, label).await? {
                     Some(wire) => wire,
                     None => {
-                        for i in &members {
-                            runs[*i].result = Some(TargetResult::Refused(
-                                "Hocus Owl cannot name this day's folder on this server".to_owned(),
-                            ));
-                        }
+                        refuse_all(
+                            runs,
+                            members.iter().copied(),
+                            "Hocus Owl cannot name this day's folder on this server",
+                        );
                         continue;
                     }
                 },
@@ -1088,19 +1094,19 @@ impl<'s, S: Storage> Sender<'s, S> {
         to: &str,
     ) -> Result<(), Stop> {
         if !pass.server.uidplus {
-            for &i in members {
-                runs[i].result = Some(TargetResult::Refused(NO_UIDPLUS.to_owned()));
-            }
+            refuse_all(runs, members.iter().copied(), NO_UIDPLUS);
             return Ok(());
         }
         let mut by_mailbox: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
         for &i in members {
+            let Some(run) = run_at(runs, i) else {
+                continue;
+            };
             // From the inbox first, else the folder it is in (the archive,
             // a Plus tard day's), never where it goes.
             let from = {
                 let places = || {
-                    runs[i]
-                        .places
+                    run.places
                         .iter()
                         .filter(|p| folder(p) && p.uid.mailbox != to)
                 };
@@ -1112,7 +1118,7 @@ impl<'s, S: Storage> Sender<'s, S> {
                     .or_default()
                     .push((i, p.uid.clone())),
                 // Not where it had to be: the phone moved it (SYNC-05).
-                None => runs[i]
+                None => run
                     .want
                     .retain(|a, _| !matches!(a, Attribute::Inbox) && !is_later(a)),
             }
@@ -1122,10 +1128,12 @@ impl<'s, S: Storage> Sender<'s, S> {
             for chunk in members.chunks(CHUNK) {
                 // Copies already made and kept (a stop after the copy):
                 // only the end of the move is left for those.
-                let (copied, fresh): (Members, Members) = chunk
-                    .iter()
-                    .cloned()
-                    .partition(|(i, _)| runs[*i].copied.as_ref().is_some_and(|c| c.mailbox == to));
+                let (copied, fresh): (Members, Members) =
+                    chunk.iter().cloned().partition(|&(i, _)| {
+                        runs.get(i)
+                            .and_then(|run| run.copied.as_ref())
+                            .is_some_and(|c| c.mailbox == to)
+                    });
                 if !fresh.is_empty() {
                     self.move_chunk(session, pass, runs, &fresh, to).await?;
                 }
@@ -1157,9 +1165,7 @@ impl<'s, S: Storage> Sender<'s, S> {
             Err(e) => {
                 return match failure(e, session.said()) {
                     Failure::Refused(words) => {
-                        for (i, _) in chunk {
-                            runs[*i].result = Some(TargetResult::Refused(words.clone()));
-                        }
+                        refuse_all(runs, chunk.iter().map(|&(i, _)| i), &words);
                         Ok(())
                     }
                     other => Err(self.stop(other, true)),
@@ -1185,7 +1191,9 @@ impl<'s, S: Storage> Sender<'s, S> {
         };
         if server.moves {
             for (i, from) in chunk {
-                let run = &mut runs[*i];
+                let Some(run) = run_at(runs, *i) else {
+                    continue;
+                };
                 run.applied = true;
                 run.answer.moved = Some((from.clone(), dest(from.uid.get())));
                 run.sent_to = Some(from.clone());
@@ -1198,14 +1206,17 @@ impl<'s, S: Storage> Sender<'s, S> {
         let mut copied = Vec::new();
         let mut kept = Vec::new();
         for (i, from) in chunk {
+            let Some(run) = run_at(runs, *i) else {
+                continue;
+            };
             match dest(from.uid.get()) {
                 Some(d) => {
-                    runs[*i].copied = Some(d.clone());
-                    kept.push((runs[*i].message, d));
+                    run.copied = Some(d.clone());
+                    kept.push((run.message, d));
                     copied.push((*i, from.clone()));
                 }
                 None => {
-                    runs[*i].result = Some(TargetResult::Refused(NO_COPYUID.to_owned()));
+                    run.result = Some(TargetResult::Refused(NO_COPYUID.to_owned()));
                 }
             }
         }
@@ -1229,16 +1240,16 @@ impl<'s, S: Storage> Sender<'s, S> {
         if let Err(e) = session.uid_expunge(&uids).await {
             return match failure(e, session.said()) {
                 Failure::Refused(words) => {
-                    for (i, _) in chunk {
-                        runs[*i].result = Some(TargetResult::Refused(words.clone()));
-                    }
+                    refuse_all(runs, chunk.iter().map(|&(i, _)| i), &words);
                     Ok(())
                 }
                 other => Err(self.stop(other, true)),
             };
         }
         for (i, from) in chunk {
-            let run = &mut runs[*i];
+            let Some(run) = run_at(runs, *i) else {
+                continue;
+            };
             run.applied = true;
             run.answer.moved = Some((from.clone(), run.copied.clone()));
             run.sent_to = Some(from.clone());
@@ -1386,13 +1397,37 @@ fn attribute_of(delta: &Delta) -> Option<(Attribute, bool)> {
     }
 }
 
+/// The run a member names. Its index comes from the same runs, so it is
+/// always there: one missing would be a bug, said once here, its member
+/// skipped rather than the record's other targets.
+fn run_at(runs: &mut [Run], i: usize) -> Option<&mut Run> {
+    let len = runs.len();
+    let run = runs.get_mut(i);
+    if run.is_none() {
+        tracing::warn!(index = i, runs = len, "a member names no run: skipped");
+    }
+    run
+}
+
+/// Each of `members` refused, the server's words (or ours) given.
+fn refuse_all(runs: &mut [Run], members: impl IntoIterator<Item = usize>, words: &str) {
+    for i in members {
+        if let Some(run) = run_at(runs, i) {
+            run.result = Some(TargetResult::Refused(words.to_owned()));
+        }
+    }
+}
+
 /// A `STORE`'s untagged answers, as the server's word on each member.
 fn take_answers(runs: &mut [Run], chunk: &[(usize, Uid)], fetched: &[Fetched]) {
     for f in fetched {
-        let Some((i, at)) = chunk.iter().find(|(_, at)| at.uid.get() == f.uid) else {
+        let Some((run, at)) = chunk
+            .iter()
+            .find(|(_, at)| at.uid.get() == f.uid)
+            .and_then(|(i, at)| Some((run_at(runs, *i)?, at)))
+        else {
             continue;
         };
-        let run = &mut runs[*i];
         if f.flags.is_some() {
             run.answer.flags.clone_from(&f.flags);
         }

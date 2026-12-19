@@ -154,50 +154,45 @@ fn search_all(
         });
     }
     // Newest first across accounts; within one, the store's order.
-    let mut merged: Vec<(usize, usize)> = pages
+    let mut merged: Vec<(usize, usize, _)> = pages
         .iter()
         .enumerate()
-        .flat_map(|(p, page)| (0..page.results.page.len()).map(move |k| (p, k)))
+        .flat_map(|(p, page)| {
+            page.results
+                .page
+                .iter()
+                .enumerate()
+                .map(move |(k, c)| (p, k, &c.date))
+        })
         .collect();
-    merged.sort_by(|a, b| {
-        let ca = &pages[a.0].results.page[a.1];
-        let cb = &pages[b.0].results.page[b.1];
-        cb.date
-            .cmp(&ca.date)
-            .then(a.0.cmp(&b.0))
-            .then(a.1.cmp(&b.1))
-    });
+    merged.sort_by(|a, b| b.2.cmp(a.2).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1)));
     merged.truncate(limit as usize);
-    let mut taken = vec![0usize; pages.len()];
-    for (p, _) in &merged {
-        taken[*p] += 1;
-    }
     let mut next: BTreeMap<AccountId, Standing> = BTreeMap::new();
     let mut more = false;
     let mut shaped: HashMap<(usize, usize), Found> = HashMap::new();
     for (p, page) in pages.iter().enumerate() {
         let results = &page.results;
-        let k = taken[p];
+        // The merged page takes each account's first `k`.
+        let k = merged.iter().filter(|m| m.0 == p).count();
+        let taken = results.page.get(..k).unwrap_or_default();
         let standing = if k == results.page.len() {
             Standing::from(results.next)
-        } else if k == 0 {
-            Standing::At(page.cursor.unwrap_or(Cursor::start(results.snapshot)))
+        } else if let Some(last) = taken.last() {
+            Standing::At(Cursor::after(results.snapshot, last))
         } else {
-            Standing::At(Cursor::after(results.snapshot, &results.page[k - 1]))
+            Standing::At(page.cursor.unwrap_or(Cursor::start(results.snapshot)))
         };
         more |= standing != Standing::Done;
         next.insert(page.target.id().clone(), standing);
-        let found = shape_results(
-            &page.reader,
-            page.target,
-            &results.page[..k],
-            results.snapshot,
-        )?;
+        let found = shape_results(&page.reader, page.target, taken, results.snapshot)?;
         for (j, f) in found.into_iter().enumerate() {
             shaped.insert((p, j), f);
         }
     }
-    let conversations = merged.iter().filter_map(|key| shaped.remove(key)).collect();
+    let conversations = merged
+        .iter()
+        .filter_map(|&(p, k, _)| shaped.remove(&(p, k)))
+        .collect();
     Ok(SearchAnswer {
         note: NOTE.to_owned(),
         account: "all".to_owned(),

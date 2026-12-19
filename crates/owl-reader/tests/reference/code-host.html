@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[forge/owlet] A comment on pull request #812</title>
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff">
+<table align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:544px;margin:0 auto">
+<tr>
+<td align="center" style="padding:16px">
+<table align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:768px;margin:0 auto">
+<tr>
+<td align="center" style="padding:0">
+<table cellpadding="0" cellspacing="0"><tr><td height="16" style="padding:0"></td></tr></table>
+<table align="left" width="100%" cellpadding="0" cellspacing="0">
+<tr>
+<td align="left" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1f2328"><strong>sam-example</strong> commented on this pull request.</td>
+</tr>
+</table>
+<table cellpadding="0" cellspacing="0"><tr><td height="16" style="padding:0"></td></tr></table>
+<table width="100%" cellpadding="0" cellspacing="0">
+<tr>
+<td style="display:block;padding:8px 12px;border:1px solid #d1d9e0;border-radius:6px;background-color:#f6f8fa;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:12px;line-height:20px;color:#1f2328;text-align:left">src/parse.rs line 41</td>
+</tr>
+</table>
+<p style="margin:12px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1f2328;text-align:left">This loop stops at the first empty line, so a header folded over two lines loses its second half. Could it read until the next field name instead?</p>
+<pre style="margin:0 0 16px;padding:12px;background-color:#f6f8fa;border-radius:6px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:12px;line-height:1.45;color:#1f2328;text-align:left">while let Some(line) = lines.next() {
+    if line.is_empty() { break; }
+}</pre>
+<table cellpadding="0" cellspacing="0" style="margin:0 auto">
+<tr>
+<td style="padding:6px 16px;border-radius:6px;background-color:#1f883d;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:bold"><a href="https://forge.example/owlet/pull/812#comment-3" style="color:#ffffff;text-decoration:none">View it on Forge</a></td>
+</tr>
+</table>
+<table cellpadding="0" cellspacing="0"><tr><td height="16" style="padding:0"></td></tr></table>
+<p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#59636e;text-align:center">You are receiving this because you were mentioned. Reply to this email directly or view it on Forge.</p>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>
+<!-- A code host's notification (`<!DOCTYPE html>`): tables centred by
+     `max-width` and `margin:0 auto`, spacer tables of a 16 px cell, a
+     table floated by align="left" at the whole width of its cell, a cell
+     made `display:block`, the system font stack (Helvetica, then Arial),
+     monospace text in Liberation Mono, a `<pre>`, a button of a cell.
+     Passes: tables (a cell made a block, a float as wide as its cell),
+     normal.
+     Measured: commented on this | src/parse.rs | This loop stops | while let Some | View it on Forge | You are receiving -->

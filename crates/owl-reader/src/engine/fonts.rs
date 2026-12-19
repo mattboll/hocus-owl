@@ -1,4 +1,6 @@
-//! The engine's fonts: the system's (the only files the reader opens), ours,
+//! The engine's fonts: the system's and the user's (the only files the
+//! reader opens, the only ones its confinement leaves it, `font_files`),
+//! ours,
 //! and metric-compatible aliases (spike 4): a mail's Arial and Helvetica are
 //! drawn in Liberation Sans, else in our sans, never in whatever is wider.
 //! Built once at start, before the first mail; each mail clones it.
@@ -18,6 +20,40 @@ use crate::fonts::{LITERATA_ITALIC, LITERATA_REGULAR, MANROPE_BOLD, MANROPE_REGU
 /// systems only, and lands here on Helvetica (#216). fontconfig gives it
 /// Nimbus Sans, of the same metrics, which Vello draws softer.
 const ALIASED: [&str; 3] = ["Arial", "Helvetica", "Helvetica Neue"];
+
+/// For the confinement probe: `system_fonts FAMILIES LOADED`, the
+/// families fontconfig lists (the system's and the user's) and how many of
+/// them have a face that loads; then `loaded_families NAME|NAME…`.
+pub fn probe() -> Vec<String> {
+    let mut source_cache = SourceCache::new_shared();
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: true,
+    });
+    let names: Vec<String> = collection.family_names().map(str::to_owned).collect();
+    let loaded: Vec<&String> = names
+        .iter()
+        .filter(|name| {
+            collection.family_by_name(name).is_some_and(|family| {
+                family
+                    .fonts()
+                    .iter()
+                    .any(|font| font.load(Some(&mut source_cache)).is_some())
+            })
+        })
+        .collect();
+    vec![
+        format!("system_fonts {} {}", names.len(), loaded.len()),
+        format!(
+            "loaded_families {}",
+            loaded
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join("|")
+        ),
+    ]
+}
 
 fn blob(bytes: &'static [u8]) -> Blob<u8> {
     Blob::new(Arc::new(bytes))

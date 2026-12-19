@@ -9,6 +9,12 @@
 //! Such a cell is widened to the widest word of its column, measured on
 //! the laid-out lines, up to `LONGEST_WORD`: past it, a run of characters
 //! is a token (an address, a reference), which `anywhere` still breaks.
+//!
+//! Upstream (searched 2026-12-19, open, `main` still reads the first
+//! row's length width as a fixed column): the width as a least,
+//! https://github.com/DioxusLabs/blitz/pull/1345; widths from any row,
+//! https://github.com/DioxusLabs/blitz/pull/1387; Chromium's column
+//! sizing, https://github.com/DioxusLabs/blitz/pull/1700.
 
 use blitz_dom::{BaseDocument, CopyStyleGetters as _, Node, NodeId, local_name};
 use parley::PositionedLayoutItem;

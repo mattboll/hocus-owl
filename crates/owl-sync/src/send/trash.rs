@@ -32,7 +32,7 @@ use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 
 use super::{
     ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Pass, Run, Sender, Server, Stop, failure,
-    fetch_in, now_of,
+    fetch_in, now_of, refuse_all, run_at,
 };
 use crate::storage::Storage;
 
@@ -181,13 +181,13 @@ impl<S: Storage> Sender<'_, S> {
 
         let mut moves: BTreeMap<(String, String), Vec<(usize, Uid)>> = BTreeMap::new();
         let mut ends: BTreeMap<String, Vec<(usize, Uid)>> = BTreeMap::new();
-        for (i, leave) in leave.into_iter().enumerate() {
-            if runs[i].result.is_some() {
+        for (i, (leave, (run, dest))) in leave.into_iter().zip(runs.iter().zip(&to)).enumerate() {
+            if run.result.is_some() {
                 continue;
             }
             match leave {
                 Leave::Move(from) => moves
-                    .entry((from.mailbox.clone(), to[i].clone()))
+                    .entry((from.mailbox.clone(), dest.clone()))
                     .or_default()
                     .push((i, from)),
                 Leave::End(from) => ends
@@ -218,10 +218,12 @@ impl<S: Storage> Sender<'_, S> {
         // Out of Gmail's Trash: its place in All Mail, then its labels back.
         let members: Vec<(usize, Option<Uid>, Option<GmMsgId>)> = moved
             .into_iter()
-            .filter(|i| runs[*i].result.is_none() && runs[*i].applied)
-            .map(|i| {
-                let at = runs[i].answer.moved.as_ref().and_then(|(_, to)| to.clone());
-                (i, at, gm.get(&runs[i].message).copied().flatten())
+            .filter_map(|i| {
+                let run = runs
+                    .get(i)
+                    .filter(|run| run.result.is_none() && run.applied)?;
+                let at = run.answer.moved.as_ref().and_then(|(_, to)| to.clone());
+                Some((i, at, gm.get(&run.message).copied().flatten()))
             })
             .collect();
         let all = sides.all.unwrap_or_default();
@@ -233,13 +235,16 @@ impl<S: Storage> Sender<'_, S> {
                 .map_err(|f| self.stop(f, true))?
         };
         for (i, _, was) in &members {
+            let Some(run) = run_at(runs, *i) else {
+                continue;
+            };
             match found.get(i) {
                 Some((at, fetched)) => {
-                    self.settled_in_all_mail(&mut runs[*i], &sides, at, fetched, *was)
+                    self.settled_in_all_mail(run, &sides, at, fetched, *was)
                         .await?;
                 }
                 None => {
-                    runs[*i].result = Some(TargetResult::Refused(
+                    run.result = Some(TargetResult::Refused(
                         "Gmail did not say where it put this message back: its labels were \
                          not put back"
                             .to_owned(),
@@ -347,12 +352,12 @@ impl<S: Storage> Sender<'_, S> {
         // where they go.
         let mut there: HashMap<LocalId, (Uid, Now)> = HashMap::new();
         let mut gmail_back: Vec<(usize, Option<Uid>, Option<GmMsgId>)> = Vec::new();
-        for (i, run) in runs.iter().enumerate() {
+        for (i, (run, dest)) in runs.iter().zip(to).enumerate() {
             if run.result.is_some() {
                 continue;
             }
             let copied = run.copied.clone().filter(|c| {
-                c.mailbox == to[i]
+                c.mailbox == *dest
                     || (gmail && !sides.into && Some(c.mailbox.as_str()) == sides.all)
             });
             let was = gm.get(&run.message).copied().flatten();
@@ -385,7 +390,7 @@ impl<S: Storage> Sender<'_, S> {
             let Some(criteria) = identity(gmail, was, run) else {
                 continue;
             };
-            if let Some(found) = find_one(session, &to[i], &criteria, &items, gmail).await? {
+            if let Some(found) = find_one(session, dest, &criteria, &items, gmail).await? {
                 there.insert(run.message, found);
             }
         }
@@ -393,14 +398,14 @@ impl<S: Storage> Sender<'_, S> {
             let all = sides.all.unwrap_or_default();
             let found = self.in_all_mail(session, all, &gmail_back).await?;
             for (i, _, _) in &gmail_back {
-                if let Some((at, fetched)) = found.get(i) {
-                    there.insert(runs[*i].message, (at.clone(), now_of(fetched, true, at)));
+                if let (Some((at, fetched)), Some(run)) = (found.get(i), runs.get(*i)) {
+                    there.insert(run.message, (at.clone(), now_of(fetched, true, at)));
                 }
             }
         }
 
         let mut leave = vec![Leave::Nothing; runs.len()];
-        for (i, run) in runs.iter_mut().enumerate() {
+        for ((run, leave), dest) in runs.iter_mut().zip(leave.iter_mut()).zip(to) {
             if run.result.is_some() {
                 continue;
             }
@@ -409,13 +414,13 @@ impl<S: Storage> Sender<'_, S> {
             let leaving = |now: &Now| {
                 now.at
                     .iter()
-                    .find(|u| (u.mailbox == sides.bin) != sides.into && u.mailbox != to[i])
+                    .find(|u| (u.mailbox == sides.bin) != sides.into && u.mailbox != *dest)
                     .cloned()
             };
             let (mut now, went) = match (at_here, at_there) {
                 (Some(now), None) => {
                     if let Some(from) = leaving(&now) {
-                        leave[i] = Leave::Move(from);
+                        *leave = Leave::Move(from);
                     }
                     (now, None)
                 }
@@ -423,7 +428,7 @@ impl<S: Storage> Sender<'_, S> {
                 (Some(now), Some((copy, _))) if !sides.moves && !gmail => {
                     if let Some(from) = leaving(&now) {
                         run.copied = Some(copy);
-                        leave[i] = Leave::End(from);
+                        *leave = Leave::End(from);
                     }
                     (now, None)
                 }
@@ -472,7 +477,7 @@ impl<S: Storage> Sender<'_, S> {
             }
             run.answer.flags.clone_from(&now.flags);
             run.want.remove(&sides.attribute);
-            if !matches!(leave[i], Leave::Nothing) {
+            if !matches!(leave, Leave::Nothing) {
                 // The move does what it sets: the Trash, and on Gmail a
                 // place in the inbox taken away and the labels, which the
                 // store stops showing though Gmail keeps them (spike 6).
@@ -515,9 +520,7 @@ impl<S: Storage> Sender<'_, S> {
             Err(e) => {
                 return match failure(e, session.said()) {
                     Failure::Refused(words) => {
-                        for (i, _) in chunk {
-                            runs[*i].result = Some(TargetResult::Refused(words.clone()));
-                        }
+                        refuse_all(runs, chunk.iter().map(|&(i, _)| i), &words);
                         Ok(())
                     }
                     other => Err(self.stop(other, true)),
@@ -544,7 +547,9 @@ impl<S: Storage> Sender<'_, S> {
         let mut kept = Vec::new();
         let mut copied = Vec::new();
         for (i, from) in chunk {
-            let run = &mut runs[*i];
+            let Some(run) = run_at(runs, *i) else {
+                continue;
+            };
             let d = dest(from.uid.get());
             if let Some(d) = &d {
                 kept.push((run.message, d.clone()));
@@ -568,7 +573,9 @@ impl<S: Storage> Sender<'_, S> {
         if !copied.is_empty() {
             self.end_move(session, pass, runs, &copied).await?;
             for (i, _) in &copied {
-                runs[*i].want.clear();
+                if let Some(run) = run_at(runs, *i) {
+                    run.want.clear();
+                }
             }
         }
         Ok(())

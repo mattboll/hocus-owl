@@ -284,14 +284,16 @@ fn trimmed(ids: Vec<String>) -> Vec<String> {
     let mut room = REFERENCES_LINE - NAME;
     let mut kept = Vec::new();
     for i in order {
-        let Some(left) = room.checked_sub(cost(&ids[i])) else {
+        let Some(left) = ids.get(i).and_then(|id| room.checked_sub(cost(id))) else {
             break;
         };
         room = left;
         kept.push(i);
     }
     kept.sort_unstable();
-    kept.into_iter().map(|i| ids[i].clone()).collect()
+    kept.into_iter()
+        .filter_map(|i| ids.get(i).cloned())
+        .collect()
 }
 
 #[cfg(test)]

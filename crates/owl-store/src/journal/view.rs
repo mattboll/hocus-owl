@@ -25,6 +25,15 @@ pub struct View {
     pub pending: Option<Pending>,
 }
 
+impl View {
+    /// Both on the same side of the Trash and of Spam: a conversation
+    /// half in either is shown by each side's mail apart (triage.md,
+    /// section 11, item 6; spam.md, section 3).
+    pub(crate) fn beside(&self, other: &View) -> bool {
+        self.trashed == other.trashed && self.spam == other.spam
+    }
+}
+
 /// Where a message's newest gesture not done is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pending {

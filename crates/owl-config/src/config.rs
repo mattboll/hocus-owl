@@ -510,13 +510,13 @@ impl Config {
         })
     }
 
-    pub(crate) fn to_text(&self) -> String {
+    pub(crate) fn to_text(&self) -> Result<String, toml::ser::Error> {
         let out = FileOut {
             version: VERSION,
             agents: &self.agents,
             window: &self.window,
             account: &self.accounts,
         };
-        toml::to_string_pretty(&out).expect("a configuration always serialises")
+        toml::to_string_pretty(&out)
     }
 }

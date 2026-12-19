@@ -51,6 +51,10 @@ pub struct Upload {
     /// The server version this one replaces, and what tells what the
     /// sender finds in its place or beside it.
     pub lineage: Lineage,
+    /// Recorded while the draft was in step with its base: the record only
+    /// reads Drafts, a draft written elsewhere come beside ours (#235). It
+    /// appends nothing, whatever it finds: ours is there, unchanged (#283).
+    pub in_step: bool,
 }
 
 /// What the base's reading needs of a draft: before an upload, and with
@@ -68,12 +72,11 @@ pub struct Lineage {
     /// Every version's Message-ID, ours or taken: a new message's
     /// conversation is what names one of them.
     pub known: Vec<String>,
-    /// Nothing written in it: no text, no file. Beside a draft written
+    /// Nothing written in it since its opening ([`super::NOTHING_WRITTEN`],
+    /// the rule of a draft that is never kept, #274): a reply's quote, a
+    /// forward's own files are not written. Beside a draft written
     /// elsewhere in its conversation, such a draft yields; a written one
-    /// raises the conflict (section 4's table, #235). Not the rule of a
-    /// draft that is never kept ([`super::EMPTY`], #274), which reads what
-    /// the opening put and what the user added: a reply still as it opened
-    /// is empty by that one, and written by this one, for its quote.
+    /// raises the conflict (section 4's table, #235, #283).
     pub nothing_written: bool,
 }
 
@@ -275,9 +278,9 @@ fn lineage(db: &Connection, draft: DraftId) -> Result<Lineage, StoreError> {
             &format!(
                 "SELECT base_gm_msgid, base_mailbox, base_uidvalidity, base_uid,
                         changed_since_base, in_reply_to, {THREAD},
-                        trim(text, char(9, 10, 13, 32)) = '' AND NOT EXISTS (
-                            SELECT 1 FROM draft_attachments a WHERE a.draft = d.id)
-                 FROM drafts d WHERE d.id = ?1"
+                        d.id IN (SELECT id FROM drafts WHERE {nothing_written})
+                 FROM drafts d WHERE d.id = ?1",
+                nothing_written = super::NOTHING_WRITTEN
             ),
             params![draft.0],
             |r| {
@@ -442,6 +445,18 @@ impl Store {
             params![record.0, marker],
         )
         .map_err(err("keeping an upload's marker"))?;
+        // In step with its base, the draft is due only to read Drafts, a
+        // draft written elsewhere come beside it (#235): its version holds
+        // nothing the server's does not, and is never appended (#283).
+        tx.execute(
+            "UPDATE journal SET args = json_set(args, '$.in_step', json('true'))
+             WHERE id = ?1 AND EXISTS (
+                 SELECT 1 FROM drafts d
+                 WHERE d.id = ?2 AND d.changed_since_base = 0
+                   AND (d.base_gm_msgid IS NOT NULL OR d.base_uid IS NOT NULL))",
+            params![record.0, draft.0],
+        )
+        .map_err(err("keeping an upload's reading"))?;
         let number = insert_version(
             &tx,
             draft,
@@ -503,11 +518,12 @@ impl Store {
             )
             .optional()
             .map_err(err("reading an upload's version"))?;
-        let kind: String = tx
+        let (kind, in_step): (String, bool) = tx
             .query_row(
-                "SELECT kind FROM journal WHERE id = ?1",
+                "SELECT kind, coalesce(json_extract(args, '$.in_step'), 0)
+                 FROM journal WHERE id = ?1",
                 params![record.0],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(err("reading an upload's kind"))?;
         let (number, message_id, blob) = match mine {
@@ -560,6 +576,7 @@ impl Store {
             message_id,
             bytes,
             lineage,
+            in_step,
         }))
     }
 
@@ -691,6 +708,29 @@ impl Store {
             .db
             .transaction()
             .map_err(StoreError::sqlite("starting a draft's record's end"))?;
+        set_state(&tx, record, RecordState::Done)?;
+        if let Some(draft) = draft_of_record(&tx, record)? {
+            add_draft_change(&tx, ChangeKind::Settled, draft, Some(record))?;
+        }
+        tx.commit()
+            .map_err(StoreError::sqlite("committing a draft's record's end"))?;
+        last_seq(&self.db)
+    }
+
+    /// A record of a draft in step with its base ([`Upload::in_step`]) that
+    /// found nothing beside ours: it ends with nothing appended, and the
+    /// version built for it, never sent, is no version of the draft's.
+    pub fn draft_in_step_done(&mut self, record: RecordId) -> Result<i64, StoreError> {
+        let tx = self
+            .db
+            .transaction()
+            .map_err(StoreError::sqlite("starting a draft's record's end"))?;
+        tx.execute(
+            "DELETE FROM draft_versions
+             WHERE record = ?1 AND written = 'here' AND state = 'local'",
+            params![record.0],
+        )
+        .map_err(StoreError::sqlite("leaving a version never sent"))?;
         set_state(&tx, record, RecordState::Done)?;
         if let Some(draft) = draft_of_record(&tx, record)? {
             add_draft_change(&tx, ChangeKind::Settled, draft, Some(record))?;
@@ -1042,8 +1082,8 @@ impl Store {
     /// - or on the server, with a draft written elsewhere that the copy
     ///   brought into their conversation (#235): at once, and once
     ///   (`drafts.beside_read`). The record reads Drafts, where ours yields
-    ///   or the conflict is raised; should the sender find none beside it,
-    ///   gone since, the version goes as any upload.
+    ///   or the conflict is raised, and appends nothing: should the sender
+    ///   find none beside it, gone since, ours is there unchanged (#283).
     ///
     /// None where drafts stay here.
     pub fn drafts_due(&self, at: i64) -> Result<Vec<DraftId>, StoreError> {

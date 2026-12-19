@@ -101,7 +101,7 @@ impl Rules {
 /// `YYYY-MM-DD`, a real month and a day it could have.
 pub(crate) fn is_day(text: &str) -> bool {
     let b = text.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+    if !matches!(b, [_, _, _, _, b'-', _, _, b'-', _, _]) {
         return false;
     }
     let digits = |r: std::ops::Range<usize>| -> Option<u32> {
@@ -314,8 +314,7 @@ impl State {
                 store.uids == uids
                     && store.unchanged_since.is_none()
                     && store.item == Item::RemoveFlags
-                    && store.list.len() == 1
-                    && store.list[0].is_flag("\\Deleted")
+                    && matches!(store.list.as_slice(), [only] if only.is_flag("\\Deleted"))
             }),
             _ => false,
         };
@@ -385,16 +384,17 @@ fn append(rules: &Rules, args: &[u8], text: &[u8]) -> Result<(), &'static str> {
         if flags.len() != 2 || !has("\\Draft") || !has("\\Seen") {
             return Err("a draft's APPEND with other flags than \\Draft \\Seen");
         }
-    } else if flags.len() != 1 || !flags[0].is_flag("\\Seen") {
+    } else if !matches!(flags.as_slice(), [only] if only.is_flag("\\Seen")) {
         return Err("an APPEND with other flags than \\Seen");
     }
     if args.peek() == Some(b'"') {
         let end = quoted_end(args.0).ok_or("an unreadable date")?;
-        let date = unquote(&args.0[..end]).ok_or("an unreadable date")?;
+        let (quoted, after) = args.0.split_at_checked(end).ok_or("an unreadable date")?;
+        let date = unquote(quoted).ok_or("an unreadable date")?;
         if !is_date_time(&date) {
             return Err("an APPEND with something else than a date");
         }
-        args.0 = &args.0[end..];
+        args.0 = after;
         args.space().ok_or("an APPEND without its message")?;
     }
     let size = match literal(text) {
@@ -416,24 +416,43 @@ fn is_date_time(date: &str) -> bool {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let b = date.as_bytes();
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-    b.len() == 26
-        && (b[0] == b' ' || b[0].is_ascii_digit())
-        && b[1].is_ascii_digit()
-        && b[2] == b'-'
+    let &[
+        d0,
+        d1,
+        b'-',
+        _,
+        _,
+        _,
+        b'-',
+        y0,
+        y1,
+        y2,
+        y3,
+        b' ',
+        h0,
+        h1,
+        b':',
+        m0,
+        m1,
+        b':',
+        s0,
+        s1,
+        b' ',
+        sign,
+        z0,
+        z1,
+        z2,
+        z3,
+    ] = date.as_bytes()
+    else {
+        return false;
+    };
+    (d0 == b' ' || d0.is_ascii_digit())
         && date.get(3..6).is_some_and(|month| MONTHS.contains(&month))
-        && b[6] == b'-'
-        && digits(7..11)
-        && b[11] == b' '
-        && digits(12..14)
-        && b[14] == b':'
-        && digits(15..17)
-        && b[17] == b':'
-        && digits(18..20)
-        && b[20] == b' '
-        && (b[21] == b'+' || b[21] == b'-')
-        && digits(22..26)
+        && matches!(sign, b'+' | b'-')
+        && [d1, y0, y1, y2, y3, h0, h1, m0, m1, s0, s1, z0, z1, z2, z3]
+            .iter()
+            .all(u8::is_ascii_digit)
 }
 
 /// A `UID STORE`'s arguments.
@@ -600,8 +619,8 @@ impl<'t> Args<'t> {
             .iter()
             .position(|&b| b == b' ')
             .unwrap_or(self.0.len());
-        let word = &self.0[..end];
-        self.0 = &self.0[end..];
+        let (word, rest) = self.0.split_at(end);
+        self.0 = rest;
         (!word.is_empty()).then_some(word)
     }
 
@@ -627,8 +646,9 @@ impl<'t> Args<'t> {
     /// A quoted name, unescaped.
     fn name(&mut self) -> Option<String> {
         let end = quoted_end(self.0)?;
-        let name = unquote(&self.0[..end])?;
-        self.0 = &self.0[end..];
+        let (quoted, rest) = self.0.split_at_checked(end)?;
+        let name = unquote(quoted)?;
+        self.0 = rest;
         self.after_value()?;
         Some(name)
     }
@@ -637,11 +657,11 @@ impl<'t> Args<'t> {
     fn parenthesised(&mut self) -> Option<&'t [u8]> {
         let rest = self.0.strip_prefix(b"(")?;
         let close = rest.iter().position(|&b| b == b')')?;
-        let inner = &rest[..close];
+        let (inner, after) = rest.split_at(close);
         if inner.contains(&b'(') || inner.contains(&b'"') {
             return None;
         }
-        self.0 = &rest[close + 1..];
+        self.0 = after.strip_prefix(b")")?;
         Some(inner)
     }
 
@@ -653,11 +673,11 @@ impl<'t> Args<'t> {
         loop {
             let end = if rest.first() == Some(&b'"') {
                 let end = quoted_end(rest)?;
-                values.push(Value::Quoted(unquote(&rest[..end])?));
+                values.push(Value::Quoted(unquote(rest.get(..end)?)?));
                 end
             } else {
                 let end = rest.iter().position(|&b| b == b' ' || b == b')')?;
-                let atom = &rest[..end];
+                let atom = rest.get(..end)?;
                 let ok = atom.len() >= 2
                     && atom.iter().enumerate().all(|(i, &b)| {
                         b.is_ascii_alphanumeric() || (i == 0 && (b == b'\\' || b == b'$'))
@@ -670,10 +690,10 @@ impl<'t> Args<'t> {
             };
             match rest.get(end)? {
                 b')' => {
-                    self.0 = &rest[end + 1..];
+                    self.0 = rest.get(end + 1..)?;
                     return self.after_value().map(|()| values);
                 }
-                b' ' => rest = &rest[end + 1..],
+                b' ' => rest = rest.get(end + 1..)?,
                 _ => return None,
             }
         }

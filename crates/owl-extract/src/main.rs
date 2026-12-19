@@ -1,8 +1,10 @@
 //! hocus-owl-extract: reads one decoded attachment on its standard input
 //! and writes its status, then its text, on its standard output
 //! (`owl_extract`'s documentation). It trusts nothing it reads: its parent
-//! confines it, and it refuses archives past the zip checks before
-//! reading an entry. Run by the background process only.
+//! limits it, it confines itself before reading a byte (owl-confine: an
+//! empty root, no file, no socket) and says so on its first line, and it
+//! refuses archives past the zip checks before reading an entry. Run by
+//! the background process only.
 //!
 //! hocus-owl-extract --type MIME [--ext EXTENSION]
 //! hocus-owl-extract --serve (parts in turn, `owl_extract::Worker`)
@@ -29,15 +31,26 @@ fn main() -> ExitCode {
         println!("hocus-owl-extract {VERSION}");
         return ExitCode::SUCCESS;
     }
-    if std::env::args().nth(1).as_deref() == Some(owl_extract::SERVE) {
-        return serve();
+    if std::env::args().nth(1).as_deref() == Some(owl_confine::PROBE) {
+        return owl_confine::probe(std::env::args().skip(2), READ_ONLY, Vec::new);
     }
-    let Some(hint) = hint() else {
+    // Its arguments are its parent's, and checked before: the part is not
+    // read until it is confined.
+    let serving = std::env::args().nth(1).as_deref() == Some(owl_extract::SERVE);
+    let hint = if serving { None } else { hint() };
+    if !serving && hint.is_none() {
         eprintln!(
             "usage: hocus-owl-extract --type MIME [--ext EXTENSION]\n\nReads one attachment on \
              standard input and writes its text. Run by Hocus Owl's background process."
         );
         return ExitCode::from(2);
+    }
+    let layer = owl_confine::enter(READ_ONLY);
+    if say_confined(layer).is_err() {
+        return ExitCode::FAILURE;
+    }
+    let Some(hint) = hint else {
+        return serve();
     };
     let mut part = Vec::new();
     let read = std::io::stdin()
@@ -64,6 +77,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the extractor reads besides its input: nothing. Every format it
+/// knows is parsed from the bytes it is given (calamine, zip and
+/// quick-xml, pdf-extract from memory), with no font, map or table read
+/// from disk.
+const READ_ONLY: &[&str] = &[];
+
+/// The first line, before any answer: what confines it.
+fn say_confined(layer: owl_confine::Layer) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{} {}", owl_extract::CONFINED, layer.words())?;
+    out.flush()
+}
+
 /// A part's status word, why, and text.
 fn read_part(part: &[u8], hint: &Hint) -> (&'static str, String, Option<String>) {
     match worker::extract(part, hint) {
@@ -87,7 +113,7 @@ fn serve() -> ExitCode {
             Ok(_) if line.last() == Some(&b'\n') => {}
             _ => return ExitCode::FAILURE,
         }
-        let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
+        let line = String::from_utf8_lossy(line.strip_suffix(b"\n").unwrap_or(&line)).into_owned();
         let mut fields = line.split(' ');
         let (Some(len), Some(mime_type), Some(ext)) = (
             fields.next().and_then(|l| l.parse::<usize>().ok()),

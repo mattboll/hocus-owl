@@ -4,10 +4,12 @@
 //! process of their own, one decoded part on its standard input, the text
 //! on its standard output. [`extract`] runs it under spike 10's limits: an
 //! address space of 1 GiB, 10 s of CPU, 15 s of wall clock, no file
-//! written, no core, an empty environment, the lowest priority, no network
-//! (a namespace of its own where the system allows one), and reads at
-//! most 2 MB back. Whatever the worker does, only it dies, and the answer
-//! is the attachment's status.
+//! written, no core, an empty environment, the lowest priority; the
+//! worker then confines itself before reading a byte (owl-confine: an
+//! empty root, else Landlock; no socket, no network) and says how on its
+//! first line, `confined WORDS`. The parent reads at most 2 MB back.
+//! Whatever the worker does, only it dies, and the answer is the
+//! attachment's status.
 //!
 //! Spike 10's `extract` and `bombs`, reread and ported: the limits, the
 //! zip checks before any entry is read, `take(limit + 1)` on what is read,
@@ -33,7 +35,7 @@ pub const MAX_IN: usize = 50 << 20;
 /// The most text kept of an attachment.
 pub const MAX_OUT: usize = 2 << 20;
 
-/// Room for the status line before the text.
+/// Room for a line before the text: the confinement's, the status.
 const STATUS_LINE: usize = 256;
 
 /// The worker's limits.
@@ -109,6 +111,9 @@ pub enum Outcome {
     TimedOut,
 }
 
+/// The worker's first line: this word, then its [`owl_confine::Layer`]'s.
+pub const CONFINED: &str = "confined";
+
 /// The status words between the worker and its parent: the first line of
 /// the worker's answer is one of them, then a space and why, for the logs
 /// (never a word of the file); after `text`, the text follows.
@@ -147,7 +152,7 @@ pub async fn extract(
         };
         let read = async {
             let mut answer = Vec::new();
-            let mut stdout = stdout.take((STATUS_LINE + MAX_OUT) as u64 + 1);
+            let mut stdout = stdout.take((2 * STATUS_LINE + MAX_OUT) as u64 + 1);
             let read = stdout.read_to_end(&mut answer).await;
             // Closed now: a worker writing past the cap stops, rather
             // than waiting for the wall clock.
@@ -182,8 +187,8 @@ fn confined(program: &Path, args: &[String], limits: &Limits, cpu_hard: u64) -> 
         .kill_on_drop(true);
     let limits = *limits;
     // SAFETY: between fork and exec only async-signal-safe calls are
-    // made (setrlimit, setpriority, prctl, unshare), on values copied
-    // before the fork; nothing allocates or takes a lock.
+    // made (setrlimit, setpriority, prctl), on values copied before the
+    // fork; nothing allocates or takes a lock.
     unsafe {
         command.pre_exec(move || confine(&limits, cpu_hard));
     }
@@ -256,7 +261,11 @@ impl Worker {
             hint.mime_type,
             hint.extension.as_deref().unwrap_or("-")
         );
+        let fresh = running.served == 1;
         let talked = tokio::time::timeout(self.limits.wall, async {
+            if fresh && !first_line(&mut running.stdout).await? {
+                return Ok(None);
+            }
             running.stdin.write_all(header.as_bytes()).await?;
             running.stdin.write_all(part).await?;
             running.stdin.flush().await?;
@@ -319,6 +328,17 @@ impl Worker {
             served: 0,
         })
     }
+}
+
+/// A fresh serving worker's first line, its confinement: false when it
+/// ended or said nonsense.
+async fn first_line(stdout: &mut BufReader<ChildStdout>) -> io::Result<bool> {
+    let mut line = Vec::new();
+    (&mut *stdout)
+        .take(STATUS_LINE as u64)
+        .read_until(b'\n', &mut line)
+        .await?;
+    Ok(line.pop() == Some(b'\n') && confinement(&line).is_some())
 }
 
 /// A serving worker's answer to one part; `None` when it ended or answered
@@ -397,18 +417,44 @@ fn confine(limits: &Limits, cpu_hard: u64) -> io::Result<()> {
     sealed()
 }
 
-/// The child bound to its parent's life, no privilege to gain, no network.
+/// The child bound to its parent's life, no privilege to gain. Its
+/// namespaces it enters itself, after exec (owl-confine): entered here,
+/// they would leave it no capability to build its root with.
 #[cfg(target_os = "linux")]
 fn sealed() -> io::Result<()> {
     // SAFETY: plain system calls on the calling process, no pointer kept.
     unsafe {
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
         libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-        // No network: a namespace of its own, where unprivileged ones are
-        // allowed. Refused, it has none to use anyway.
-        libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET);
     }
     Ok(())
+}
+
+/// Reads the worker's first line, its confinement, and tells the logs
+/// once a process when it is less than an empty root. `None` when the
+/// line is missing or nonsense.
+fn confinement(line: &[u8]) -> Option<owl_confine::Layer> {
+    let line = std::str::from_utf8(line).ok()?;
+    let layer = owl_confine::Layer::parse(line.strip_prefix(CONFINED)?.strip_prefix(' ')?)?;
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if layer != owl_confine::Layer::EmptyRoot
+        && !SAID.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        match layer {
+            owl_confine::Layer::Landlock { errno, abi } => tracing::info!(
+                errno,
+                abi,
+                "the system refuses the extractor namespaces of its own: Landlock and seccomp \
+                 confine it instead"
+            ),
+            _ => tracing::warn!(
+                confinement = layer.words(),
+                "the system refuses the extractor its confinement: it reads attachments with \
+                 the user's files in reach, its limits and checks only"
+            ),
+        }
+    }
+    Some(layer)
 }
 
 /// No namespaces elsewhere: the worker does not start until that system
@@ -424,10 +470,13 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
     if let Some(died) = died(status) {
         return died;
     }
-    let (line, rest) = match answer.iter().position(|&b| b == b'\n') {
-        Some(end) => (&answer[..end], &answer[end + 1..]),
-        None => (answer, &[][..]),
+    let Some((first, answer)) = split_line(answer) else {
+        return Outcome::WorkerDied;
     };
+    if confinement(first).is_none() {
+        return Outcome::WorkerDied;
+    }
+    let (line, rest) = split_line(answer).unwrap_or((answer, &[][..]));
     let line = String::from_utf8_lossy(line);
     let (word, why) = line.split_once(' ').unwrap_or((&line, ""));
     if !why.is_empty() {
@@ -440,6 +489,12 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
         status::BOMB => Outcome::Bomb,
         _ => Outcome::WorkerDied,
     }
+}
+
+/// The first line, without its end, and what follows.
+fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut parts = bytes.splitn(2, |&b| b == b'\n');
+    Some((parts.next()?, parts.next()?))
 }
 
 /// At most [`MAX_OUT`] bytes, cut at a character's edge.

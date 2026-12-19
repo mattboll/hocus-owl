@@ -251,7 +251,14 @@ impl Window {
         let clock = self.clock;
         match msg {
             later::Msg::Open(from) => {
-                if !self.offered(from, |o| o.later) {
+                // Where a bar offers it, as that bar says: `b` opens it
+                // nowhere it is not drawn (spam.md, section 5).
+                let offered = match from {
+                    From::Batch => self.batch_tools().is_some_and(|t| t.later),
+                    From::Reader => self.open_tools().is_some_and(|t| t.later),
+                    From::Row(_) | From::Hit(_) => self.offered(from, |o| o.later),
+                };
+                if !offered {
                     return Task::none();
                 }
                 let n = match from {
@@ -393,27 +400,46 @@ impl Window {
     }
 
     /// `#` out of the Trash (section 11): what is checked goes once its
-    /// sheet asked; with nothing checked, the conversation open goes at
-    /// once, where its bar offers "Corbeille" ([`Tools`]).
+    /// sheet asked, where the bar over it offers "Corbeille"; with nothing
+    /// checked, the conversation open goes at once, where its bar offers
+    /// it ([`Tools`]).
     fn trash_key(&mut self) -> Task<Message> {
         if self.checked_count() > 0 {
             return self.ask_trash();
         }
-        let offered = self.opened().is_some_and(|(account, opened)| {
-            // Its row as the reader shows it: the one its bar was drawn
-            // from, never another's while this one loads.
-            let row = self
-                .reader
-                .shown()
-                .filter(|s| s.conversation == opened.conversation)
-                .and_then(|s| s.read.as_ref())
-                .and_then(|r| r.row.as_ref());
-            row.is_some_and(|row| Tools::of(row, self.offers(&account)).trash)
-        });
-        if offered {
+        if self.open_tools().is_some_and(|t| t.trash) {
             self.act_on_open(Act::Trash)
         } else {
             Task::none()
+        }
+    }
+
+    /// What the reader's bar offers: from the row it was drawn from,
+    /// never another's while this one loads.
+    fn open_tools(&self) -> Option<Tools> {
+        let (account, opened) = self.opened()?;
+        let row = self
+            .reader
+            .shown()
+            .filter(|s| s.conversation == opened.conversation)
+            .and_then(|s| s.read.as_ref())
+            .and_then(|r| r.row.as_ref())?;
+        Some(Tools::of(row, self.offers(&account)))
+    }
+
+    /// What the bar over the rows checked offers, as it draws it: the
+    /// keys over them do no more (none in Spam's but "Pas un spam" and
+    /// "Lu"; spam.md, section 5).
+    fn batch_tools(&self) -> Option<triage::BatchTools> {
+        match self.search.shown() {
+            Some(shown) => shown.batch().map(|b| b.tools()),
+            None => {
+                let offers = self
+                    .list
+                    .account()
+                    .map_or(triage::Offers::ALL, |a| self.offers(a));
+                self.list.batch(offers).map(|b| b.tools())
+            }
         }
     }
 
@@ -421,7 +447,7 @@ impl Window {
     /// Trash, `#` is "Remettre": [`Window::triage_key`].)
     pub(super) fn ask_trash(&mut self) -> Task<Message> {
         let n = self.checked_count();
-        if n == 0 || !self.offered(From::Batch, |o| o.trash) {
+        if n == 0 || !self.batch_tools().is_some_and(|t| t.trash) {
             return Task::none();
         }
         let gmail = |account: &AccountId| self.is_gmail(account);
@@ -516,9 +542,9 @@ impl Window {
             Key::None if !star => Task::none(),
             Key::All => self.check_all(true),
             Key::None => self.check_all(false),
-            Key::Archive => self.act_on_target(Act::Archive),
-            Key::Read => self.act_on_target(Act::Read),
-            Key::Unread => self.act_on_target(Act::Unread),
+            Key::Archive => self.mark_or_move(Act::Archive),
+            Key::Read => self.mark_or_move(Act::Read),
+            Key::Unread => self.mark_or_move(Act::Unread),
             // A send in its hold is the most recent thing to undo.
             Key::Undo => self.cancel_held().unwrap_or_else(|| self.undo()),
             Key::Later => {
@@ -534,6 +560,23 @@ impl Window {
             Key::Trash => self.trash_key(),
             Key::Spam => self.spam_key(),
         }
+    }
+
+    /// `e`, `⇧I`, `⇧U`: over the rows checked, where the bar over them
+    /// offers "Ranger" (or "Remettre dans la boîte") and "Lu", as `#` and
+    /// `b` (#278): none of them in Spam's but "Lu", whose marks go
+    /// together; else on the conversation open.
+    fn mark_or_move(&mut self, act: Act) -> Task<Message> {
+        if self.checked_count() > 0 {
+            let offered = self.batch_tools().is_some_and(|t| match act {
+                Act::Archive => matches!(t.first, Some(Act::Archive | Act::ToInbox)),
+                _ => t.read,
+            });
+            if !offered {
+                return Task::none();
+            }
+        }
+        self.act_on_target(act)
     }
 
     /// `* a`, `* n`: every conversation checked, or none.

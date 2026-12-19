@@ -13,6 +13,10 @@ name = "hocus-owl-reader"
 path = "src/main.rs"
 required-features = ["engine"]
 
+[[example]]
+name = "reference-page"
+required-features = ["engine"]
+
 [features]
 default = ["engine"]
 # The engine: Blitz and the cleaning step. The window takes the client
@@ -28,6 +32,7 @@ engine = [
     "dep:cssparser",
     "dep:html2text",
     "dep:image",
+    "dep:owl-confine",
     "dep:owl-facts",
     "dep:owl-types",
     "dep:owl-sanitize",
@@ -54,6 +59,7 @@ blitz-traits = { workspace = true, optional = true }
 cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
+owl-confine = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
 # The index's folding, which a search hit in a quoted history is found by.
 owl-types = { workspace = true, optional = true }

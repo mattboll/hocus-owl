@@ -7,7 +7,7 @@
 //! asked and fetches nothing.
 
 use std::fmt;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -405,31 +405,93 @@ fn unchunk(mut body: &[u8]) -> Result<Vec<u8>, Failed> {
     }
 }
 
+// The ranges below are those of IANA's IPv4 and IPv6 Special-Purpose
+// Address Registries whose "Globally Reachable" is not True (read on
+// 2026-12-19: the IPv4 one last updated 2026-12-08, the IPv6 one
+// 2025-10-09), with what the standard library's stable methods leave out.
+// A block refused whole holds a few anycast services marked reachable
+// (PCP, TURN, AMT, AS112, ORCHIDv2 in 192.0.0.0/24 and 2001::/23): none
+// of them serves a mail's image.
+
+/// The IPv4 blocks `Ipv4Addr`'s stable methods do not know.
+const RESERVED_V4: [([u8; 4], u32); 6] = [
+    ([0, 0, 0, 0], 8),      // "This network" (RFC 791)
+    ([100, 64, 0, 0], 10),  // Shared Address Space (RFC 6598)
+    ([192, 0, 0, 0], 24),   // IETF Protocol Assignments (RFC 6890)
+    ([192, 88, 99, 0], 24), // deprecated 6to4 relay anycast (RFC 7526)
+    ([198, 18, 0, 0], 15),  // Benchmarking (RFC 2544)
+    ([240, 0, 0, 0], 4),    // Reserved (RFC 1112), limited broadcast within
+];
+
+/// The IPv6 blocks `Ipv6Addr`'s stable methods do not know.
+const RESERVED_V6: [([u16; 8], u32); 7] = [
+    ([0x64, 0xff9b, 1, 0, 0, 0, 0, 0], 48), // local-use translation (RFC 8215)
+    ([0x100, 0, 0, 0, 0, 0, 0, 0], 63),     // discard-only and dummy (RFC 6666, 9780)
+    ([0x2001, 0, 0, 0, 0, 0, 0, 0], 23),    // IETF assignments, Teredo, benchmarking
+    ([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0], 32), // Documentation (RFC 3849)
+    ([0x3fff, 0, 0, 0, 0, 0, 0, 0], 20),    // Documentation (RFC 9637)
+    ([0x5f00, 0, 0, 0, 0, 0, 0, 0], 16),    // SRv6 SIDs (RFC 9602)
+    ([0xfec0, 0, 0, 0, 0, 0, 0, 0], 10),    // deprecated site-local (RFC 3879)
+];
+
 /// An address on the Internet: never this computer, its network, or a
 /// mail's way to reach them.
 fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
+            let bits = v4.to_bits();
             !(v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_multicast()
-                || v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64)
+                || v4.is_documentation()
+                || RESERVED_V4
+                    .iter()
+                    .any(|&(net, len)| within(bits, u32::from_be_bytes(net), len)))
         }
         IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            !(v6.is_loopback()
+            let bits = v6.to_bits();
+            let s = v6.segments();
+            if v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
-                || (first & 0xFE00) == 0xFC00
-                || (first & 0xFFC0) == 0xFE80
-                || v6
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| !public(IpAddr::V4(v4))))
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || RESERVED_V6
+                    .iter()
+                    .any(|&(net, len)| within(bits, Ipv6Addr::from(net).to_bits(), len))
+            {
+                return false;
+            }
+            // An address carrying an IPv4 one reaches it: IPv4-mapped and
+            // -compatible (::/96), NAT64's well-known prefix (64:ff9b::/96,
+            // how an IPv6-only network reaches an IPv4 host) and 6to4
+            // (2002::/16).
+            let low = (u32::from(s[6]) << 16) | u32::from(s[7]);
+            let carried = if s[..6] == [0; 6]
+                || s[..6] == [0, 0, 0, 0, 0, 0xffff]
+                || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+            {
+                Some(low)
+            } else if s[0] == 0x2002 {
+                Some((u32::from(s[1]) << 16) | u32::from(s[2]))
+            } else {
+                None
+            };
+            carried.is_none_or(|v4| public(IpAddr::V4(v4.into())))
         }
     }
+}
+
+/// Whether `bits` lies in the block of `net`'s first `len` bits.
+fn within<T>(bits: T, net: T, len: u32) -> bool
+where
+    T: Copy + PartialEq + std::ops::Shr<u32, Output = T>,
+{
+    let width = std::mem::size_of::<T>() as u32 * 8;
+    bits >> (width - len) == net >> (width - len)
 }
 
 #[cfg(test)]
@@ -498,18 +560,139 @@ mod tests {
 
     #[test]
     fn this_computer_and_its_network_are_never_asked() {
-        for ip in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "192.168.1.1",
-            "169.254.0.1",
-            "100.64.0.1",
-            "::1",
-            "fe80::1",
-            "fd00::1",
-            "::ffff:192.168.1.1",
-        ] {
-            assert!(!public(ip.parse().unwrap()), "{ip}");
+        // One row a range: addresses inside, refused; one just outside,
+        // accepted, where an ordinary address lies there.
+        let rows: &[(&str, &[&str], Option<&str>)] = &[
+            (
+                "0.0.0.0/8",
+                &["0.0.0.0", "0.1.2.3", "0.255.255.255"],
+                Some("1.0.0.0"),
+            ),
+            (
+                "10.0.0.0/8",
+                &["10.0.0.0", "10.255.255.255"],
+                Some("11.0.0.0"),
+            ),
+            (
+                "100.64.0.0/10",
+                &["100.64.0.1", "100.127.255.255"],
+                Some("100.128.0.0"),
+            ),
+            (
+                "127.0.0.0/8",
+                &["127.0.0.1", "127.255.255.255"],
+                Some("128.0.0.0"),
+            ),
+            (
+                "169.254.0.0/16",
+                &["169.254.0.1", "169.254.255.255"],
+                Some("169.255.0.0"),
+            ),
+            (
+                "172.16.0.0/12",
+                &["172.16.0.1", "172.31.255.255"],
+                Some("172.32.0.0"),
+            ),
+            (
+                "192.0.0.0/24",
+                &["192.0.0.8", "192.0.0.9", "192.0.0.170"],
+                Some("192.0.1.0"),
+            ),
+            ("192.0.2.0/24", &["192.0.2.1"], Some("192.0.3.0")),
+            ("192.88.99.0/24", &["192.88.99.2"], Some("192.88.100.0")),
+            (
+                "192.168.0.0/16",
+                &["192.168.1.1", "192.168.255.255"],
+                Some("192.169.0.0"),
+            ),
+            (
+                "198.18.0.0/15",
+                &["198.18.0.1", "198.19.255.255"],
+                Some("198.20.0.0"),
+            ),
+            ("198.51.100.0/24", &["198.51.100.7"], Some("198.51.101.0")),
+            ("203.0.113.0/24", &["203.0.113.7"], Some("203.0.114.0")),
+            (
+                "224.0.0.0/4",
+                &["224.0.0.1", "239.255.255.255"],
+                Some("223.255.255.255"),
+            ),
+            (
+                "240.0.0.0/4",
+                &["240.0.0.1", "254.1.2.3", "255.255.255.255"],
+                None,
+            ),
+            ("::1/128", &["::1"], None),
+            ("::/128", &["::"], None),
+            (
+                "::ffff:0:0/96",
+                &["::ffff:127.0.0.1", "::ffff:10.0.0.1"],
+                Some("::ffff:93.184.215.14"),
+            ),
+            (
+                "::/96",
+                &["::10.0.0.1", "::0.0.0.2", "::240.0.0.1"],
+                Some("::93.184.215.14"),
+            ),
+            (
+                "64:ff9b::/96",
+                &[
+                    "64:ff9b::127.0.0.1",
+                    "64:ff9b::192.168.1.1",
+                    "64:ff9b::100.64.0.1",
+                ],
+                Some("64:ff9b::93.184.215.14"),
+            ),
+            (
+                "64:ff9b:1::/48",
+                &["64:ff9b:1::1", "64:ff9b:1:ffff::8.8.8.8"],
+                Some("64:ff9b:2::1"),
+            ),
+            ("100::/64", &["100::1"], None),
+            ("100:0:0:1::/64", &["100:0:0:1::1"], Some("100:0:0:2::1")),
+            (
+                "2001::/32 Teredo",
+                &["2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"],
+                None,
+            ),
+            (
+                "2001::/23",
+                &["2001:1::1", "2001:3::1", "2001:20::1", "2001:1ff::1"],
+                Some("2001:200::1"),
+            ),
+            ("2001:2::/48", &["2001:2::1"], None),
+            (
+                "2001:db8::/32",
+                &["2001:db8::1", "2001:db8:ffff::1"],
+                Some("2001:db9::1"),
+            ),
+            (
+                "2002::/16",
+                &["2002:c0a8:101::1", "2002:7f00:1::1", "2002::1"],
+                Some("2002:5db8:d70e::1"),
+            ),
+            (
+                "3fff::/20",
+                &["3fff::1", "3fff:fff::1"],
+                Some("3fff:1000::1"),
+            ),
+            ("5f00::/16", &["5f00::1", "5f00:ffff::1"], Some("5f01::1")),
+            (
+                "fc00::/7",
+                &["fc00::1", "fd00::1", "fdff::1"],
+                Some("fbff::1"),
+            ),
+            ("fe80::/10", &["fe80::1", "febf::1"], None),
+            ("fec0::/10", &["fec0::1", "feff::1"], None),
+            ("ff00::/8", &["ff02::1", "ff0e::1"], None),
+        ];
+        for (range, inside, outside) in rows {
+            for ip in *inside {
+                assert!(!public(ip.parse().unwrap()), "{ip} in {range}");
+            }
+            if let Some(ip) = outside {
+                assert!(public(ip.parse().unwrap()), "{ip} outside {range}");
+            }
         }
         assert!(public("93.184.215.14".parse().unwrap()));
         assert!(public(

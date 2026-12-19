@@ -12,9 +12,11 @@
 //!   becomes the draft, or, changed here too, the conflict is raised. Gone
 //!   without one: the draft is "supprimé ou envoyé ailleurs". There, or
 //!   none yet, beside a `\Draft` of the same conversation written elsewhere
-//!   (#235): ours with nothing written in it yields (its versions to
-//!   `\Trash`, the other the draft, never touched); written, the conflict
-//!   is raised.
+//!   (#235): ours with nothing written in it since its opening yields (its
+//!   versions to `\Trash`, the other the draft, never touched); written,
+//!   the conflict is raised (#283). An upload recorded only to read
+//!   Drafts, ours in step with its base, appends nothing, whatever it
+//!   finds ([`Upload::in_step`]).
 //!
 //! Once the new version is confirmed, the ones it replaced are moved to
 //! `\Trash` (SYNC-04: never the source before the destination). A discard,
@@ -234,6 +236,12 @@ impl<S: Storage> Sender<'_, S> {
             }
             None => {
                 match decide(&up.lineage, &read, server.gmail) {
+                    Decision::Upload if up.in_step => {
+                        // Only to read Drafts, and nothing beside ours,
+                        // gone since: ours is there, unchanged (#283).
+                        self.store(move |s| s.draft_in_step_done(id)).await?;
+                        return Ok(());
+                    }
                     Decision::Upload => {}
                     Decision::Gone => {
                         // The record ends in that write, as in `elsewhere`.

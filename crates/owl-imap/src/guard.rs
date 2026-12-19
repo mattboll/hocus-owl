@@ -149,8 +149,9 @@ impl Guard {
         while !rest.is_empty() {
             if let Expect::Literal { left, .. } = self.expect {
                 let n = rest.len().min(usize::try_from(left).unwrap_or(usize::MAX));
-                out.extend_from_slice(&rest[..n]);
-                rest = &rest[n..];
+                let (literal, after) = rest.split_at(n);
+                out.extend_from_slice(literal);
+                rest = after;
                 let left = left - n as u64;
                 self.expect = if left == 0 {
                     Expect::Continuation
@@ -161,8 +162,9 @@ impl Guard {
             }
             match rest.iter().position(|&b| b == b'\n') {
                 Some(end) => {
-                    self.line.extend_from_slice(&rest[..=end]);
-                    rest = &rest[end + 1..];
+                    let (line, after) = rest.split_at(end + 1);
+                    self.line.extend_from_slice(line);
+                    rest = after;
                     let line = std::mem::take(&mut self.line);
                     match self.line_done(&line) {
                         Ok(()) => out.extend_from_slice(&line),
@@ -284,7 +286,7 @@ enum Literal {
 fn literal(text: &[u8]) -> Option<Literal> {
     let body = text.strip_suffix(b"}")?;
     let open = body.iter().rposition(|&b| b == b'{')?;
-    let inside = &body[open + 1..];
+    let inside = body.get(open + 1..)?;
     let (digits, plus) = match inside.strip_suffix(b"+") {
         Some(d) => (d, true),
         None => (inside, false),
@@ -381,8 +383,8 @@ fn fetch_arguments(args: &[u8]) -> Result<(), &'static str> {
         .ok_or("a fetch with something after its items")?;
     let words: Vec<&[u8]> = inner.split(|&b| b == b' ').collect();
     let mut i = 0;
-    while i < words.len() {
-        let word = words[i].to_ascii_uppercase();
+    while let Some(word) = words.get(i) {
+        let word = word.to_ascii_uppercase();
         match word.as_slice() {
             b"CHANGEDSINCE" => {
                 let n = words.get(i + 1).ok_or("CHANGEDSINCE without a value")?;
@@ -409,7 +411,7 @@ impl Cursor<'_> {
     }
 
     fn rest(&self) -> &[u8] {
-        &self.text[self.at..]
+        self.text.get(self.at..).unwrap_or_default()
     }
 }
 
@@ -424,7 +426,11 @@ fn fetch_item(cursor: &mut Cursor<'_>) -> Result<(), &'static str> {
             break;
         }
     }
-    let name = cursor.text[start..cursor.at].to_ascii_uppercase();
+    let name = cursor
+        .text
+        .get(start..cursor.at)
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     let mut section = false;
     if cursor.peek() == Some(b'[') {
         section = true;
@@ -492,8 +498,8 @@ fn clean(word: &[u8]) -> String {
 }
 
 fn split_word(text: &[u8]) -> Option<(&[u8], &[u8])> {
-    let space = text.iter().position(|&b| b == b' ')?;
-    Some((&text[..space], &text[space + 1..]))
+    let mut parts = text.splitn(2, |&b| b == b' ');
+    Some((parts.next()?, parts.next()?))
 }
 
 fn strip_end(line: &[u8]) -> &[u8] {

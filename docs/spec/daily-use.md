@@ -332,6 +332,7 @@ packaging/deb/build.sh          # prints the package's path
 | `/usr/share/icons/hicolor/scalable/apps/hocus-owl.svg`, `…/{16,24,32,48,64,128,256}x…/apps/hocus-owl.png` | the icon |
 | `/usr/lib/systemd/user/hocus-owl.service` | the user service (section 3.1) |
 | `/etc/xdg/autostart/hocus-owl-daemon.desktop` | starting with the session (section 3.2), a conffile |
+| `/etc/apparmor.d/hocus-owl` | the reader's and the extractor's AppArmor profiles (section 2.8), a conffile |
 | `/usr/share/doc/hocus-owl/copyright` | MIT, machine-readable, with the MPL-2.0 crates the reader carries (decision 0003) |
 
 **From beside**: each program finds the others in its own folder, read
@@ -428,10 +429,15 @@ The maintainer scripts touch no user's process and no user's files.
   manager with `systemctl --user --machine UID@`). Nothing is enabled
   (the unit has no `[Install]`, section 3.2), nothing started or
   restarted: the running background process replaces itself (section
-  3.4).
+  3.4). Where AppArmor runs (`/sys/kernel/security/apparmor` and
+  `apparmor_parser`), `apparmor_parser --replace` loads the workers'
+  profiles (section 2.8); a parser that refuses them says so on stderr
+  and the install goes on.
 - **prerm**: nothing.
-- **postrm** (remove, purge): the same `daemon-reload`. Purge removes the
-  autostart entry (a conffile, kept on remove as every conffile).
+- **postrm** (remove, purge): the same `daemon-reload`; on remove,
+  `apparmor_parser --remove` takes the workers' profiles out of the
+  kernel. Purge removes the autostart entry and the profiles' file
+  (conffiles, kept on remove as every conffile).
 - **Install with no session open**: nothing runs, nothing to do; the
   next login starts the new version (section 3.2).
 - **Remove with hocus-owl running**: its background process sees its
@@ -447,6 +453,9 @@ The maintainer scripts touch no user's process and no user's files.
 the files of section 2.2, no more, no fewer, with their modes; each
 program answers `--version` with the package's version; `lintian` has
 nothing to say but the overrides of `packaging/deb/lintian-overrides`,
+the AppArmor profiles name the two workers' paths and `apparmor_parser
+-Q` reads them (parse only, nothing loaded; skipped, and said, without
+the tool),
 each with its reason (no manual pages, for one). The maintainer's
 machine has no lintian yet: the script says it skipped it, and the lot
 runs it once installed.
@@ -461,6 +470,47 @@ cannot break unseen.
 and stores; `dpkg -r`, then `dpkg -P`, leave the configuration, the
 stores and the keyring as they were (`hocus-owl check` and the
 keyring's items, before and after).
+
+### 2.8 The workers' namespaces on Ubuntu (#251)
+
+The reader and the extractor confine themselves in user, network and
+mount namespaces of their own, Landlock where the system refuses them
+(decision 0003, "The workers' confinement"). Ubuntu 24.04 refuses them
+to an unconfined program: `kernel.apparmor_restrict_unprivileged_userns`
+is 1 by default, and its default AppArmor profile "allows the use of
+user namespaces for unprivileged and unconfined applications but will
+deny the subsequent use of any capabilities within the user namespace"
+([Ubuntu 24.04 release notes][noble], [the 23.10 spec][spec],
+[Launchpad #2046477][lp]). The namespace is made, but mounting the
+empty root fails, and the worker falls back to Landlock.
+
+A program gets its namespaces back from a profile that names its path
+with the `userns` rule, unconfined otherwise (ABI 4.0, AppArmor 4.0 and
+later), as Ubuntu's own profiles for browsers do ([the spec][spec];
+[Chromium's note][chromium]). `packaging/apparmor/hocus-owl` holds two,
+`hocus-owl-reader` and `hocus-owl-extract`, attached to
+`/usr/libexec/hocus-owl/hocus-owl-reader` and `…-extract`: they grant
+that one right and confine nothing more. Ubuntu 22.04 (AppArmor 3)
+neither restricts namespaces nor reads the `userns` rule: the postinst
+says the parser refused the file, and the workers make their namespaces
+anyway. Debian (forky) restricts nothing; the profiles load and change
+nothing there.
+
+**CI's runner** (`ubuntu-24.04`, `ci.yml`): run 50401161081 passed every
+confinement test, but its log does not say which layer the workers got.
+GitHub's image keeps Ubuntu's setting, as far as is known (a pull
+request to lift it in the image was closed, [runner-images #10443][gh]),
+so the workers should be on Landlock there. The tests now print each
+worker's layer and why the machine refuses namespaces, and CI's profile
+shows that output (`.config/nextest.toml`): the next run says it. In
+CI, a worker on Landlock where nothing refuses namespaces fails, and a
+worker with no layer fails everywhere.
+
+[noble]: https://documentation.ubuntu.com/release-notes/24.04/
+[spec]: https://discourse.ubuntu.com/t/spec-unprivileged-user-namespace-restrictions-via-apparmor-in-ubuntu-23-10/37626
+[lp]: https://bugs.launchpad.net/bugs/2046477
+[chromium]: https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
+[gh]: https://github.com/actions/runner-images/issues/10443
 
 ## 3. Starting with the session, and after an upgrade
 
@@ -501,6 +551,15 @@ RestartPreventExitStatus=3
 - **Restarted if it crashes** (`on-failure`, after 5 s); a stop, an
   upgrade's exec or a second one finding the lock taken (now exit status
   3, said "another background process runs, PID n") are not failures.
+  A long task of the process (the socket's server, the rescan, the
+  pruning, the drafts' uploads, the notifier, the tray, the repair, the
+  attachments' text) that panics, or ends without being asked to, stops
+  it as SIGTERM would, the log naming the task, then exits with a
+  failure, so that it is restarted (#248); the tray and the repair may
+  end by themselves when the session's bus refuses or lacks them. A
+  panic's log says where (file and line), never its message, which may
+  quote a mail. An account's sync is not one of them: its panic is the
+  account's alone (copy.md section 7, #287).
 - **Logs in the user's journal**: `journalctl --user -u hocus-owl` (its
   stderr, as today; still ids only, never content).
 - **Stopped with the session**: `PartOf=graphical-session.target`, where

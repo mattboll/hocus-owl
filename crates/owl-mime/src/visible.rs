@@ -473,7 +473,9 @@ fn colour(value: &str) -> Option<String> {
         .or_else(|| compact.strip_prefix("rgba("))?;
     let inner = inner.split(')').next()?;
     let parts: Vec<&str> = inner.split(',').collect();
-    if parts.len() == 4 && zero(parts[3]) {
+    if let &[_, _, _, alpha] = parts.as_slice()
+        && zero(alpha)
+    {
         return Some("transparent".to_owned());
     }
     let rgb: Vec<u8> = parts
@@ -481,7 +483,8 @@ fn colour(value: &str) -> Option<String> {
         .take(3)
         .filter_map(|p| p.parse::<u8>().ok())
         .collect();
-    (rgb.len() == 3).then(|| format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]))
+    let [r, g, b] = <[u8; 3]>::try_from(rgb).ok()?;
+    Some(format!("#{r:02x}{g:02x}{b:02x}"))
 }
 
 fn name_of(node: &Handle) -> Option<String> {
@@ -532,7 +535,8 @@ impl simplecss::Element for El {
         let parent = parent(&self.0)?;
         let children = parent.children.borrow();
         let at = children.iter().position(|c| Rc::ptr_eq(c, &self.0))?;
-        children[..at]
+        children
+            .get(..at)?
             .iter()
             .rev()
             .find(|c| matches!(c.data, NodeData::Element { .. }))

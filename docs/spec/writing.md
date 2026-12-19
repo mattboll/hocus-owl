@@ -559,7 +559,7 @@ send, the sender reads the base:
 | On the server | Changed here since? | What happens |
 |---|---|---|
 | the base, unchanged, alone in its conversation | — | upload (or send) as above |
-| the base (or none yet: a first upload), and beside it **a draft written elsewhere**: a `\Draft` in the same conversation, not one of ours | nothing written here (no text, no file) | **ours yields** (#235): its versions are moved to `\Trash`, the other becomes the draft as a successor does; nothing uploaded, the other never touched |
+| the base (or none yet: a first upload), and beside it **a draft written elsewhere**: a `\Draft` in the same conversation, not one of ours | nothing written here: ours is still as it was opened, as an empty draft is (above, "An empty draft is never kept"; #283) | **ours yields** (#235): its versions are moved to `\Trash`, the other becomes the draft as a successor does; nothing uploaded, the other never touched |
 | the same | something written here | **nothing is uploaded**; the conflict sheet asks (below) |
 | gone, and a **successor**: a `\Draft` in the same conversation (`X-GM-THRID`; elsewhere the same `In-Reply-To`, or for a new message the same `References` root), newer, not one of ours | no | **the successor becomes the draft**: its text and fields replace ours, here and in an open composer ("Repris tel que modifié ailleurs, 8:49"); nothing uploaded |
 | the same | yes | **nothing is uploaded or sent**; the conflict sheet asks (below) |
@@ -577,15 +577,22 @@ are carried to the kept one (SYNC-13).
 
 **A draft written elsewhere beside ours** (#235; the table's second and
 third rows). Without the rule both stay, here and on Gmail: an empty reply
-of ours beside the one written on the phone. "Not one of ours" is a
-version of none of our drafts, which the store knows by its Message-ID:
-two drafts of ours in one conversation stay two, and neither is the
-other's successor. It is read where the base is: by an upload's record.
+of ours beside the one written on the phone. **Nothing written** has one
+meaning, the one of "An empty draft is never kept" (#283): a reply with
+only its recipients, its subject and its quote, a forward with only its
+own files, a draft typed in then brought back to its opening state, yields
+in silence as an empty new message does; the conflict sheet opens only
+when something of the user's was written since the opening. "Not one of
+ours" is a version of none of our drafts, which the store knows by its
+Message-ID: two drafts of ours in one conversation stay two, and neither
+is the other's successor. It is read where the base is: by an upload's record.
 So that a draft in step, closed or open, is read too, the copy bringing a
 draft written elsewhere into the conversation of a draft of ours on the
 server makes ours due at once, once (`drafts.beside_read`, migration
-0020): its record reads Drafts and appends nothing. The minute's reading
-of an open draft and the check before a send leave it to that record:
+0020): its record reads Drafts and appends nothing, whatever it finds:
+should the other draft be gone before it is sent, ours is there,
+unchanged, and stays the base (#283). The minute's reading of an open
+draft and the check before a send leave it to that record:
 they move nothing, and a send goes. Yielding, ours goes to the Trash
 **before** the store takes the other, so that a record cut there and sent
 again finds ours gone and a successor, never ours to append in its place.

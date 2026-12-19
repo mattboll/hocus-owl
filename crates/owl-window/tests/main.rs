@@ -31,5 +31,6 @@ mod spam;
 mod theme;
 mod trash;
 mod triage;
+mod typing;
 mod upgrade;
 mod writing;

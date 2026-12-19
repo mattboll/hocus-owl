@@ -32,9 +32,11 @@ const USAGE: &str = "usage: hocus-owl                  the window (shown, when i
        hocus-owl mcp --agent NAME the MCP server, on stdio, for the agent NAME: it reads
                                   what the user lets agents read, and changes nothing";
 
-/// What a command prints, and how it ends.
+/// What a command prints, and how it ends: its answer on stdout, which
+/// a script reads (`status --json`), why it failed on stderr.
 struct Said {
     out: String,
+    err: String,
     code: ExitCode,
 }
 
@@ -89,6 +91,7 @@ fn main() -> ExitCode {
     };
     let said = runtime.block_on(run(&paths, command));
     print!("{}", said.out);
+    eprint!("{}", said.err);
     said.code
 }
 
@@ -205,20 +208,17 @@ async fn run(paths: &Paths, command: Command) -> Said {
     };
     match command {
         Command::Status { json, wire } => match client.status().await {
-            Ok(status) if json => Said {
-                out: format!("{}\n", as_json(&status)),
-                code: ExitCode::SUCCESS,
-            },
+            Ok(status) if json => said(format!("{}\n", as_json(&status)), ExitCode::SUCCESS),
             Ok(status) => {
                 let pid = holder(paths);
-                Said {
-                    out: format!(
+                said(
+                    format!(
                         "{}{}",
                         process_words(&status, pid),
                         status_words(&status, wire)
                     ),
-                    code: ExitCode::SUCCESS,
-                }
+                    ExitCode::SUCCESS,
+                )
             }
             Err(e) => failed(format!("hocus-owl: {e}\n")),
         },
@@ -226,9 +226,18 @@ async fn run(paths: &Paths, command: Command) -> Said {
     }
 }
 
-fn failed(out: String) -> Said {
+fn said(out: String, code: ExitCode) -> Said {
     Said {
         out,
+        err: String::new(),
+        code,
+    }
+}
+
+fn failed(err: String) -> Said {
+    Said {
+        out: String::new(),
+        err,
         code: ExitCode::FAILURE,
     }
 }
@@ -446,10 +455,7 @@ async fn check(client: &Client, account: Option<AccountId>) -> Said {
             .collect(),
     };
     if accounts.is_empty() {
-        return Said {
-            out: "No account to check.\n".to_owned(),
-            code: ExitCode::SUCCESS,
-        };
+        return said("No account to check.\n".to_owned(), ExitCode::SUCCESS);
     }
     let mut out = String::new();
     let mut code = ExitCode::SUCCESS;
@@ -478,8 +484,14 @@ async fn check(client: &Client, account: Option<AccountId>) -> Said {
                 code = ExitCode::FAILURE;
                 let _ = writeln!(out, "{id}: {problem}");
             }
-            Err(e) => return failed(format!("{out}hocus-owl: {e}\n")),
+            Err(e) => {
+                return Said {
+                    out,
+                    err: format!("hocus-owl: {e}\n"),
+                    code: ExitCode::FAILURE,
+                };
+            }
         }
     }
-    Said { out, code }
+    said(out, code)
 }

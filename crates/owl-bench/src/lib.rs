@@ -13,6 +13,8 @@
 
 pub mod attachments;
 #[cfg(target_os = "linux")]
+mod confinement;
+#[cfg(target_os = "linux")]
 mod dbus;
 mod dovecot;
 mod gate;
@@ -30,6 +32,10 @@ mod seed;
 mod smtp;
 mod tokens;
 
+pub use confinement::{
+    Confine, Probe, check_serving_layer, namespaces_refused_here, probe_confinement,
+    probe_confinement_with,
+};
 #[cfg(target_os = "linux")]
 pub use dbus::{ForeignBus, PrivateBus, PrivateKeyring, connect};
 pub use dovecot::{
@@ -48,6 +54,9 @@ pub use gmail_phone::{GmailPhone, RawGmail, small_mail};
 #[cfg(target_os = "linux")]
 pub use goa::{FakeGoa, GOA_NAME, GOA_PATH, GoaAccount};
 pub use ours::ours;
+#[cfg(target_os = "linux")]
+/// The confinement layer the bench's checks speak of (owl-confine's).
+pub use owl_confine::Layer;
 #[cfg(target_os = "linux")]
 pub use portal::{ColorScheme, FakePortal, PORTAL_NAME, PORTAL_PATH};
 pub use process::{Helper, MissingProgram, die_with_parent, find_program, program, reaped};

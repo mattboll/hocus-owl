@@ -369,10 +369,10 @@ async fn nothing_in_the_trash_but_the_way_back() {
 }
 
 /// A conversation of two mails or more among `rows`, all its mail in the
-/// Trash but the newest: the user trashed it, and a reply arrived since
-/// (#276).
-fn half_binned(bench: &Bench, rows: &[ConversationId]) -> ConversationId {
-    mailbox(bench, TRASH);
+/// mailbox `bin` but the newest: the user trashed it (#276) or reported
+/// it (#278), and a reply arrived since.
+fn half_binned(bench: &Bench, bin: (&str, &str), rows: &[ConversationId]) -> ConversationId {
+    mailbox(bench, bin);
     let db = bench.sql("travail");
     let of = "SELECT id FROM messages WHERE coalesce(thread, -id) = ?1 AND draft = 0";
     let half = *rows
@@ -397,7 +397,7 @@ fn half_binned(bench: &Bench, rows: &[ConversationId]) -> ConversationId {
             "UPDATE locations SET mailbox = (SELECT id FROM mailboxes WHERE name = ?2)
              WHERE message IN ({older})"
         ),
-        rusqlite::params![half.key(), TRASH.0],
+        rusqlite::params![half.key(), bin.0],
     )
     .unwrap();
     half
@@ -411,7 +411,7 @@ fn half_binned(bench: &Bench, rows: &[ConversationId]) -> ConversationId {
 async fn a_conversation_half_in_the_trash_keeps_its_gestures_out_of_the_trash() {
     let bench = Bench::new();
     let rows = world(&bench).await;
-    let half = half_binned(&bench, &rows[..2]);
+    let half = half_binned(&bench, TRASH, &rows[..2]);
     let (mut window, fake, _link) = window_in(&bench, Lang::French, Scheme::Light).await;
     let offered = |window: &Window, owner: &str| -> Vec<String> {
         nodes(window)
@@ -458,6 +458,74 @@ async fn a_conversation_half_in_the_trash_keeps_its_gestures_out_of_the_trash() 
     assert_eq!(
         asked(&fake)[2..],
         [Some((GestureKind::Untrash, vec![half]))]
+    );
+}
+
+/// A reply arrived to a conversation the user had reported (#278;
+/// spam.md, section 3). In the inbox it offers what every conversation
+/// does, on its row, in the reader's bar, over the rows checked and by
+/// the keys, on its mail out of Spam; in Spam, Spam's gestures. There,
+/// with it checked, `#`, `b` and `e` do what the bar says: nothing.
+#[tokio::test]
+async fn a_conversation_half_in_spam_keeps_its_gestures_out_of_spam() {
+    let bench = Bench::new();
+    let rows = world(&bench).await;
+    let half = half_binned(&bench, SPAM, &rows[..2]);
+    let (mut window, fake, _link) = window_in(&bench, Lang::French, Scheme::Light).await;
+    let offered = |window: &Window, owner: &str| -> Vec<String> {
+        nodes(window)
+            .into_iter()
+            .filter_map(|(k, _)| k.strip_prefix(owner).map(str::to_owned))
+            .collect()
+    };
+    let row = format!("row:{half}:");
+
+    // The inbox: every gesture, `!` reporting it.
+    assert!(conversations(&window).contains(&half));
+    let hover = offered(&window, &row);
+    assert_eq!(hover[..3], ["check", "archive", "later"], "{hover:?}");
+    open(&mut window, half).await;
+    assert_eq!(
+        bar(&window),
+        ["later", "archive", "unread", "trash", "spam", "apart"]
+    );
+    check(&mut window, half).await;
+    for offered in ["archive", "later", "trash", "spam"] {
+        assert!(has(&window, &format!("list:batch:{offered}")), "{offered}");
+    }
+    assert!(!has(&window, "list:batch:not-spam"));
+    update(&mut window, Message::List(list::Message::Uncheck)).await;
+    key(&mut window, Key::Spam).await;
+    assert_eq!(asked(&fake), [Some((GestureKind::Spam, vec![half]))]);
+    key(&mut window, Key::Undo).await;
+
+    // Spam: the same conversation, "Pas un spam" first and no Corbeille.
+    update(&mut window, Message::Show(Place::Spam)).await;
+    assert!(conversations(&window).contains(&half));
+    assert_eq!(offered(&window, &row)[..2], ["check", "not-spam"]);
+    open(&mut window, half).await;
+    assert_eq!(bar(&window), ["not-spam", "unread", "apart"]);
+    key(&mut window, Key::Later).await;
+    assert!(
+        window.picker().is_none(),
+        "no Plus tard in the reader's bar"
+    );
+    check(&mut window, half).await;
+    assert!(has(&window, "list:batch:not-spam"));
+    for absent in ["archive", "later", "trash", "spam"] {
+        assert!(!has(&window, &format!("list:batch:{absent}")), "{absent}");
+    }
+    // The keys say what the bar says: no Corbeille's sheet, no picker,
+    // no Ranger (nothing asked before "Pas un spam").
+    key(&mut window, Key::Trash).await;
+    assert!(window.trash_ask().is_none(), "no Corbeille in Spam's bar");
+    key(&mut window, Key::Later).await;
+    assert!(window.picker().is_none(), "no Plus tard in Spam's bar");
+    key(&mut window, Key::Archive).await;
+    key(&mut window, Key::Spam).await;
+    assert_eq!(
+        asked(&fake)[2..],
+        [Some((GestureKind::NotSpam, vec![half]))]
     );
 }
 

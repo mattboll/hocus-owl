@@ -110,7 +110,10 @@ pub const MIGRATIONS: &[Migration] = &[
 ];
 
 /// The version this program reads and writes.
-pub const LATEST: i64 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+pub const LATEST: i64 = match MIGRATIONS.last() {
+    Some(last) => last.version,
+    None => 0,
+};
 
 pub fn version(db: &Connection) -> Result<i64, StoreError> {
     db.query_row("PRAGMA user_version", [], |r| r.get(0))

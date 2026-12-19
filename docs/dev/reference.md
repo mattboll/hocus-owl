@@ -20,18 +20,46 @@ command builds: the full suite's build (`--workspace`) compiles all three
 into the programs it builds too; they add code only, which the programs
 never call.
 
-The background process's test-only timers, in milliseconds, unset in
-use (`crates/owl-daemon/src/test_timers.rs`): `OWL_TEST_HOLD_MS`
-(Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's 2 s gathering),
-`OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s looks),
-`OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS` (the
-drafts' 5 s upload pass); `hocus-owl mcp` reads
-`OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait). owl-harness sets the
-daemon's for every daemon it starts (`owl_harness::TIMERS`: hold 2 s,
-gather 300 ms, looks 200 ms, toast 2 s, uploads 500 ms), a test passing
-its own where it needs more (upgrade's held send, 4 s); a test's "nothing
-more comes" waits a few looks. The bench's Dovecot answers a refused
-login at once (`auth_failure_delay = 0`).
+The tests' switches, the `OWL_TEST_*` variables, are read in debug
+builds only (`cfg(debug_assertions)`, through `owl_link::test_switch`, or
+a `#[cfg(debug_assertions)]` module): the tests, `cargo programs` and the
+full suite build debug programs, and the package is the release build
+(`packaging/deb/build.sh`), which reads none of them whatever its
+environment says. A feature would have to be named in `cargo programs`,
+CI and every hand build; `debug_assertions` follows the profile alone.
+`packaging/deb/check.sh` fails when a packaged program still holds an
+`OWL_TEST_` name, so a switch read without the guard cannot slip in.
+
+- Where it connects and what it trusts: `OWL_TEST_IMAP` (every account's
+  IMAP server, plaintext, on this machine), `OWL_TEST_SMTP` and
+  `OWL_TEST_SMTP_CERT` (every submission server, trusted by that
+  certificate), `OWL_TEST_DNS` (the DNS answers, a file), `OWL_TEST_WINDOW`
+  (the window's program the background process starts).
+- Time, in milliseconds unless said, unset in use
+  (`crates/owl-daemon/src/test_timers.rs` for the first five):
+  `OWL_TEST_HOLD_MS` (Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's
+  2 s gathering), `OWL_TEST_LOOK_MS` (the notifier's and the tray's 1 s
+  looks), `OWL_TEST_UNDO_MS` (Annuler's 10 s toast), `OWL_TEST_UPLOADS_MS`
+  (the drafts' 5 s upload pass), `OWL_TEST_CHECK_FOR` (seconds: a send
+  perhaps sent is looked for in All Mail), `OWL_TEST_PRUNE` (`FIRST` or
+  `FIRST,EVERY`: the pruning passes), `OWL_TEST_UPGRADE_FAST` (an
+  upgrade's minutes made seconds), and `hocus-owl mcp`'s
+  `OWL_TEST_WAIT_FOR_SERVER_MS` (a gesture's 5 s wait).
+- `OWL_TEST_VERSION`: a program says that version (an old one, daily-use.md
+  section 3.11); `OWL_TEST_TASK_PANICS` and `OWL_TEST_TASK_ENDS` name a
+  long task (`serving`, `rescanning`, `pruning`… in `main.rs`) that
+  panics, or returns, as it starts (`tasks::`); `OWL_TEST_ACCOUNT_PANICS`
+  names an account (its id) whose sync panics in its first two turns.
+- Kept, not a program's: `OWL_TEST_GMAIL` names the Gmail test account
+  for the tests run on purpose (section "Tests on the Gmail test
+  account"); only `owl-bench` reads it, which no program links.
+
+owl-harness sets the daemon's timers for every daemon it starts
+(`owl_harness::TIMERS`: hold 2 s, gather 300 ms, looks 200 ms, toast 2 s,
+uploads 500 ms), a test passing its own where it needs more (upgrade's
+held send, 4 s); a test's "nothing more comes" waits a few looks. The
+bench's Dovecot answers a refused login at once (`auth_failure_delay =
+0`).
 
 The kill loops (`copy_kills::killed_twenty_times_*`,
 `sending::sync_06_*`, `apart::a_kill_mid_rescan…`,
@@ -440,7 +468,12 @@ The background process reads attachments' text with `hocus-owl-extract`
 (crate `owl-extract`, copy.md section 8), started from beside its own
 program, one at a time, under spike 10's limits; `cargo programs` builds
 it, and its tests run it from there (`owl-extract`'s `worker::`, the
-daemon's `extract::`). Spike 10's files are made by `owl_bench::attachments`.
+daemon's `extract::`). It confines itself as the reader does, with an
+empty root, and says how on its first line. Both workers'
+`confinement::` tests run their probe (`--confinement-probe`,
+`owl_bench::probe_confinement`): a file in the test's home folder and the
+test's sockets out of reach. Spike 10's files are made by
+`owl_bench::attachments`.
 
 ## The background process by hand, signals, check
 
@@ -469,10 +502,14 @@ with `dpkg-deb` and `dpkg-shlibdeps`: the release build of the five
 programs alone (no test feature), `OWL_VERSION` set to
 `<Cargo's>+<UTC time>.g<commit>`, laid out by `packaging/install.sh`
 (the five in `/usr/libexec/hocus-owl/`, `/usr/bin/hocus-owl` a link, the
-desktop file, the icons, the user unit, the one autostart entry), then
-checked by `packaging/deb/check.sh` (files and modes, both desktop
-entries' `Name=Hocus Owl`, each program's `--version`, lintian when
-installed). `packaging/deb/third-party.py` (cargo-about, `cargo install
+desktop file, the icons, the user unit, the one autostart entry, the
+workers' AppArmor profiles), then checked by `packaging/deb/check.sh`
+(files and modes, both desktop entries' `Name=Hocus Owl`, each program's
+`--version`, the profiles parsed by `apparmor_parser -Q`, lintian when
+installed). The profiles (`packaging/apparmor/hocus-owl`) give the
+reader and the extractor their user namespaces where Ubuntu restricts
+them (daily-use.md section 2.8); never load them into the developer's
+kernel: `apparmor_parser -Q` parses without loading. `packaging/deb/third-party.py` (cargo-about, `cargo install
 --locked cargo-about --features cli`) writes every crate's licence into
 `/usr/share/doc/hocus-owl/THIRD-PARTY.md.gz`, from `deny.toml`'s accepted
 list (opening.md section 5.5); never committed. Never `dpkg -i` it on the
@@ -578,9 +615,10 @@ runs `claude mcp add` (README.md has the line for the user).
 ## The reader (owl-reader) and its speed
 
 The reader (window-reading.md section 6, crate `owl-reader`) is
-`hocus-owl-reader`: Blitz in a process of its own, which first enters user
-and network namespaces (where the system refuses, it says so in its
-`ready` and runs without), cleans every body (ammonia and the CSS step),
+`hocus-owl-reader`: Blitz in a process of its own, which first confines
+itself (`owl-confine`, decision 0003: an empty root holding its fonts
+only, else Landlock; no socket; it says which in its `ready`, and runs
+without where both are refused), cleans every body (ammonia and the CSS step),
 draws it in 512 px tiles, and reports the links it shows (deceptive ones by
 `owl-facts`), the characters it hides (counted for display only) and the
 body's AccessKit subtree, on its standard input and output. After
@@ -600,6 +638,55 @@ on a release build: no test times it (#229). What a test guards is
 counted: `engine::tests` checks that the passes after Blitz's layout
 (tables, breaks, quirks, `normal` line heights) lay a page out again
 only for what is measured on it.
+
+## The reader's reference mails
+
+Blitz is a pinned beta, and five passes after its layout (tables and
+their widths, breaks, quirks, `normal` line heights) put back what a
+browser does there. An upgrade can break a pass or make it a double fix.
+`owl-reader`'s `reference::` tests guard that (#253): invented mails of
+the shapes met (`crates/owl-reader/tests/reference/`, its `SOURCE`),
+each with Firefox's boxes for a few of its elements kept beside it
+(`NAME.boxes.json`); one test a mail. An element is the one holding the
+first text that starts with the words its mail's `Measured:` comment
+names, as the reader's text runs give it; its box is compared within
+half a pixel (`TOLERANCE`, its reason beside it).
+
+Firefox lays out the page Blitz is given, from the reader's own cleaning
+(the example `reference-page`, `engine::reference_page`: the light
+theme, a 656 px body as the tests', the doctype of the mail's mode), not
+the raw mail: the test compares Blitz and the passes, not the cleaning.
+One declaration differs there, said in `reference_page`.
+
+Where the reader differs today beyond the tolerance, the test holds a
+known difference: the reader's box and why (a pass or a Blitz gap). It
+fails when that box changes, and when it comes to match Firefox's: look,
+then remove the entry or update it.
+
+**When**: at each Blitz upgrade (and Firefox's numbers again when a
+mail is added or changed). **How**, from the repository's root, Firefox
+installed (`FIREFOX=` names another one):
+
+```sh
+CARGO_TARGET_DIR=... python3 crates/owl-reader/tests/reference/measure.py [NAME...]
+cargo programs && cargo nextest run -p owl-reader reference::
+```
+
+The script builds the example, serves the pages on `127.0.0.1`, runs
+Firefox headless on a profile it makes in a temporary folder (its HOME
+and XDG folders there too, no display, no session bus), measures in a
+frame 656 px wide at a scale of 1, stops that Firefox by its PID and
+deletes the folder. The fonts are the system's: the mails name Arial
+(Liberation Sans in both) and Liberation Mono, or none (the page's
+`sans-serif`, fontconfig's in both).
+
+**A failure** names the mail and the element, the reader's box and
+Firefox's. After a Blitz upgrade: a box that moved past the tolerance is
+a pass that no longer fits (look at the pass the mail's comment names),
+or Blitz now doing what the pass did (the pass may go); a known
+difference that changed or vanished is to be looked at, then its entry
+updated or removed. Never widen the tolerance to pass. After a change of
+a mail or of the cleaning: measure again.
 
 ## The tray icon
 

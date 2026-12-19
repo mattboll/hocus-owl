@@ -2,6 +2,14 @@
 //! They start `hocus-owl-daemon` and `hocus-owl` as built by `cargo
 //! programs`, in the bench's sandbox.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test fails by panicking"
+)]
+
 mod accounts;
 mod add_account;
 mod apart;
@@ -26,6 +34,7 @@ mod signatures;
 mod signin;
 mod status;
 mod sync;
+mod tasks;
 mod tray;
 mod upgrade;
 mod user_requests;

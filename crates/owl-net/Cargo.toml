@@ -6,8 +6,20 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
 
 [dependencies]
 rustls.workspace = true
 rustls-native-certs.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

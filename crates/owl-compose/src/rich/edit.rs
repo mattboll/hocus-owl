@@ -37,7 +37,9 @@ impl Formats {
         if len == 0 {
             return;
         }
-        let line = &mut self.lines[at.line];
+        let Some(line) = self.lines.get_mut(at.line) else {
+            return;
+        };
         for r in &mut line.runs {
             if r.range.start >= at.col {
                 r.range.start += len;
@@ -53,7 +55,9 @@ impl Formats {
 
     fn split(&mut self, at: Pos) {
         let c = at.col;
-        let line = &mut self.lines[at.line];
+        let Some(line) = self.lines.get_mut(at.line) else {
+            return;
+        };
         let mut tail = Vec::new();
         line.runs.retain_mut(|r| {
             if r.range.start >= c {
@@ -84,7 +88,9 @@ impl Formats {
             return;
         }
         if from.line == to.line {
-            let runs = &mut self.lines[from.line].runs;
+            let Some(Line { runs, .. }) = self.lines.get_mut(from.line) else {
+                return;
+            };
             let (a, b) = (from.col, to.col);
             let n = b - a;
             let map = |x: usize| {
@@ -102,7 +108,10 @@ impl Formats {
             runs.retain(|r| r.range.start < r.range.end);
             merge(runs);
         } else {
-            let moved: Vec<Run> = self.lines[to.line]
+            let Some(last) = self.lines.get(to.line) else {
+                return;
+            };
+            let moved: Vec<Run> = last
                 .runs
                 .iter()
                 .filter(|r| r.range.end > to.col)
@@ -112,7 +121,9 @@ impl Formats {
                     marks: r.marks.clone(),
                 })
                 .collect();
-            let first = &mut self.lines[from.line].runs;
+            let Some(Line { runs: first, .. }) = self.lines.get_mut(from.line) else {
+                return;
+            };
             first.retain_mut(|r| {
                 if r.range.start >= from.col {
                     false
@@ -138,8 +149,10 @@ impl Formats {
             } else {
                 ends.get(l).copied().unwrap_or(0)
             };
-            if a < b {
-                set_marks(&mut self.lines[l].runs, a..b, &f);
+            if a < b
+                && let Some(line) = self.lines.get_mut(l)
+            {
+                set_marks(&mut line.runs, a..b, &f);
             }
         }
         self.touched(from.line);

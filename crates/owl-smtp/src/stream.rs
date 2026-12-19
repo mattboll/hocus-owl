@@ -147,7 +147,7 @@ impl AsyncRead for Guarded {
                 Link::Upgrading => Poll::Ready(Err(upgrading())),
             })?;
         }
-        let read = &buf.filled()[before..];
+        let read = buf.filled().get(before..).unwrap_or_default();
         if !read.is_empty() {
             this.progress.mark();
             this.guard.lock().read(read);

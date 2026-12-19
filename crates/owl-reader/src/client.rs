@@ -1,9 +1,10 @@
 //! Running the reader: the window starts `hocus-owl-reader` for its life,
 //! and again if it dies (section 6). Its limits are set here, between fork
-//! and exec: an empty environment, `RLIMIT_AS` 2 GiB, no file written, no
-//! core, the parent-death signal, only its pipes. The reader enters its
-//! namespaces itself, first thing, and says in `ready` whether it could.
+//! and exec: an environment of [`FONT_ENV`] only, `RLIMIT_AS` 2 GiB, no
+//! file written, no core, the parent-death signal, only its pipes. The
+//! reader confines itself, first thing, and says in `ready` how.
 
+use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 use std::process::Stdio;
@@ -18,6 +19,18 @@ pub const PROGRAM: &str = "hocus-owl-reader";
 
 /// Its address space.
 pub const ADDRESS_SPACE: u64 = 2 << 30;
+
+/// The variables the reader is given, for fontconfig and its confinement
+/// to find the user's fonts (`engine/font_files.rs`): paths, no secret.
+pub const FONT_ENV: [&str; 4] = ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
+
+/// [`FONT_ENV`]'s variables that `lookup` has.
+pub fn font_env(lookup: impl Fn(&str) -> Option<OsString>) -> Vec<(String, OsString)> {
+    FONT_ENV
+        .iter()
+        .filter_map(|name| Some(((*name).to_owned(), lookup(name)?)))
+        .collect()
+}
 
 /// A running reader.
 pub struct Reader {
@@ -38,11 +51,23 @@ pub struct Events {
 }
 
 impl Reader {
-    /// Starts the reader at `program` and waits for its `ready`.
+    /// Starts the reader at `program` and waits for its `ready`: the
+    /// system's fonts only.
     pub async fn start(program: &Path) -> io::Result<Reader> {
+        Reader::start_with(program, &[]).await
+    }
+
+    /// Starts the reader with `env` (from [`font_env`]): the user's fonts
+    /// too.
+    pub async fn start_with(program: &Path, env: &[(String, OsString)]) -> io::Result<Reader> {
         let mut command = Command::new(program);
         command
             .env_clear()
+            .envs(
+                env.iter()
+                    .filter(|(name, _)| FONT_ENV.contains(&name.as_str()))
+                    .map(|(name, value)| (name, value)),
+            )
             .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -78,8 +103,8 @@ impl Reader {
         })
     }
 
-    /// Whether it runs in namespaces of its own: the window logs a refusal
-    /// once and passes it on to `hocus-owl status`.
+    /// What confines it: the window logs a layer less than an empty root
+    /// once, and passes a refusal of both on to `hocus-owl status`.
     pub fn isolation(&self) -> Isolation {
         self.isolation
     }

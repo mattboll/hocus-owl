@@ -34,3 +34,6 @@ install -D -m 644 "$here/hocus-owl.service" "$destdir/usr/lib/systemd/user/hocus
 # The one entry that starts it with the session (section 3.2).
 install -D -m 644 "$here/hocus-owl-daemon.desktop" \
     "$destdir/etc/xdg/autostart/hocus-owl-daemon.desktop"
+# The AppArmor profiles that let the two workers make their namespaces
+# where Ubuntu restricts them (decision 0003); the postinst loads them.
+install -D -m 644 "$here/apparmor/hocus-owl" "$destdir/etc/apparmor.d/hocus-owl"

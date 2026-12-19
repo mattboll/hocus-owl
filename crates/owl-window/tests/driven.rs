@@ -231,7 +231,7 @@ impl Driven {
         });
         let reader = program.is_file().then(|| {
             let (tx, rx) = iced::futures::channel::mpsc::channel(64);
-            (rx, tokio::spawn(process::run(program, tx)))
+            (rx, tokio::spawn(process::run(program, Vec::new(), tx)))
         });
         let (outputs, fed) = mpsc::unbounded_channel();
         Driven {

@@ -50,3 +50,9 @@ fail-fast = false
 # No retry: a chance failure here is seen, and gets an issue.
 retries = 0
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+# The confinement tests say which layer each worker got (owl-bench's
+# `check_serving_layer`): CI's log keeps it, passed or not (#251).
+[[profile.ci.overrides]]
+filter = 'test(/^confinement::/)'
+success-output = "immediate"

@@ -199,7 +199,10 @@ pub(crate) fn internal_date(text: &str) -> Option<InternalDate> {
     if digits.len() != 4 || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
-    let offset: i32 = digits[..2].parse::<i32>().ok()? * 60 + digits[2..].parse::<i32>().ok()?;
+    // The server's bytes: four of them may not be four digits, nor cut
+    // where a character ends.
+    let offset: i32 =
+        digits.get(..2)?.parse::<i32>().ok()? * 60 + digits.get(2..)?.parse::<i32>().ok()?;
     let offset = sign * offset;
     let local = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
     Some(InternalDate {
@@ -240,6 +243,8 @@ mod tests {
         );
         assert_eq!(internal_date("32-Jan-2026 00:00:00 +0000"), None);
         assert_eq!(internal_date("1-Foo-2026 00:00:00 +0000"), None);
+        // A zone of four bytes cut inside a character: refused, no panic.
+        assert_eq!(internal_date("1-Jan-2026 00:00:00 +1é1"), None);
     }
 
     #[test]

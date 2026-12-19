@@ -227,14 +227,13 @@ pub fn later_day(label: &str) -> Option<&str> {
         let rest = label.strip_prefix(prefix)?;
         let day = rest.strip_prefix('/').or_else(|| rest.strip_prefix('.'))?;
         let b = day.as_bytes();
-        let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-        (b.len() == 10
-            && b[4] == b'-'
-            && b[7] == b'-'
-            && digits(0..4)
-            && digits(5..7)
-            && digits(8..10))
-        .then_some(day)
+        let &[y0, y1, y2, y3, b'-', m0, m1, b'-', d0, d1] = b else {
+            return None;
+        };
+        [y0, y1, y2, y3, m0, m1, d0, d1]
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then_some(day)
     })
 }
 
