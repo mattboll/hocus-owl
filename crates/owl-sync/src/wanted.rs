@@ -127,21 +127,20 @@ async fn fetch<S: Storage, C: Clock>(
         WantedAt::Nowhere => return Ok(FetchedNow::Nowhere),
         WantedAt::At(queued) => queued,
     };
-    let group = vec![queued];
-    let need = batch_bytes(&group);
+    let need = batch_bytes(std::slice::from_ref(&queued));
     let (ledger, budget) = (copy.ledger(), copy.settings().budget);
     if need > ledger.free(budget).await? {
         let resumes_at = ledger.frees_at(need, budget).await?;
         return Ok(FetchedNow::Limited { resumes_at });
     }
-    let examined = session.examine(&group[0].at.mailbox).await?;
+    let examined = session.examine(&queued.at.mailbox).await?;
     let validity = examined.uid_validity.and_then(NonZeroU32::new);
-    if validity != Some(group[0].at.validity.0) {
+    if validity != Some(queued.at.validity.0) {
         // The mailbox moved under the copy: its next catch-up re-maps it.
         return Ok(FetchedNow::Nowhere);
     }
     let stopped = copy
-        .fetch_group(session, group, gmail, TransferKind::Bodies)
+        .fetch_group(session, vec![queued], gmail, TransferKind::Bodies)
         .await?;
     if stopped == Some(Outcome::DiskFull) {
         return Ok(FetchedNow::DiskFull);

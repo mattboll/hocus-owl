@@ -88,11 +88,19 @@ pub(crate) fn header_block(
 }
 
 fn weekday(lang: Lang, date: &DateTime<FixedOffset>) -> &'static str {
-    owl_words::date::SHORT_WEEKDAYS.get(lang)[date.weekday().num_days_from_monday() as usize]
+    owl_words::date::SHORT_WEEKDAYS
+        .get(lang)
+        .get(date.weekday().num_days_from_monday() as usize)
+        .copied()
+        .unwrap_or_default()
 }
 
 fn month(lang: Lang, date: &DateTime<FixedOffset>) -> &'static str {
-    owl_words::date::SHORT_MONTHS.get(lang)[date.month0() as usize]
+    owl_words::date::SHORT_MONTHS
+        .get(lang)
+        .get(date.month0() as usize)
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Words escaped for HTML, with `who_html` in place of [`WHO`].

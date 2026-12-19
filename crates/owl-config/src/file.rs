@@ -115,9 +115,13 @@ impl ConfigFile {
     /// would be lost. The configuration the file then says.
     pub fn change(&mut self, base: &Config, new: Config) -> Result<Config, ConfigError> {
         let (text, written) = match self.read()? {
-            None => (new.to_text(), new),
+            None => new.to_text().map(|text| (text, new)),
             Some((now, text)) => merged(&text, &now, base, new),
-        };
+        }
+        .map_err(|error| ConfigError::Write {
+            path: self.path.clone(),
+            error: io::Error::other(error),
+        })?;
         self.write(&text)?;
         self.good = written.clone();
         Ok(written)
@@ -175,11 +179,17 @@ impl ConfigFile {
 /// made in it, and what it then says. When nobody changed the file since
 /// `base`, it must say `new`: were the merge wrong, `new` is written whole,
 /// its comments lost rather than a setting.
-fn merged(text: &str, now: &Config, base: &Config, new: Config) -> (String, Config) {
-    let merged = crate::merge::merged(text, &base.to_text(), &new.to_text())
+fn merged(
+    text: &str,
+    now: &Config,
+    base: &Config,
+    new: Config,
+) -> Result<(String, Config), toml::ser::Error> {
+    let new_text = new.to_text()?;
+    let merged = crate::merge::merged(text, &base.to_text()?, &new_text)
         .and_then(|merged| Config::parse(&merged).ok().map(|said| (merged, said)));
-    match merged {
+    Ok(match merged {
         Some((merged, said)) if now != base || said == new => (merged, said),
-        _ => (new.to_text(), new),
-    }
+        _ => (new_text, new),
+    })
 }

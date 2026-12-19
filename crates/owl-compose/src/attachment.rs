@@ -35,8 +35,9 @@ fn new_text(text: &str) -> String {
         .iter()
         .rposition(|line| *line == SEPARATOR)
         .unwrap_or(lines.len());
-    lines[..end]
+    lines
         .iter()
+        .take(end)
         .filter(|line| !line.trim_start().starts_with('>'))
         .copied()
         .collect::<Vec<_>>()

@@ -38,7 +38,7 @@ fn flush(out: &mut String, pending: &mut Vec<u16>) {
     out.push('&');
     for chunk in bytes.chunks(3) {
         let b = [
-            chunk[0],
+            *chunk.first().unwrap_or(&0),
             *chunk.get(1).unwrap_or(&0),
             *chunk.get(2).unwrap_or(&0),
         ];
@@ -46,7 +46,8 @@ fn flush(out: &mut String, pending: &mut Vec<u16>) {
         let chars = chunk.len() + 1;
         for i in 0..chars {
             let six = (n >> (18 - 6 * i)) & 0x3f;
-            out.push(char::from(ALPHABET[six as usize]));
+            // `six` is 6 bits, the alphabet 64 letters.
+            out.extend(ALPHABET.get(six as usize).map(|&c| char::from(c)));
         }
     }
     out.push('-');
@@ -77,10 +78,8 @@ pub fn decode(wire: &str) -> Result<String, Invalid> {
         if bytes.len() % 2 != 0 {
             return Err(Invalid);
         }
-        let units: Vec<u16> = bytes
-            .chunks(2)
-            .map(|p| u16::from_be_bytes([p[0], p[1]]))
-            .collect();
+        let (pairs, _) = bytes.as_chunks::<2>();
+        let units: Vec<u16> = pairs.iter().map(|&p| u16::from_be_bytes(p)).collect();
         let text = String::from_utf16(&units).map_err(|_| Invalid)?;
         // Printable ASCII is never encoded: a second spelling of one name
         // would be two names.

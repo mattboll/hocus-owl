@@ -13,7 +13,7 @@ pub(crate) fn tokens(raw: &[u8]) -> Vec<String> {
         let Some(close) = rest.find(['>', '<']) else {
             break;
         };
-        if rest.as_bytes()[close] == b'<' {
+        if rest.as_bytes().get(close) == Some(&b'<') {
             rest = &rest[close..];
             continue;
         }

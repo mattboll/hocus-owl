@@ -120,7 +120,12 @@ pub fn short(lang: Lang, at: Moment, today: Day) -> String {
     match ago {
         ..=0 => time(lang, at),
         1 => date::YESTERDAY.get(lang).to_owned(),
-        2..6 => date::SHORT_WEEKDAYS.get(lang)[at.day.weekday()].to_owned(),
+        2..6 => date::SHORT_WEEKDAYS
+            .get(lang)
+            .get(at.day.weekday())
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
         _ => day_month(lang, at.day, today, date::SHORT_MONTHS.get(lang)),
     }
 }

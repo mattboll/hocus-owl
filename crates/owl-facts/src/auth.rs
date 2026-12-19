@@ -97,7 +97,9 @@ pub(crate) fn of_message(message: &owl_mime::Message, server: &crate::Server) ->
         }
         crate::Server::Imap { host } => {
             let ours = registrable(host);
-            let on_top = &fields[..message.authentication_results_on_top.min(fields.len())];
+            let on_top = fields
+                .get(..message.authentication_results_on_top)
+                .unwrap_or(fields);
             owl_mime::authentication_where(on_top, |by| registrable(by) == ours)
         }
     }?;

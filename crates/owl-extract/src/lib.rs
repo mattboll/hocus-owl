@@ -493,8 +493,8 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
 
 /// The first line, without its end, and what follows.
 fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
-    let end = bytes.iter().position(|&b| b == b'\n')?;
-    Some((&bytes[..end], &bytes[end + 1..]))
+    let mut parts = bytes.splitn(2, |&b| b == b'\n');
+    Some((parts.next()?, parts.next()?))
 }
 
 /// At most [`MAX_OUT`] bytes, cut at a character's edge.

@@ -158,7 +158,9 @@ fn looks_like_domain(text: &str) -> bool {
     if labels.len() < 2 || labels.iter().any(|l| l.is_empty() || l.len() > 63) {
         return false;
     }
-    let tld = labels[labels.len() - 1];
+    let Some(&tld) = labels.last() else {
+        return false;
+    };
     let tld_ok = tld.starts_with("xn--")
         || (tld.chars().count() >= 2 && tld.chars().all(char::is_alphabetic));
     tld_ok

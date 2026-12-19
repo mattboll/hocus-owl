@@ -113,7 +113,7 @@ fn serve() -> ExitCode {
             Ok(_) if line.last() == Some(&b'\n') => {}
             _ => return ExitCode::FAILURE,
         }
-        let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
+        let line = String::from_utf8_lossy(line.strip_suffix(b"\n").unwrap_or(&line)).into_owned();
         let mut fields = line.split(' ');
         let (Some(len), Some(mime_type), Some(ext)) = (
             fields.next().and_then(|l| l.parse::<usize>().ok()),

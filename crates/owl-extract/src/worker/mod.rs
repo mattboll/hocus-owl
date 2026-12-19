@@ -47,7 +47,7 @@ pub fn extract(part: &[u8], hint: &Hint) -> Found {
 
 /// By the bytes first: a name or a type can lie, a signature less so.
 fn kind(part: &[u8], hint: &Hint) -> Kind {
-    let head = &part[..part.len().min(1024)];
+    let head = part.get(..1024).unwrap_or(part);
     let starts = |magic: &[u8]| part.starts_with(magic);
     if head.windows(5).any(|w| w == b"%PDF-") {
         return Kind::Pdf;

@@ -30,9 +30,10 @@ pub fn decode_words(raw: &[u8]) -> String {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut plain = Vec::new();
     let mut i = 0;
-    while i < input.len() {
-        if input[i..].starts_with(b"=?")
-            && let Some((label, bytes, len)) = encoded_word(&input[i..])
+    while let Some(&byte) = input.get(i) {
+        let here = input.get(i..).unwrap_or_default();
+        if here.starts_with(b"=?")
+            && let Some((label, bytes, len)) = encoded_word(here)
         {
             if !plain.is_empty() {
                 pieces.push(Piece::Plain(std::mem::take(&mut plain)));
@@ -57,7 +58,7 @@ pub fn decode_words(raw: &[u8]) -> String {
             }
             i += len;
         } else {
-            plain.push(input[i]);
+            plain.push(byte);
             i += 1;
         }
     }
@@ -99,20 +100,19 @@ pub(crate) fn eight_bit(bytes: &[u8]) -> String {
 fn encoded_word(s: &[u8]) -> Option<(String, Vec<u8>, usize)> {
     let rest = s.strip_prefix(b"=?")?;
     let q = rest.iter().position(|b| *b == b'?')?;
-    let label = &rest[..q];
+    let (label, rest) = rest.split_at_checked(q)?;
     if label.is_empty() || label.len() > 64 || label.iter().any(u8::is_ascii_whitespace) {
         return None;
     }
     let label = String::from_utf8_lossy(label).to_ascii_lowercase();
     let label = label.split('*').next().unwrap_or_default().to_owned();
     Charset::from_label(label.as_bytes())?;
-    let rest = &rest[q + 1..];
     let (encoding, rest) = match rest {
-        [e, b'?', rest @ ..] => (e.to_ascii_lowercase(), rest),
+        [b'?', e, b'?', rest @ ..] => (e.to_ascii_lowercase(), rest),
         _ => return None,
     };
     let end = rest.windows(2).position(|w| w == b"?=")?;
-    let text = &rest[..end];
+    let text = rest.get(..end)?;
     let bytes = match encoding {
         b'q' => q_decode(text),
         b'b' => b_decode(text),
@@ -125,10 +125,13 @@ fn encoded_word(s: &[u8]) -> Option<(String, Vec<u8>, usize)> {
 fn q_decode(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
-    while i < text.len() {
-        match text[i] {
+    while let Some(&b) = text.get(i) {
+        match b {
             b'_' => out.push(b' '),
-            b'=' if i + 2 < text.len() => match (hex(text[i + 1]), hex(text[i + 2])) {
+            b'=' => match (
+                text.get(i + 1).copied().and_then(hex),
+                text.get(i + 2).copied().and_then(hex),
+            ) {
                 (Some(high), Some(low)) => {
                     out.push(high << 4 | low);
                     i += 2;
@@ -159,17 +162,18 @@ fn b_decode(text: &[u8]) -> Vec<u8> {
         .rposition(|b| *b != b'=')
         .map_or(0, |p| p + 1);
     let padding = compact.len() - data_end;
-    let values: Vec<u8> = compact[..data_end]
+    let values: Vec<u8> = compact
+        .get(..data_end)
+        .unwrap_or_default()
         .iter()
         .filter_map(|b| sextet(*b))
         .collect();
     let mut out = Vec::with_capacity(values.len() * 3 / 4);
-    let whole = values.len() / 4 * 4;
-    for group in values[..whole].chunks(4) {
+    let (groups, tail) = values.as_chunks::<4>();
+    for group in groups {
         let n = group.iter().fold(0u32, |n, v| n << 6 | u32::from(*v));
         out.extend_from_slice(&n.to_be_bytes()[1..]);
     }
-    let tail = &values[whole..];
     let complete = match tail.len() {
         2 => padding >= 2,
         3 => padding >= 1,
@@ -177,7 +181,7 @@ fn b_decode(text: &[u8]) -> Vec<u8> {
     };
     if complete {
         let n = tail.iter().fold(0u32, |n, v| n << 6 | u32::from(*v)) << (6 * (4 - tail.len()));
-        out.extend_from_slice(&n.to_be_bytes()[1..tail.len()]);
+        out.extend_from_slice(n.to_be_bytes().get(1..tail.len()).unwrap_or_default());
     }
     out
 }

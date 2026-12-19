@@ -58,8 +58,8 @@ impl Tasks {
     pub async fn failed(&mut self) -> Failed {
         poll_fn(|cx| {
             let mut i = 0;
-            while i < self.0.len() {
-                let Poll::Ready(ended) = Pin::new(&mut self.0[i].handle).poll(cx) else {
+            while let Some(task) = self.0.get_mut(i) {
+                let Poll::Ready(ended) = Pin::new(&mut task.handle).poll(cx) else {
                     i += 1;
                     continue;
                 };
@@ -122,7 +122,10 @@ mod fault {
         if named(PANICS) {
             // Words the log must never show: a panic's message may quote
             // a mail.
-            panic!("a test's panic, words the log never shows");
+            #[allow(clippy::panic, reason = "a test's panic, to show it is caught")]
+            {
+                panic!("a test's panic, words the log never shows");
+            }
         }
         if named(ENDS) {
             return;

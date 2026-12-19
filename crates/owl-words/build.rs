@@ -2,6 +2,14 @@
 //! (`src/compile.rs`, shared with the tests). What the files disagree on
 //! stops the build, the file and the key named.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "runs at build time, where a panic stops the build with its message"
+)]
+
 #[path = "src/compile.rs"]
 mod compile;
 

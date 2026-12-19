@@ -201,7 +201,7 @@ fn intersect(problems: DecodeProblems, one: DecodeProblems) -> DecodeProblems {
 
 /// chardetng's guess on a prefix of the bytes.
 fn detect(bytes: &[u8]) -> &'static Encoding {
-    let prefix = &bytes[..bytes.len().min(GUESS_PREFIX)];
+    let prefix = bytes.get(..GUESS_PREFIX).unwrap_or(bytes);
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(prefix, prefix.len() == bytes.len());
     detector.guess(None, Utf8Detection::Allow)
@@ -210,10 +210,11 @@ fn detect(bytes: &[u8]) -> &'static Encoding {
 /// The charset an HTML part's `<meta>` names in its first kilobyte, used
 /// only when the MIME label is absent (CONT-43).
 fn meta_charset(bytes: &[u8]) -> Option<&'static Encoding> {
-    let head = &bytes[..bytes.len().min(1024)];
+    let head = bytes.get(..1024).unwrap_or(bytes);
     let lower = head.to_ascii_lowercase();
     let at = lower.windows(8).position(|w| w == b"charset=")? + 8;
-    let value: Vec<u8> = lower[at..]
+    let value: Vec<u8> = lower
+        .get(at..)?
         .iter()
         .copied()
         .skip_while(|b| matches!(b, b'"' | b'\'' | b' '))

@@ -154,14 +154,16 @@ pub fn indent_item(
 pub fn normalize(lines: &mut [String], f: &mut Formats, fresh: Option<usize>) -> Structure {
     let mut out = Structure::default();
     for l in 0..lines.len().min(f.lines.len()) {
-        let kind = f.lines[l].kind;
-        if kind == Kind::Para || prefix_len(kind, &lines[l]) > 0 {
+        let (Some(kind), Some(text)) = (f.lines.get(l).map(|x| x.kind), lines.get(l)) else {
+            continue;
+        };
+        if kind == Kind::Para || prefix_len(kind, text) > 0 {
             continue;
         }
         if fresh == Some(l) {
             respell(lines, f, l, Kind::Para, kind, 1, &mut out);
-        } else {
-            f.lines[l].kind = Kind::Para;
+        } else if let Some(line) = f.lines.get_mut(l) {
+            line.kind = Kind::Para;
             f.touched(l);
         }
     }
@@ -173,16 +175,19 @@ pub fn normalize(lines: &mut [String], f: &mut Formats, fresh: Option<usize>) ->
 fn renumber(lines: &mut [String], f: &mut Formats, out: &mut Structure) {
     let mut counters = [0usize; 2];
     for l in 0..lines.len().min(f.lines.len()) {
-        let kind = f.lines[l].kind;
+        let (Some(kind), Some(text)) = (f.lines.get(l).map(|x| x.kind), lines.get(l)) else {
+            continue;
+        };
         match kind {
             Kind::Numbered(d) => {
-                let d = usize::from(d.min(1));
-                counters[d] += 1;
-                if d == 0 {
-                    counters[1] = 0;
-                }
-                let n = counters[d];
-                if prefix_len(kind, &lines[l]) > 0 && !lines[l].starts_with(&prefix(kind, n)) {
+                let n = if d == 0 {
+                    counters = [counters[0] + 1, 0];
+                    counters[0]
+                } else {
+                    counters[1] += 1;
+                    counters[1]
+                };
+                if prefix_len(kind, text) > 0 && !text.starts_with(&prefix(kind, n)) {
                     respell(lines, f, l, kind, kind, n, out);
                 }
             }

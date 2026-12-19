@@ -428,8 +428,9 @@ fn google_accounts(objects: &Objects) -> Vec<Found> {
 
 /// What logs show of a token: the first 8 hex digits of its SHA-256.
 fn fingerprint(token: &str) -> String {
-    Sha256::digest(token.as_bytes())[..4]
+    Sha256::digest(token.as_bytes())
         .iter()
+        .take(4)
         .map(|b| format!("{b:02x}"))
         .collect()
 }
