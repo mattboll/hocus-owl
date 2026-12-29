@@ -338,7 +338,19 @@ async fn an_hour_of_keeping_up_changes_nothing() {
     running.up_to_date().await;
     let started = Instant::now();
     let logins = accepted(&bench.proxy);
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    // The hour is its events, not a span of the wall clock: IDLE taken
+    // again and the token renewed at its half (after IDLE's renewal), new
+    // sessions for both.
+    let count = |verb: &str| {
+        let commands = bench.proxy.commands();
+        commands.iter().filter(|c| c.verb == verb).count()
+    };
+    eventually(
+        Duration::from_secs(30),
+        "IDLE and the token renewed",
+        || count("IDLE") >= 3 && accepted(&bench.proxy) - logins >= 2,
+    )
+    .await;
     let shown = running.since_up_to_date();
     running.stop().await;
     assert!(shown.iter().all(|s| *s == State::UpToDate), "{shown:?}");
@@ -376,10 +388,7 @@ async fn an_hour_of_keeping_up_changes_nothing() {
         "every flag read again"
     );
     let idles = commands.iter().filter(|c| c.verb == "IDLE").count();
-    assert!(idles >= 3, "IDLE renewed {idles} times");
-    // The token renewed at its half: new sessions for both.
     let renewed = accepted(&bench.proxy) - logins;
-    assert!(renewed >= 2, "{renewed} new sessions in the hour");
     println!(
         "an hour in {} ms: {} commands, {idles} IDLE, {renewed} sessions renewed",
         started.elapsed().as_millis(),
