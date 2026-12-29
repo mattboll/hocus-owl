@@ -16,6 +16,7 @@ mod important;
 mod inbox;
 mod journal;
 mod keeping;
+mod layout;
 mod ledger;
 mod lists;
 mod notify;
@@ -58,6 +59,8 @@ pub use journal::{
     View, Who,
 };
 pub use keeping::{Applied, CaughtUp, Changed, Checkpoint};
+pub use layout::DATABASE;
+use layout::{BLOBS, TMP};
 pub use ledger::{TransferId, TransferKind, WINDOW_SECS};
 pub use lists::{
     AgentsApart, Back, Entry, EntryKind, Fold, FoldMail, FoundIn, List, Listing, Places, RowRead,
@@ -84,10 +87,3 @@ pub use store::{
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
-
-/// The store's database under its folder: readers open it (the link's
-/// welcome gives its path).
-pub const DATABASE: &str = "store.sqlite";
-// The store's other files under its folder.
-const BLOBS: &str = "blobs";
-const TMP: &str = "tmp";
