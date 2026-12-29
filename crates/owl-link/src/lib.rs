@@ -13,6 +13,7 @@ mod frame;
 pub mod message;
 mod names;
 pub mod reading;
+pub mod request;
 pub mod server;
 pub mod signatures;
 pub mod test_switch;
@@ -26,12 +27,12 @@ pub use drafts::{
 };
 pub use frame::{Read, read_line, write_line};
 pub use message::{
-    AccountStatus, AddAccount, AddAccountAnswer, Answer, AppPassword, BudgetStatus, CheckAnswer,
-    ClientLine, CopyAction, CopyAnswer, CopyFacts, CopyStatus, Event, GestureAnswer, GestureEvent,
-    Hello, Kinds, MAX_LINE, NotificationsStatus, PROTOCOL, Phase, Problem, PrunedStatus,
-    QuotaFacts, Request, ServerLine, SetApartAnswer, ShowPlace, ShowSheet, Speaker,
-    StartCopyAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, TEST_VERSION,
-    UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code, version,
+    AccountStatus, AddAccountAnswer, Answer, BudgetStatus, CheckAnswer, ClientLine, CopyAnswer,
+    CopyFacts, CopyStatus, Event, GestureAnswer, GestureEvent, Hello, Kinds, MAX_LINE,
+    NotificationsStatus, PROTOCOL, Phase, Problem, PrunedStatus, QuotaFacts, ServerLine,
+    SetApartAnswer, ShowPlace, ShowSheet, Speaker, StartCopyAnswer, StatusAnswer, StoreAt,
+    SubscribeAnswer, SyncState, SyncStatus, TEST_VERSION, UndoAnswer, Unread, VERSION, Welcome,
+    WireStatus, answer_as, code, version,
 };
 /// A record's state, as the `gesture` event says it.
 pub use owl_types::RecordState;
@@ -41,6 +42,10 @@ pub use reading::{
     ConversationAnswer, Count, Found, FoundConversation, HIDDEN_WARNING, Hidden, LeftOut,
     LinkAnswer, MessageAnswer, MessageStub, NOTE, Person, Provenance, SearchAnswer, SetApartCounts,
     SetApartListAnswer, SetApartListed, Stub, TextCut, WholeMessage,
+};
+pub use request::{
+    AccountRequest, AddAccount, AppPassword, CopyAction, DraftRequest, GestureRequest,
+    ReadingRequest, Request, SettingsRequest, WindowRequest,
 };
 pub use server::{Handler, Peer, Server};
 pub use signatures::{

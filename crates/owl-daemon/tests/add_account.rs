@@ -16,7 +16,8 @@ use std::time::Duration;
 use owl_bench::{Act, FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup, Step};
 use owl_config::{Presence, SignInMethod, SmtpTls};
 use owl_link::{
-    AddAccount, AddAccountAnswer, AppPassword, CallError, Client, Problem, Request, TrySignInAnswer,
+    AccountRequest, AddAccount, AddAccountAnswer, AppPassword, CallError, Client, Problem, Request,
+    TrySignInAnswer,
 };
 use owl_secrets::{Keyring, Secret};
 use owl_types::Origin;
@@ -291,7 +292,7 @@ async fn reading_the_configuration_again_while_adding_opens_the_store_once() {
 /// `try_sign_in` for a plain server, the window's way.
 fn plain(address: &str, smtp: Option<&str>) -> Request {
     let domain = address.rsplit_once('@').map_or("", |(_, d)| d);
-    Request::TrySignIn {
+    Request::Account(AccountRequest::TrySignIn {
         address: address.to_owned(),
         sign_in: SignInMethod::AppPassword,
         goa_account: None,
@@ -300,7 +301,7 @@ fn plain(address: &str, smtp: Option<&str>) -> Request {
         smtp: smtp.map(str::to_owned),
         smtp_tls: smtp.map(|_| SmtpTls::Starttls),
         user: Some(owl_bench::USER.to_owned()),
-    }
+    })
 }
 
 /// A plain account added the window's way (opening.md section 3.3): its
@@ -364,12 +365,14 @@ async fn a_plain_account_keeps_its_submission_server_and_its_user() {
         .await
         .unwrap_or_else(|e| panic!("refused: {e}\n{}", daemon.log()));
     let added: AddAccountAnswer = window
-        .typed(Request::AddAccount(AddAccount::Attempt {
-            attempt: tried.attempt,
-            name: "Club".to_owned(),
-            colour: None,
-            presence: Presence::Window,
-        }))
+        .typed(Request::Account(AccountRequest::AddAccount(
+            AddAccount::Attempt {
+                attempt: tried.attempt,
+                name: "Club".to_owned(),
+                colour: None,
+                presence: Presence::Window,
+            },
+        )))
         .await
         .unwrap();
     assert_eq!(added.account, id("club"));
@@ -390,12 +393,14 @@ async fn a_plain_account_keeps_its_submission_server_and_its_user() {
         .await
         .unwrap_or_else(|e| panic!("refused: {e}\n{}", daemon.log()));
     let _: AddAccountAnswer = window
-        .typed(Request::AddAccount(AddAccount::Attempt {
-            attempt: tried.attempt,
-            name: "Ailleurs".to_owned(),
-            colour: None,
-            presence: Presence::Window,
-        }))
+        .typed(Request::Account(AccountRequest::AddAccount(
+            AddAccount::Attempt {
+                attempt: tried.attempt,
+                name: "Ailleurs".to_owned(),
+                colour: None,
+                presence: Presence::Window,
+            },
+        )))
         .await
         .unwrap();
     let written = config(&bench);

@@ -101,14 +101,14 @@ async fn a_mail_server_s_servers_found_changed_behind_modifier_and_kept() {
     .await;
     match &recorder.requests("try_sign_in")[..] {
         [
-            Request::TrySignIn {
+            Request::Account(AccountRequest::TrySignIn {
                 address,
                 server,
                 smtp,
                 smtp_tls,
                 user,
                 ..
-            },
+            }),
         ] => {
             assert_eq!(address, "tresorier@club.example");
             assert_eq!(server.as_deref(), Some("imap.club.example:993"));
@@ -141,7 +141,7 @@ use std::fs;
 
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Refusal};
 use owl_config::Presence;
-use owl_link::{AddAccount, AppPassword, Request, SyncState};
+use owl_link::{AccountRequest, AddAccount, AppPassword, Request, SyncState};
 use owl_secrets::{Keyring, Secret};
 use owl_store::{CopyPhase, Options, Store, SyncState as CopyState};
 use owl_window::Message;
@@ -327,12 +327,12 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
     );
     match &recorder.requests("try_sign_in")[..] {
         [
-            Request::TrySignIn {
+            Request::Account(AccountRequest::TrySignIn {
                 address,
                 goa_account,
                 app_password: None,
                 ..
-            },
+            }),
         ] => {
             assert_eq!(address, BRUNO);
             assert_eq!(goa_account.as_deref(), Some(GOA_2));
@@ -340,7 +340,13 @@ async fn an_account_added_from_gnome_s_accounts_waits_for_the_go() {
         other => panic!("{other:?}"),
     }
     match &recorder.requests("add_account")[..] {
-        [Request::AddAccount(AddAccount::Attempt { name, presence, .. })] => {
+        [
+            Request::Account(AccountRequest::AddAccount(AddAccount::Attempt {
+                name,
+                presence,
+                ..
+            })),
+        ] => {
             assert_eq!(name, "Perso");
             assert_eq!(*presence, Presence::OnDemand);
         }

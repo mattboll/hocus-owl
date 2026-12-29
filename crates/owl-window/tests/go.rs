@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use iced::keyboard::{Event, Modifiers, key};
-use owl_link::Request;
+use owl_link::{GestureRequest, Request};
 use owl_types::{ConversationId, GestureKind};
 use owl_window::app::GO_WAIT;
 use owl_window::clock::Clock;
@@ -98,7 +98,9 @@ pub(crate) fn asked(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)
     fake.gestures()
         .into_iter()
         .filter_map(|r| match r {
-            Request::Gesture { gesture, .. } => Some((gesture.kind, gesture.conversations)),
+            Request::Gesture(GestureRequest::Gesture { gesture, .. }) => {
+                Some((gesture.kind, gesture.conversations))
+            }
             _ => None,
         })
         .collect()

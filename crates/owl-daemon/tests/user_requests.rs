@@ -11,7 +11,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use owl_bench::attachments::mail_with;
-use owl_link::{CallError, Found, Request};
+use owl_link::{CallError, Found, Request, SettingsRequest};
 use owl_types::{AgentsRead, Origin};
 
 use crate::common::{Bench, Seeder, crlf, id};
@@ -62,10 +62,10 @@ async fn agents_rights_are_written_by_the_background_process_alone() {
     let window = daemon.connect(Origin::Window, None).await;
     let untouched = files(bench.sandbox.root());
 
-    let set = Request::SetAgentsRights {
+    let set = Request::Settings(SettingsRequest::SetAgentsRights {
         account: "travail".to_owned(),
         read: AgentsRead::AllButSetApart,
-    };
+    });
     let answer: owl_link::AgentsRightsAnswer = window.typed(set).await.unwrap();
     assert_eq!(
         answer.words,
@@ -99,10 +99,12 @@ async fn agents_rights_are_written_by_the_background_process_alone() {
 
     // An unknown account is named; an agent never sets its own rights.
     let unknown = window
-        .typed::<owl_link::AgentsRightsAnswer>(Request::SetAgentsRights {
-            account: "x".to_owned(),
-            read: AgentsRead::All,
-        })
+        .typed::<owl_link::AgentsRightsAnswer>(Request::Settings(
+            SettingsRequest::SetAgentsRights {
+                account: "x".to_owned(),
+                read: AgentsRead::All,
+            },
+        ))
         .await;
     assert_eq!(
         refused(unknown),
@@ -110,10 +112,10 @@ async fn agents_rights_are_written_by_the_background_process_alone() {
     );
     let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
     let asked = agent
-        .call(Request::SetAgentsRights {
+        .call(Request::Settings(SettingsRequest::SetAgentsRights {
             account: "perso".to_owned(),
             read: AgentsRead::All,
-        })
+        }))
         .await;
     assert!(matches!(asked, Err(CallError::Answer(_))), "{asked:?}");
     assert_eq!(fs::read_to_string(&config).unwrap(), text);

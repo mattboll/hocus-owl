@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use owl_link::{Event, Problem, Request};
+use owl_link::{DraftRequest, Event, Problem, Request};
 use owl_window::app::Link;
 use owl_window::composer::{Msg, Open};
 use owl_window::desktop::{Desktop, FakeRelaunch, Relaunch, Relaunched};
@@ -85,8 +85,8 @@ async fn upgrading_saves_the_draft_then_relaunches_on_the_same_place() {
         .collect();
     match &after[..] {
         [
-            Request::DraftSave { fields, .. },
-            Request::DraftClose { .. },
+            Request::Draft(DraftRequest::DraftSave { fields, .. }),
+            Request::Draft(DraftRequest::DraftClose { .. }),
         ] => assert_eq!(fields.text, "B"),
         other => panic!("before the relaunch: {other:?}"),
     }

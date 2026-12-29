@@ -18,9 +18,10 @@ use owl_bench::{
 };
 use owl_config::{Appearance, Colour, Presence, SignInMethod};
 use owl_link::{
-    AccountRights, AccountsAnswer, AddAccount, AddAccountAnswer, AppPassword, CallError, Client,
-    DamagedAnswer, DesktopAccountsAnswer, DoneAnswer, Event, FetchNowAnswer, FoundBy, FoundServer,
-    GoogleKind, ReportAnswer, Request, ShowAnswer, StatusAnswer, SyncState, TrySignInAnswer,
+    AccountRequest, AccountRights, AccountsAnswer, AddAccount, AddAccountAnswer, AppPassword,
+    CallError, Client, DamagedAnswer, DesktopAccountsAnswer, DoneAnswer, Event, FetchNowAnswer,
+    FoundBy, FoundServer, GoogleKind, ReadingRequest, ReportAnswer, Request, SettingsRequest,
+    ShowAnswer, StatusAnswer, SyncState, TrySignInAnswer, WindowRequest,
 };
 use owl_secrets::{GoaSignIn, Keyring, Secret};
 use owl_types::{LocalId, Origin, Reason};
@@ -94,7 +95,7 @@ fn stores(bench: &Bench) -> Vec<String> {
 }
 
 fn try_with_password(password: &str) -> Request {
-    Request::TrySignIn {
+    Request::Account(AccountRequest::TrySignIn {
         address: ADDRESS.to_owned(),
         sign_in: SignInMethod::AppPassword,
         goa_account: None,
@@ -103,7 +104,7 @@ fn try_with_password(password: &str) -> Request {
         smtp: None,
         smtp_tls: None,
         user: None,
-    }
+    })
 }
 
 #[tokio::test]
@@ -156,12 +157,12 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
     daemon.logged("attempt forgotten").await;
     let window = daemon.connect(Origin::Window, None).await;
     let add = |attempt| {
-        Request::AddAccount(AddAccount::Attempt {
+        Request::Account(AccountRequest::AddAccount(AddAccount::Attempt {
             attempt,
             name: "Perso".to_owned(),
             colour: Some(Colour::try_from("#2f7d5b".to_owned()).unwrap()),
             presence: Presence::Window,
-        })
+        }))
     };
     assert_eq!(
         refused(&window, add(tried.attempt)).await.code,
@@ -183,9 +184,9 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
     let dropped: TrySignInAnswer = ask(&window, try_with_password(PASSWORD)).await;
     let _: DoneAnswer = ask(
         &window,
-        Request::ForgetAttempt {
+        Request::Account(AccountRequest::ForgetAttempt {
             attempt: dropped.attempt,
-        },
+        }),
     )
     .await;
     assert_eq!(
@@ -194,9 +195,9 @@ async fn nothing_is_written_before_add_account_nor_after_a_dropped_attempt() {
     );
     let _: DoneAnswer = ask(
         &window,
-        Request::ForgetAttempt {
+        Request::Account(AccountRequest::ForgetAttempt {
             attempt: dropped.attempt,
-        },
+        }),
     )
     .await;
     nothing_written().await;
@@ -263,15 +264,17 @@ async fn each_sign_in_case_gives_its_reason() {
         ])
         .await;
     let window = daemon.connect(Origin::Window, None).await;
-    let with_goa = |address: &str| Request::TrySignIn {
-        address: address.to_owned(),
-        sign_in: SignInMethod::Goa,
-        goa_account: None,
-        server: None,
-        app_password: None,
-        smtp: None,
-        smtp_tls: None,
-        user: None,
+    let with_goa = |address: &str| {
+        Request::Account(AccountRequest::TrySignIn {
+            address: address.to_owned(),
+            sign_in: SignInMethod::Goa,
+            goa_account: None,
+            server: None,
+            app_password: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
+        })
     };
     let code = async |request| refused(&window, request).await.code;
 
@@ -316,7 +319,7 @@ async fn each_sign_in_case_gives_its_reason() {
     goa.set_attention_needed(GOA_ID, true);
     daemon.signal(rustix::process::Signal::HUP);
     let sync = async || {
-        let status: StatusAnswer = ask(&window, Request::Status).await;
+        let status: StatusAnswer = ask(&window, Request::Window(WindowRequest::Status)).await;
         status.accounts.first().and_then(|a| a.sync.clone())
     };
     until(&daemon, "needs sign-in", async || {
@@ -334,7 +337,7 @@ async fn each_sign_in_case_gives_its_reason() {
 }
 
 async fn daemon_attempts(client: &Client) -> usize {
-    let report: ReportAnswer = ask(client, Request::Report).await;
+    let report: ReportAnswer = ask(client, Request::Window(WindowRequest::Report)).await;
     let line = report.report.lines().nth(1).unwrap().to_owned();
     line.rsplit("sign-ins held: ")
         .next()
@@ -389,20 +392,20 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     let window = daemon.connect(Origin::Window, None).await;
     let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
 
-    let first: AccountsAnswer = ask(&window, Request::Accounts).await;
+    let first: AccountsAnswer = ask(&window, Request::Reading(ReadingRequest::Accounts)).await;
     let settings = first.accounts[0]
         .settings
         .clone()
         .expect("the user's settings");
     assert_eq!(settings.address, "perso@example.com");
     assert!(settings.images_from.is_empty() && !settings.kept);
-    let theirs: AccountsAnswer = ask(&agent, Request::Accounts).await;
+    let theirs: AccountsAnswer = ask(&agent, Request::Reading(ReadingRequest::Accounts)).await;
     assert!(theirs.accounts[0].settings.is_none(), "an agent sees none");
     let perso = || id("perso");
 
     let set: AccountRights = ask(
         &window,
-        Request::SetAccount {
+        Request::Settings(SettingsRequest::SetAccount {
             account: perso(),
             name: Some("  Perso et famille ".to_owned()),
             colour: Some(Colour::try_from("#B4532A".to_owned()).unwrap()),
@@ -418,7 +421,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             smtp_tls: None,
             user: None,
             addresses: None,
-        },
+        }),
     )
     .await;
     assert_eq!(set.name, "Perso et famille");
@@ -436,14 +439,14 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
 
     let set: AccountRights = ask(
         &window,
-        Request::SetApartSenders {
+        Request::Settings(SettingsRequest::SetApartSenders {
             account: perso(),
             senders: vec![
                 "Notaire@Etude.example".to_owned(),
                 "@banque.example".to_owned(),
                 "notaire@etude.example".to_owned(),
             ],
-        },
+        }),
     )
     .await;
     assert_eq!(
@@ -458,19 +461,21 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     .await;
     let wrong = refused(
         &window,
-        Request::SetApartSenders {
+        Request::Settings(SettingsRequest::SetApartSenders {
             account: perso(),
             senders: vec!["banque.example".to_owned()],
-        },
+        }),
     )
     .await;
     assert_eq!(wrong.code, "bad_setting");
 
     // Images always: only for a sender the server vouches for.
-    let images = |message, on| Request::AllowImages {
-        account: perso(),
-        message,
-        on,
+    let images = |message, on| {
+        Request::Settings(SettingsRequest::AllowImages {
+            account: perso(),
+            message,
+            on,
+        })
     };
     assert_eq!(
         refused(&window, images(unproven, true)).await.code,
@@ -485,7 +490,11 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     })
     .await;
 
-    let done: DoneAnswer = ask(&window, Request::SetAgents { on: false }).await;
+    let done: DoneAnswer = ask(
+        &window,
+        Request::Settings(SettingsRequest::SetAgents { on: false }),
+    )
+    .await;
     assert!(
         done.words.starts_with("Agents are cut off"),
         "{}",
@@ -515,7 +524,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     // An agent changes nothing.
     let problem = refused(
         &agent,
-        Request::SetAccount {
+        Request::Settings(SettingsRequest::SetAccount {
             account: perso(),
             name: Some("Agent".to_owned()),
             colour: None,
@@ -531,7 +540,7 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
             smtp_tls: None,
             user: None,
             addresses: None,
-        },
+        }),
     )
     .await;
     assert_eq!(problem.code, "not_allowed");
@@ -539,15 +548,15 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     // The window shown; the report, with no address in it.
     let shown: ShowAnswer = ask(
         &window,
-        Request::ShowWindow {
+        Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: None,
-        },
+        }),
     )
     .await;
     assert_eq!(shown, ShowAnswer::Told);
     event(&window, |e| matches!(e, Event::Show { .. }).then_some(())).await;
-    let report: ReportAnswer = ask(&window, Request::Report).await;
+    let report: ReportAnswer = ask(&window, Request::Window(WindowRequest::Report)).await;
     assert!(report.report.starts_with("hocus-owl "), "{}", report.report);
     assert!(
         report.report.contains("[perso] ready, 2 messages"),
@@ -559,20 +568,20 @@ async fn each_setting_is_in_the_configuration_and_the_accounts_event() {
     // A file the disk altered: checked again, and marked.
     let fine: DamagedAnswer = ask(
         &window,
-        Request::Damaged {
+        Request::Window(WindowRequest::Damaged {
             account: perso(),
             message: unproven,
-        },
+        }),
     )
     .await;
     assert!(!fine.damaged);
     alter_every_blob(&bench.store_dir("perso"));
     let damaged: DamagedAnswer = ask(
         &window,
-        Request::Damaged {
+        Request::Window(WindowRequest::Damaged {
             account: perso(),
             message: proven,
-        },
+        }),
     )
     .await;
     assert!(damaged.damaged);
@@ -600,10 +609,10 @@ async fn the_window_s_appearance_is_kept_and_told_to_every_window() {
     // A configuration that does not say it: as the desktop.
     assert!(!config(&bench).contains("appearance"));
     for client in [&window, &other] {
-        let first: AccountsAnswer = ask(client, Request::Accounts).await;
+        let first: AccountsAnswer = ask(client, Request::Reading(ReadingRequest::Accounts)).await;
         assert_eq!(first.appearance, Some(Appearance::Desktop));
     }
-    let theirs: AccountsAnswer = ask(&agent, Request::Accounts).await;
+    let theirs: AccountsAnswer = ask(&agent, Request::Reading(ReadingRequest::Accounts)).await;
     assert_eq!(theirs.appearance, None, "an agent is not told");
 
     for (appearance, written) in [
@@ -612,7 +621,11 @@ async fn the_window_s_appearance_is_kept_and_told_to_every_window() {
         (Appearance::Desktop, "desktop"),
         (Appearance::Dark, "dark"),
     ] {
-        let _: DoneAnswer = ask(&window, Request::SetAppearance { appearance }).await;
+        let _: DoneAnswer = ask(
+            &window,
+            Request::Settings(SettingsRequest::SetAppearance { appearance }),
+        )
+        .await;
         // The window that asked and the other one, at once.
         event(&window, said(appearance)).await;
         event(&other, said(appearance)).await;
@@ -623,16 +636,16 @@ async fn the_window_s_appearance_is_kept_and_told_to_every_window() {
         );
     }
 
-    let light = Request::SetAppearance {
+    let light = Request::Settings(SettingsRequest::SetAppearance {
         appearance: Appearance::Light,
-    };
+    });
     assert_eq!(refused(&agent, light).await.code, "not_allowed");
 
     // The next start reads it in the configuration.
     daemon.stop().await;
     let daemon = bench.start_with(&offline).await;
     let window = daemon.connect(Origin::Window, None).await;
-    let again: AccountsAnswer = ask(&window, Request::Accounts).await;
+    let again: AccountsAnswer = ask(&window, Request::Reading(ReadingRequest::Accounts)).await;
     assert_eq!(again.appearance, Some(Appearance::Dark));
     daemon.stop().await;
 }
@@ -701,15 +714,15 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     // Kept: read-only, never connected.
     let done: DoneAnswer = ask(
         &window,
-        Request::RemoveAccount {
+        Request::Account(AccountRequest::RemoveAccount {
             account: id("travail"),
             keep: true,
-        },
+        }),
     )
     .await;
     assert!(done.words.contains("its copy stays here"), "{}", done.words);
     assert!(config(&bench).contains("kept = true"), "{}", config(&bench));
-    let status: StatusAnswer = ask(&window, Request::Status).await;
+    let status: StatusAnswer = ask(&window, Request::Window(WindowRequest::Status)).await;
     let travail = &status.accounts[0];
     assert_eq!(travail.state, "kept");
     assert!(travail.messages >= 2, "{travail:?}");
@@ -719,21 +732,21 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     assert_eq!(connections(), kept_now, "a kept copy never connects");
     let found: owl_link::SearchAnswer = ask(
         &window,
-        Request::Search {
+        Request::Reading(ReadingRequest::Search {
             account: "travail".to_owned(),
             query: "colis".to_owned(),
             limit: None,
             cursor: None,
-        },
+        }),
     )
     .await;
     assert!(found.count.messages >= 1, "readable and searchable");
     assert_eq!(
         refused(
             &window,
-            Request::Check {
+            Request::Account(AccountRequest::Check {
                 account: id("travail")
-            }
+            })
         )
         .await
         .code,
@@ -744,9 +757,9 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     // Then erased: its folder, nothing else.
     let _: DoneAnswer = ask(
         &window,
-        Request::EraseCopy {
+        Request::Account(AccountRequest::EraseCopy {
             account: id("travail"),
-        },
+        }),
     )
     .await;
     assert!(!bench.store_dir("travail").exists());
@@ -756,9 +769,9 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     assert_eq!(
         refused(
             &window,
-            Request::EraseCopy {
+            Request::Account(AccountRequest::EraseCopy {
                 account: id("perso")
-            }
+            })
         )
         .await
         .code,
@@ -766,10 +779,10 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     );
     let _: DoneAnswer = ask(
         &window,
-        Request::RemoveAccount {
+        Request::Account(AccountRequest::RemoveAccount {
             account: id("perso"),
             keep: false,
-        },
+        }),
     )
     .await;
     assert!(!bench.store_dir("perso").exists());
@@ -814,7 +827,8 @@ async fn desktop_accounts_follow_gnome_s() {
         ])
         .await;
     let window = daemon.connect(Origin::Window, None).await;
-    let listed: DesktopAccountsAnswer = ask(&window, Request::DesktopAccounts).await;
+    let listed: DesktopAccountsAnswer =
+        ask(&window, Request::Account(AccountRequest::DesktopAccounts)).await;
     assert!(listed.available);
     let rows: Vec<_> = listed
         .accounts
@@ -870,9 +884,9 @@ async fn find_server_goes_gmail_srv_mx_then_a_guess() {
     ] {
         let found: FoundServer = ask(
             &window,
-            Request::FindServer {
+            Request::Account(AccountRequest::FindServer {
                 address: address.to_owned(),
-            },
+            }),
         )
         .await;
         assert_eq!(
@@ -908,7 +922,7 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
     let window = daemon.connect(Origin::Window, None).await;
     let tried: TrySignInAnswer = ask(
         &window,
-        Request::TrySignIn {
+        Request::Account(AccountRequest::TrySignIn {
             address: ADDRESS.to_owned(),
             sign_in: SignInMethod::Goa,
             goa_account: Some(GOA_ID.to_owned()),
@@ -917,17 +931,17 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
             smtp: None,
             smtp_tls: None,
             user: None,
-        },
+        }),
     )
     .await;
     let _: AddAccountAnswer = ask(
         &window,
-        Request::AddAccount(AddAccount::Attempt {
+        Request::Account(AccountRequest::AddAccount(AddAccount::Attempt {
             attempt: tried.attempt,
             name: "Travail".to_owned(),
             colour: None,
             presence: Presence::OnDemand,
-        }),
+        })),
     )
     .await;
     let written = config(&bench);
@@ -937,9 +951,9 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
     );
     let _: owl_link::StartCopyAnswer = ask(
         &window,
-        Request::StartCopy {
+        Request::Account(AccountRequest::StartCopy {
             account: id("travail"),
-        },
+        }),
     )
     .await;
     let store = bench.store_dir("travail").join("store.sqlite");
@@ -952,7 +966,7 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     };
     let up_to_date = async || {
-        let status: StatusAnswer = ask(&window, Request::Status).await;
+        let status: StatusAnswer = ask(&window, Request::Window(WindowRequest::Status)).await;
         status.accounts[0]
             .sync
             .as_ref()
@@ -965,10 +979,10 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
 
     let fetched: FetchNowAnswer = ask(
         &window,
-        Request::FetchNow {
+        Request::Account(AccountRequest::FetchNow {
             account: id("travail"),
             message: LocalId(junk),
-        },
+        }),
     )
     .await;
     assert!(fetched.whole, "{}", fetched.words);
@@ -993,9 +1007,9 @@ async fn fetch_now_and_catch_up_on_an_account_on_demand() {
     dovecot.seed_fixture("INBOX", "three");
     let _: DoneAnswer = ask(
         &window,
-        Request::CatchUp {
+        Request::Account(AccountRequest::CatchUp {
             account: id("travail"),
-        },
+        }),
     )
     .await;
     until(&daemon, "the new mail caught up", async || {
@@ -1056,8 +1070,10 @@ async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
         ])
         .await;
     let window = daemon.connect(Origin::Window, None).await;
-    let find = |address: &str| Request::FindServer {
-        address: address.to_owned(),
+    let find = |address: &str| {
+        Request::Account(AccountRequest::FindServer {
+            address: address.to_owned(),
+        })
     };
     use owl_config::SmtpTls as Tls;
     for (address, imap, server, tls, by, answered) in [
@@ -1125,7 +1141,7 @@ async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
     let lines_before = smtp.lines().len();
     let problem = refused(
         &window,
-        Request::TrySignIn {
+        Request::Account(AccountRequest::TrySignIn {
             address: "alex@cabinet-durand.example".to_owned(),
             sign_in: SignInMethod::AppPassword,
             goa_account: None,
@@ -1134,7 +1150,7 @@ async fn find_server_s_smtp_side_goes_in_its_order_and_outlook_is_refused() {
             smtp: Some("smtp.cabinet-durand.example:587".to_owned()),
             smtp_tls: None,
             user: None,
-        },
+        }),
     )
     .await;
     assert_eq!(problem.code, "microsoft", "{problem}");
@@ -1165,7 +1181,7 @@ async fn plain_account(bench: &Bench, keys: &Keyring, smtp: &str) {
 }
 
 fn servers(imap: Option<&str>, smtp: Option<&str>, user: Option<&str>) -> Request {
-    Request::SetAccount {
+    Request::Settings(SettingsRequest::SetAccount {
         account: id("club"),
         name: None,
         colour: None,
@@ -1181,7 +1197,7 @@ fn servers(imap: Option<&str>, smtp: Option<&str>, user: Option<&str>) -> Reques
         smtp_tls: None,
         user: user.map(str::to_owned),
         addresses: None,
-    }
+    })
 }
 
 /// "Modifier les serveurs" (opening.md section 3.3): the three tried

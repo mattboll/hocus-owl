@@ -4,7 +4,10 @@
 use std::sync::Arc;
 
 use iced::Task;
-use owl_link::{AccountRights, AddAccount, AgentsRightsAnswer, Client, Problem, Request};
+use owl_link::{
+    AccountRequest, AccountRights, AddAccount, AgentsRightsAnswer, Client, Problem, Request,
+    SettingsRequest, WindowRequest,
+};
 use owl_types::AccountId;
 use serde::de::DeserializeOwned;
 
@@ -36,12 +39,20 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
         )
     }
     match ask {
-        Ask::DesktopAccounts => call(client, Request::DesktopAccounts, n, Answer::Desktop),
+        Ask::DesktopAccounts => call(
+            client,
+            Request::Account(AccountRequest::DesktopAccounts),
+            n,
+            Answer::Desktop,
+        ),
         Ask::FindServer(address) => {
             let asked = address.clone();
-            call(client, Request::FindServer { address }, n, move |r| {
-                Answer::Found(asked.clone(), r)
-            })
+            call(
+                client,
+                Request::Account(AccountRequest::FindServer { address }),
+                n,
+                move |r| Answer::Found(asked.clone(), r),
+            )
         }
         Ask::TrySignIn {
             address,
@@ -54,7 +65,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             user,
         } => call(
             client,
-            Request::TrySignIn {
+            Request::Account(AccountRequest::TrySignIn {
                 address,
                 sign_in,
                 goa_account,
@@ -63,7 +74,7 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 smtp,
                 smtp_tls,
                 user,
-            },
+            }),
             n,
             Answer::Tried,
         ),
@@ -74,12 +85,12 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             presence,
         } => call(
             client,
-            Request::AddAccount(AddAccount::Attempt {
+            Request::Account(AccountRequest::AddAccount(AddAccount::Attempt {
                 attempt,
                 name,
                 colour: Some(colour),
                 presence,
-            }),
+            })),
             n,
             Answer::Added,
         ),
@@ -98,10 +109,15 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             n,
             |set: Result<AccountRights, Problem>| Answer::Set(set.map(Box::new)),
         ),
-        Ask::StartCopy(account) => call(client, Request::StartCopy { account }, n, Answer::Started),
+        Ask::StartCopy(account) => call(
+            client,
+            Request::Account(AccountRequest::StartCopy { account }),
+            n,
+            Answer::Started,
+        ),
         Ask::ForgetAttempt(attempt) => call(
             client,
-            Request::ForgetAttempt { attempt },
+            Request::Account(AccountRequest::ForgetAttempt { attempt }),
             n,
             Answer::Forgot,
         ),
@@ -110,10 +126,10 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
             app_password,
         } => call(
             client,
-            Request::Reconnect {
+            Request::Account(AccountRequest::Reconnect {
                 account,
                 app_password,
-            },
+            }),
             n,
             Answer::Reconnected,
         ),
@@ -177,19 +193,19 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 ),
                 Setting::Senders(senders) => call(
                     client,
-                    Request::SetApartSenders {
+                    Request::Settings(SettingsRequest::SetApartSenders {
                         account: account.clone(),
                         senders,
-                    },
+                    }),
                     n,
                     rights,
                 ),
                 Setting::Read(read) => call(
                     client,
-                    Request::SetAgentsRights {
+                    Request::Settings(SettingsRequest::SetAgentsRights {
                         account: account.to_string(),
                         read,
-                    },
+                    }),
                     n,
                     move |r: Result<AgentsRightsAnswer, Problem>| {
                         Answer::Setting(Setting::Read(read), r.map(|_| None))
@@ -197,32 +213,47 @@ pub(super) fn asked(client: Option<Arc<Client>>, n: u64, ask: Ask) -> Task<Messa
                 ),
             }
         }
-        Ask::Agents(on) => call(client, Request::SetAgents { on }, n, Answer::Agents),
+        Ask::Agents(on) => call(
+            client,
+            Request::Settings(SettingsRequest::SetAgents { on }),
+            n,
+            Answer::Agents,
+        ),
         Ask::Appearance(appearance) => call(
             client,
-            Request::SetAppearance { appearance },
+            Request::Settings(SettingsRequest::SetAppearance { appearance }),
             n,
             Answer::Appearance,
         ),
         Ask::Remove { account, keep } => call(
             client,
-            Request::RemoveAccount { account, keep },
+            Request::Account(AccountRequest::RemoveAccount { account, keep }),
             n,
             move |r| Answer::Removed(keep, r),
         ),
-        Ask::Erase(account) => call(client, Request::EraseCopy { account }, n, Answer::Erased),
-        Ask::Status => call(client, Request::Status, n, Answer::Status),
+        Ask::Erase(account) => call(
+            client,
+            Request::Account(AccountRequest::EraseCopy { account }),
+            n,
+            Answer::Erased,
+        ),
+        Ask::Status => call(
+            client,
+            Request::Window(WindowRequest::Status),
+            n,
+            Answer::Status,
+        ),
         Ask::FindGmailSignature {
             account,
             address,
             skip,
         } => call(
             client,
-            Request::FindGmailSignature {
+            Request::Settings(SettingsRequest::FindGmailSignature {
                 account,
                 address,
                 skip,
-            },
+            }),
             n,
             Answer::GmailSignature,
         ),
@@ -261,7 +292,7 @@ pub(crate) fn set_addresses(
 fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
     let mut set = Set::default();
     change(&mut set);
-    Request::SetAccount {
+    Request::Settings(SettingsRequest::SetAccount {
         account,
         name: set.name,
         colour: set.colour,
@@ -277,5 +308,5 @@ fn set_account(account: AccountId, change: impl FnOnce(&mut Set)) -> Request {
         smtp_tls: set.smtp_tls,
         user: set.user,
         addresses: set.addresses,
-    }
+    })
 }

@@ -7,7 +7,7 @@
 //! mockup's S53): the conversation open goes with no sheet, those checked
 //! keep it. And the maintainer's screenshots of them.
 
-use owl_link::Request;
+use owl_link::{GestureRequest, Request};
 use owl_types::{ConversationId, GestureKind};
 use owl_window::clock::Clock;
 use owl_window::link::LinkEvent;
@@ -29,8 +29,10 @@ fn asked(fake: &FakeDaemon) -> Vec<Option<(GestureKind, Vec<ConversationId>)>> {
     fake.gestures()
         .into_iter()
         .filter_map(|r| match r {
-            Request::Gesture { gesture, .. } => Some(Some((gesture.kind, gesture.conversations))),
-            Request::Undo { .. } => Some(None),
+            Request::Gesture(GestureRequest::Gesture { gesture, .. }) => {
+                Some(Some((gesture.kind, gesture.conversations)))
+            }
+            Request::Gesture(GestureRequest::Undo { .. }) => Some(None),
             _ => None,
         })
         .collect()

@@ -9,7 +9,7 @@
 
 use base64::Engine;
 use owl_bench::attachments::mail_with;
-use owl_link::{DraftFieldsLine, Person, Request};
+use owl_link::{DraftFieldsLine, DraftRequest, Person, Request};
 use owl_types::{DraftId, DraftMode, Origin};
 use serde_json::{Value, json};
 
@@ -394,19 +394,19 @@ async fn agents_attachments_and_each_refusal_in_words() {
     // nor discards.
     let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
     for request in [
-        Request::DraftAttach {
+        Request::Draft(DraftRequest::DraftAttach {
             account: id("travail"),
             draft,
             path: "/etc/hostname".into(),
-        },
-        Request::DraftDiscard {
+        }),
+        Request::Draft(DraftRequest::DraftDiscard {
             account: id("travail"),
             draft,
-        },
-        Request::Send {
+        }),
+        Request::Draft(DraftRequest::Send {
             account: id("travail"),
             draft,
-        },
+        }),
     ] {
         match agent.call(request).await {
             Err(owl_link::CallError::Answer(problem)) => {

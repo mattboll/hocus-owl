@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use owl_config::Paths;
 use owl_link::{
     CallError, Client, Hello, LinkError, Phase, Request, ShowAnswer, Speaker, StatusAnswer,
-    SyncState, SyncStatus, WireStatus,
+    SyncState, SyncStatus, WindowRequest, WireStatus,
 };
 use owl_types::{AccountId, AgentName};
 
@@ -139,10 +139,10 @@ fn window(mailto: Option<String>) -> ExitCode {
             Err(e) => return Err(e.to_string()),
         };
         client
-            .typed::<ShowAnswer>(Request::ShowWindow {
+            .typed::<ShowAnswer>(Request::Window(WindowRequest::ShowWindow {
                 account: None,
                 mailto: mailto.clone(),
-            })
+            }))
             .await
             .map_err(|e| e.to_string())
     });

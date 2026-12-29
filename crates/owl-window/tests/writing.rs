@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use owl_link::{Event, OutboxAction, OutboxEvent, Request};
+use owl_link::{DraftRequest, Event, GestureRequest, OutboxAction, OutboxEvent, Request};
 use owl_store::{Audience, DraftFields, NewDraft, Pace, Rights, Who};
 use owl_types::{AccountId, AgentsDo, ConversationId, DraftId, DraftMode, LocalId, OutboxState};
 use owl_window::composer::{Line, Msg};
@@ -31,12 +31,12 @@ pub fn opened(fake: &FakeDaemon) -> Vec<(DraftMode, Option<ConversationId>, Opti
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::DraftOpen {
+            Request::Draft(DraftRequest::DraftOpen {
                 mode,
                 conversation,
                 draft,
                 ..
-            } => Some((mode, conversation, draft)),
+            }) => Some((mode, conversation, draft)),
             _ => None,
         })
         .collect()
@@ -47,7 +47,7 @@ pub fn outbox_asked(fake: &FakeDaemon) -> Vec<(i64, OutboxAction)> {
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::Outbox { entry, action, .. } => Some((entry.0, action)),
+            Request::Draft(DraftRequest::Outbox { entry, action, .. }) => Some((entry.0, action)),
             _ => None,
         })
         .collect()
@@ -101,7 +101,7 @@ async fn nouveau_message_and_c_open_a_new_message_from_the_account_shown() {
         .drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::DraftOpen { account, .. } => Some(account),
+            Request::Draft(DraftRequest::DraftOpen { account, .. }) => Some(account),
             _ => None,
         })
         .collect();
@@ -945,7 +945,7 @@ async fn z_in_the_hold_cancels_the_send_and_a_waiting_reply_is_said() {
         !fake
             .gestures()
             .iter()
-            .any(|r| matches!(r, Request::Undo { .. }))
+            .any(|r| matches!(r, Request::Gesture(GestureRequest::Undo { .. })))
     );
     assert!(
         window.composer().is_open(),

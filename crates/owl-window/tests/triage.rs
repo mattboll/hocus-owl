@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use owl_link::{Event, GestureEvent, RecordState, Request};
+use owl_link::{Event, GestureEvent, GestureRequest, RecordState, Request};
 use owl_store::{EntryKind, Outcome, Pace, Rights, TargetResult, Who};
 use owl_types::{Actor, AgentName, AgentsDo, ConversationId, Gesture, GestureKind};
 use owl_window::link::LinkEvent;
@@ -27,14 +27,20 @@ const TRAVAIL: &str = "alex.martin@ondine.example";
 /// gesture names.
 fn said(request: &Request) -> (String, Vec<ConversationId>) {
     match request {
-        Request::Gesture { gesture, .. } => (
+        Request::Gesture(GestureRequest::Gesture { gesture, .. }) => (
             gesture.kind.name().to_owned(),
             gesture.conversations.clone(),
         ),
-        Request::Opened { conversation, .. } => ("opened".to_owned(), vec![*conversation]),
-        Request::Undo { .. } => ("undo".to_owned(), Vec::new()),
-        Request::Retry { record, .. } => (format!("retry {record}"), Vec::new()),
-        Request::Drop { record, .. } => (format!("drop {record}"), Vec::new()),
+        Request::Gesture(GestureRequest::Opened { conversation, .. }) => {
+            ("opened".to_owned(), vec![*conversation])
+        }
+        Request::Gesture(GestureRequest::Undo { .. }) => ("undo".to_owned(), Vec::new()),
+        Request::Gesture(GestureRequest::Retry { record, .. }) => {
+            (format!("retry {record}"), Vec::new())
+        }
+        Request::Gesture(GestureRequest::Drop { record, .. }) => {
+            (format!("drop {record}"), Vec::new())
+        }
         other => (format!("{other:?}"), Vec::new()),
     }
 }

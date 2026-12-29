@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use owl_link::{CallError, Request};
+use owl_link::{CallError, Request, WindowRequest};
 use owl_types::Origin;
 
 use crate::common::{Bench, account};
@@ -94,13 +94,16 @@ async fn status_says_a_reader_running_without_its_namespaces() {
     assert!(!said.contains("The window's reader"), "{said}");
 
     let agent = daemon.connect(Origin::Mcp, Some("secretary")).await;
-    match agent.call(Request::ReaderRefused { errno: 1 }).await {
+    match agent
+        .call(Request::Window(WindowRequest::ReaderRefused { errno: 1 }))
+        .await
+    {
         Err(CallError::Answer(problem)) => assert_eq!(problem.code, "not_allowed"),
         other => panic!("an agent said it: {other:?}"),
     }
     let window = daemon.connect(Origin::Window, None).await;
     window
-        .call(Request::ReaderRefused { errno: 1 })
+        .call(Request::Window(WindowRequest::ReaderRefused { errno: 1 }))
         .await
         .unwrap();
     let (ok, said) = run(&bench, &["status"]);

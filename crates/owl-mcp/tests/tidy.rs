@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{ALL_MAIL, Dovecot, FakeGoa, Gmail, GoaAccount, Locale, Proxy, keyword_label};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, Event, Request, SyncState};
+use owl_link::{Client, Event, Request, SettingsRequest, SyncState};
 use owl_types::{Actor, AgentName, AgentsDo, AgentsRead, Gesture, GestureKind, Origin};
 use serde_json::{Value, json};
 
@@ -217,7 +217,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
     user.set_agents_rights("travail", AgentsRead::All)
         .await
         .unwrap();
-    user.call(Request::SetAccount {
+    user.call(Request::Settings(SettingsRequest::SetAccount {
         account: id("travail"),
         name: None,
         colour: None,
@@ -233,7 +233,7 @@ async fn each_tool_acts_as_the_user_and_the_window_undoes_it() {
         smtp_tls: None,
         user: None,
         addresses: None,
-    })
+    }))
     .await
     .unwrap();
     let window = daemon.connect(Origin::Window, None).await;
@@ -590,22 +590,24 @@ async fn the_do_right_reaches_an_agent_at_its_next_call() {
     let window = daemon.connect(Origin::Window, None).await;
     let mcp = start_mcp(&bench).await;
     let right = |accounts: Value| accounts["accounts"][0]["agents_do"].clone();
-    let set = |agents_do| Request::SetAccount {
-        account: id("travail"),
-        name: None,
-        colour: None,
-        presence: None,
-        set_apart_secrets: None,
-        set_apart_confidential: None,
-        agents_do: Some(agents_do),
-        archive_folder: None,
-        display_name: None,
-        signature: None,
-        imap: None,
-        smtp: None,
-        smtp_tls: None,
-        user: None,
-        addresses: None,
+    let set = |agents_do| {
+        Request::Settings(SettingsRequest::SetAccount {
+            account: id("travail"),
+            name: None,
+            colour: None,
+            presence: None,
+            set_apart_secrets: None,
+            set_apart_confidential: None,
+            agents_do: Some(agents_do),
+            archive_folder: None,
+            display_name: None,
+            signature: None,
+            imap: None,
+            smtp: None,
+            smtp_tls: None,
+            user: None,
+            addresses: None,
+        })
     };
     let one = json!({"account": "travail", "conversations": [conversation(&mcp, 1).await]});
     let read_only = "In \"Travail\", the user allows agents to read only; tidying needs \"Aussi \

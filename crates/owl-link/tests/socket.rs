@@ -8,8 +8,9 @@ use std::time::Duration;
 use owl_bench::Sandbox;
 use owl_config::Paths;
 use owl_link::{
-    CallError, Client, Event, Handler, Hello, LinkError, MAX_LINE, PROTOCOL, Peer, Problem, Read,
-    Request, Server, Speaker, StoreAt, VERSION, read_line, write_line,
+    AccountRequest, CallError, Client, Event, GestureRequest, Handler, Hello, LinkError, MAX_LINE,
+    PROTOCOL, Peer, Problem, Read, ReadingRequest, Request, Server, Speaker, StoreAt, VERSION,
+    WindowRequest, read_line, write_line,
 };
 use owl_types::{AccountId, AgentName, Origin};
 use serde_json::{Value, json};
@@ -41,24 +42,26 @@ impl Handler for Toy {
 
     async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {
         match request {
-            Request::Status => Ok(json!({"accounts": [{
+            Request::Window(WindowRequest::Status) => Ok(json!({"accounts": [{
                 "id": "travail", "name": "Travail", "state": "ready",
                 "messages": 3, "size": 12000,
             }]})),
-            Request::Subscribe { .. } => {
+            Request::Window(WindowRequest::Subscribe { .. }) => {
                 self.subscribers.lock().unwrap().push(peer.clone());
                 Ok(json!({"seq": 7}))
             }
-            Request::Gesture { .. } => Ok(json!({"journal": 88})),
-            Request::Check { .. } => Ok(json!({
+            Request::Gesture(GestureRequest::Gesture { .. }) => Ok(json!({"journal": 88})),
+            Request::Account(AccountRequest::Check { .. }) => Ok(json!({
                 "messages": 3, "good_files": 3, "altered_files": 0, "damaged": [],
             })),
-            Request::Undo { .. } => Err(Problem::new(
+            Request::Gesture(GestureRequest::Undo { .. }) => Err(Problem::new(
                 "nothing_to_undo",
                 "Nothing to undo in Travail.",
             )),
             // An answer no line can hold.
-            Request::Accounts => Ok(json!({"accounts": "x".repeat(2 << 20)})),
+            Request::Reading(ReadingRequest::Accounts) => {
+                Ok(json!({"accounts": "x".repeat(2 << 20)}))
+            }
             _ => Err(Problem::new("not_here", "Not in this test.")),
         }
     }

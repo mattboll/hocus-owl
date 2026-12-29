@@ -4,7 +4,7 @@
 
 use std::fs;
 
-use owl_link::{CallError, DoneAnswer, Request};
+use owl_link::{CallError, DoneAnswer, Request, SettingsRequest};
 use owl_types::{Gesture, GestureKind, LocalId, Origin};
 use rustix::process::Signal;
 
@@ -103,7 +103,7 @@ async fn a_setting_is_written_into_the_file_as_a_person_left_it() {
         "version = 1\n# Mine.\n\n[[account]]\nid = \"travail\"\nname = \"Boulot\"\n\
          address = \"travail@example.com\"\npresence = \"notify\"   # a note\n",
     );
-    let off = Request::SetAgents { on: false };
+    let off = Request::Settings(SettingsRequest::SetAgents { on: false });
     let _: DoneAnswer = window.typed(off).await.unwrap();
     let written = fs::read_to_string(bench.paths.config_file()).unwrap();
     for line in [
@@ -119,7 +119,7 @@ async fn a_setting_is_written_into_the_file_as_a_person_left_it() {
 
     let broken = written.replace("presence = \"notify\"", "presence = \"sometimes\"");
     bench.write_config(&broken);
-    let on = Request::SetAgents { on: true };
+    let on = Request::Settings(SettingsRequest::SetAgents { on: true });
     let Err(CallError::Answer(problem)) = window.call(on).await else {
         panic!("written over a broken file");
     };
