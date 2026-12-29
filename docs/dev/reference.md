@@ -149,8 +149,12 @@ an upgrade. The notifier's and the uploads' passes are logged with the
 store's `seq` they read (`OWL_TEST_PASSES`): `Daemon::passed` waits for a
 pass past the test's own change (`Bench::seq`), and `passed_with` for
 the notifier's last pass reading an account's sign-in as said
-(`notify::looked`, `signin::no_more`, `outbox::no_more`, `cut_off::`);
-the server changing hands, for the notifier's line saying so
+(`notify::looked`, `signin::no_more`, `outbox::no_more`, `cut_off::`).
+A pass already logged answers when it read the change, the store being
+what it decides on; a change outside the stores (a window's state, a
+look) is followed by a harmless store change (a list's mail, a gesture
+that must not be told), so that the pass waited for began after it. The
+server changing hands, for the notifier's line saying so
 (`notify::heard`). The window's tests wait for its tasks to end
 (`Driven::settled`: what the daemon was asked, it answered;
 `mailto::`). Fixed waits left, and why:
