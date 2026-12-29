@@ -5,6 +5,68 @@ every start. One `##` section per part: list them with
 `grep -n '^## ' docs/dev/reference.md` and read only the one you need
 (`sed -n A,Bp`). Update the section of what you change as commands land.
 
+## The crates
+
+One line a crate of `crates/`: what it is, and what it must not know. A
+new crate gets its line here.
+
+- `owl-apart`: the set-apart check, rules as data; no I/O, no store (the
+  senders and conversations the user names are the store's).
+- `owl-bench` (tests only): the test bench, a sandbox per test with its
+  helpers (Dovecot, the fault proxy, SMTP, D-Bus, keyring, FakeGoa); knows
+  none of our crates but `owl-confine`.
+- `owl-cli`: the `hocus-owl` command (the window, `mailto:`, `status`,
+  `check`, `mcp`); opens no store, asks the background process over the
+  link.
+- `owl-compose`: a draft to the exact bytes sent; no store, no socket, no
+  IMAP, no network.
+- `owl-config`: the folders hocus-owl uses and its configuration file;
+  only the background process writes the file; no socket, no store.
+- `owl-confine`: a worker's confinement (an empty root, else Landlock; no
+  socket); depends on nothing of ours, knows nothing of mail.
+- `owl-daemon`: `hocus-owl-daemon`, the background process, the one writer
+  of the stores, the configuration and the keyring; the only crate that
+  writes.
+- `owl-extract`: an attachment's text, in the confined worker
+  `hocus-owl-extract`; no store, no network.
+- `owl-facts`: what a row says of a message (automated, direct, fold,
+  authentication, deceptive links); rules as data, no I/O, no list of
+  known senders.
+- `owl-harness` (tests only): the background process's and the MCP
+  server's sandbox, stores of invented mail, the daemon by PID.
+- `owl-imap`: the IMAP client, its wire guard and the gesture session; no
+  store, and nothing bridges its library's `log` to our logs.
+- `owl-link`: the local socket's protocol (requests by domain in
+  `src/request/`), client and server halves; no business logic, no
+  SQLite.
+- `owl-mcp`: the MCP server on stdio; opens no store, every tool a request
+  on the link; no tool sends, deletes or trashes.
+- `owl-mime`: a raw message to what the store keeps (headers, ids, the
+  text a reader sees); no I/O.
+- `owl-net`: what IMAP and SMTP share below their protocols (TLS, the
+  failed handshake, XOAUTH2); knows neither protocol.
+- `owl-query`: the search's query language, parsed with spans; no store
+  (folding and SQL are `owl-store`'s).
+- `owl-reader`: `hocus-owl-reader`, Blitz in a confined process, and the
+  client the window runs it with; no network code.
+- `owl-sanitize`: the sanitizer of every mail's HTML (ammonia and the CSS
+  step), the shared CSS colour parser and HTML escape; no Blitz, no
+  reader client, so the composer can take it.
+- `owl-secrets`: app passwords in the Secret Service and GNOME's accounts'
+  tokens; no plain-file fallback, no store, no socket.
+- `owl-smtp`: the SMTP connection, step by step, under its guard; no
+  store, no message building.
+- `owl-store`: one account's store (raw files, SQLite, the journal); no
+  socket, no IMAP; only the background process writes it.
+- `owl-sync`: one account's sync (survey, first copy, keeping up,
+  threads, the senders); no socket, no window.
+- `owl-types`: the shared vocabulary (accounts, identities, gestures,
+  rights); no I/O, no other crate of ours.
+- `owl-window`: the iced window; reads the stores read-only, every change
+  asked over the link; its loop never blocks.
+- `owl-words`: the words people read, French and English, and `Lang`; no
+  I/O, no other crate of ours.
+
 ## Test-only features (faults, test-clock, raw)
 
 The store's step hooks (a kill or "no space left" at each step of a
