@@ -27,9 +27,10 @@ impl Notifier {
         &mut self,
         settings: &owl_config::Account,
         writer: &crate::writer::Writer,
+        reading: SignIn,
     ) {
         let id = &settings.id;
-        let reason = match self.daemon.sign_in(id) {
+        let reason = match reading {
             SignIn::Needed(reason) => reason,
             SignIn::Done => {
                 if self.episodes.remove(id).is_some() {

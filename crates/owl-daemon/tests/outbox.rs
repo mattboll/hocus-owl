@@ -28,7 +28,7 @@ use owl_store::{
 };
 use owl_types::{AgentsDo, DraftId, DraftMode, Origin, OutboxId, OutboxState, SentCopy};
 
-use crate::common::{Bench, Daemon, HOLD, LOOK, id};
+use crate::common::{Bench, Daemon, HOLD, id};
 use crate::notifications::{Call, Notified, Server};
 
 const ADDRESS: &str = "_adalovelace@gmail.com";
@@ -229,8 +229,6 @@ async fn a_send_left_held_goes_once_after_the_whole_hold_and_status_counts_its_v
 
 const TRAVAIL: &str = "_ada.travail@gmail.com";
 const PERSO: &str = "_ada.perso@gmail.com";
-/// A few looks (the bench's [`LOOK`]) after a move.
-const SETTLE: Duration = LOOK.saturating_mul(4);
 /// A send perhaps sent is looked for in All Mail this many seconds.
 const CHECK_FOR: &str = "3";
 
@@ -390,9 +388,10 @@ async fn until_state(
     }
 }
 
-/// No notification within [`SETTLE`] beyond the `n` sent.
-async fn no_more(server: &Server, daemon: &Daemon, n: usize) {
-    tokio::time::sleep(SETTLE).await;
+/// No notification beyond the `n` sent, once the notifier looked at
+/// Travail past its last change.
+async fn no_more(server: &Server, bench: &Bench, daemon: &Daemon, n: usize) {
+    crate::notify::looked(bench, daemon, &["travail"]).await;
     assert_eq!(
         server.notified().len(),
         n,
@@ -490,7 +489,7 @@ async fn a_send_refused_or_not_found_is_told_once_with_no_window() {
         "{:#?}",
         smtp.lines()
     );
-    no_more(&server, &daemon, 2).await;
+    no_more(&server, &bench, &daemon, 2).await;
     let notes = server.notified();
     let by = |who: &str| {
         notes
@@ -529,7 +528,7 @@ async fn a_send_refused_or_not_found_is_told_once_with_no_window() {
     until_state(&daemon, &bench, "travail", lost, OutboxState::NotFound).await;
     let again = server.nth(&daemon, 2).await;
     assert_eq!(again.body, n.body);
-    no_more(&server, &daemon, 3).await;
+    no_more(&server, &bench, &daemon, 3).await;
 
     // Its click, no window: started on Boîte d'envoi, the entry first;
     // the account's notifications go.
@@ -558,7 +557,7 @@ async fn a_send_refused_or_not_found_is_told_once_with_no_window() {
     daemon.stop().await;
     let daemon = post.daemon(&bench, &vars).await;
     daemon.logged("store open").await;
-    no_more(&server, &daemon, 3).await;
+    no_more(&server, &bench, &daemon, 3).await;
     private(&daemon, &server.notified());
     daemon.stop().await;
 }
@@ -598,7 +597,7 @@ async fn a_window_on_the_account_holds_it_back_and_a_click_shows_the_entry() {
         .unwrap();
     let first = envoyer_to(&window, "travail", "Gérard Lenoir", "refuse0@example.org").await;
     until_state(&daemon, &bench, "travail", first, OutboxState::Rejected).await;
-    no_more(&server, &daemon, 0).await;
+    no_more(&server, &bench, &daemon, 0).await;
 
     window.window_state(true, Some(id("perso"))).await.unwrap();
     let second = envoyer_to(&window, "travail", "Gérard Lenoir", "refuse1@example.org").await;
@@ -608,7 +607,7 @@ async fn a_window_on_the_account_holds_it_back_and_a_click_shows_the_entry() {
         told.summary,
         "Pas parti\u{202F}: ton message à Gérard Lenoir · Travail"
     );
-    no_more(&server, &daemon, 1).await;
+    no_more(&server, &bench, &daemon, 1).await;
     window
         .window_state(true, Some(id("travail")))
         .await

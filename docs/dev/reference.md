@@ -112,6 +112,10 @@ CI and every hand build; `debug_assertions` follows the profile alone.
   long task (`serving`, `rescanning`, `pruning`… in `main.rs`) that
   panics, or returns, as it starts (`tasks::`); `OWL_TEST_ACCOUNT_PANICS`
   names an account (its id) whose sync panics in its first two turns.
+- `OWL_TEST_PASSES` (`test_timers.rs`; the bench sets it): each pass of
+  the notifier and of the drafts' uploads is logged with the store's
+  `seq` it read (and the notifier's, each account's sign-in), which
+  `Daemon::passed` waits for (section "Waits in the tests").
 - Kept, not a program's: `OWL_TEST_GMAIL` names the Gmail test account
   for the tests run on purpose (section "Tests on the Gmail test
   account"); only `owl-bench` reads it, which no program links.
@@ -141,14 +145,19 @@ is printed, not asserted (`link::a_subscriber_is_woken_by_each_commit`,
 nothing happens end on the event that would follow it: a paused account's
 IDLE after its last fetch (`sync::idle_after_fetch`), a keeping-up turn's
 IDLE, a reload's "configuration read again", the drain's log line before
-an upgrade. Fixed waits left, and why:
+an upgrade. The notifier's and the uploads' passes are logged with the
+store's `seq` they read (`OWL_TEST_PASSES`): `Daemon::passed` waits for a
+pass past the test's own change (`Bench::seq`), and `passed_with` for
+the notifier's last pass reading an account's sign-in as said
+(`notify::looked`, `signin::no_more`, `outbox::no_more`, `cut_off::`);
+the server changing hands, for the notifier's line saying so
+(`notify::heard`). The window's tests wait for its tasks to end
+(`Driven::settled`: what the daemon was asked, it answered;
+`mailto::`). Fixed waits left, and why:
 
 - Nothing marks "no more will come" (proofs of silence, which can miss a
-  bug under load but never fail by chance): `owl-daemon` `notify.rs`,
-  `signin.rs`, `outbox.rs` (`SETTLE`, four of the notifier's looks) and
-  `cut_off.rs` (`A_PASS`, four upload passes): a hook would log each pass
-  with the store's `seq` it read, so a test waits for a pass past its own
-  change. `sync::needs_sign_in_then_limited_by_the_budget` (3 s) and
+  bug under load but never fail by chance):
+  `sync::needs_sign_in_then_limited_by_the_budget` (3 s) and
   `runner::` "no login after" (2 s): needing the user, the account waits
   on no timer, only a control; the wait guards an immediate retry.
   `prune.rs` (`WAIT / 10`): a daily pass not run again within its period,
@@ -162,8 +171,6 @@ an upgrade. Fixed waits left, and why:
 - Not CI's: the Gmail test account's tests (`owl-sync/tests/gmail/`,
   Gmail's own pace), `owl-window` `copy.rs` (a measure of the window's
   CPU while a copy runs: Xvfb started, the window at rest).
-- `owl-window` `mailto.rs` (300 ms): the window's tasks run untracked in
-  `Driven`; a `settled` that awaits them would replace it.
 - Sleeps that only pace a poll with a deadline (20 to 200 ms) stay.
 
 ## The gesture path

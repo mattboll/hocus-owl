@@ -20,7 +20,7 @@ use owl_link::{
 };
 use owl_types::{ConversationId, DraftId, DraftMode, Gesture, GestureKind, Origin, OutboxState};
 
-use crate::common::{Bench, Daemon, LOOK, crlf, id};
+use crate::common::{Bench, Daemon, crlf, id};
 use crate::notifications::{Call, Server};
 
 const TRAVAIL: &str = "_ada.travail@gmail.com";
@@ -32,8 +32,6 @@ const BOB: &str = "bob@example.org";
 const INBOX: &str = "INBOX";
 /// A copy of a few mails, a reconnection's backoff, under load.
 const PATIENCE: Duration = Duration::from_secs(60);
-/// A few looks (the bench's [`LOOK`]) after a state's change.
-const SETTLE: Duration = LOOK.saturating_mul(4);
 /// Gmail's answer to a token it refuses.
 const REFUSED: &str = "[AUTHENTICATIONFAILED] Invalid credentials (Failure)";
 
@@ -225,9 +223,28 @@ fn private(daemon: &Daemon, world: &World<'_, '_>) {
     }
 }
 
-/// No notification is sent within [`SETTLE`] beyond the `n` already.
-async fn no_more(server: &Server, daemon: &Daemon, n: usize) {
-    tokio::time::sleep(SETTLE).await;
+/// The notifier's last pass for each account past its last change, its
+/// sign-in read as said ("Needed", "Done"): what it would tell, it has.
+async fn looked(bench: &Bench, daemon: &Daemon, accounts: &[(&str, &str)]) {
+    for (account, sign_in) in accounts {
+        let seq = bench.seq(account);
+        let with = format!(" sign_in={sign_in}");
+        daemon
+            .passed_with("the notifier's pass", account, seq, &with)
+            .await;
+    }
+}
+
+/// Nothing sent beyond the `n` already, once the notifier looked at
+/// `accounts` as [`looked`] says.
+async fn no_more(
+    server: &Server,
+    bench: &Bench,
+    daemon: &Daemon,
+    accounts: &[(&str, &str)],
+    n: usize,
+) {
+    looked(bench, daemon, accounts).await;
     assert_eq!(
         server.notified().len(),
         n,
@@ -293,7 +310,7 @@ async fn told_once_an_episode_and_again_after_a_restart() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     until_state(&daemon, &user, "perso", SyncState::NeedsSignIn).await;
-    no_more(&server, &daemon, 1).await;
+    no_more(&server, &bench, &daemon, &[("perso", "Needed")], 1).await;
     assert_eq!(world.authenticates(), before + 2, "tried in a loop");
     assert_eq!(server.closed(), Vec::<u32>::new(), "the episode goes on");
 
@@ -306,7 +323,7 @@ async fn told_once_an_episode_and_again_after_a_restart() {
     let daemon = world.daemon(&bench, &[]).await;
     let again = server.nth(&daemon, 1).await;
     assert_eq!(again.summary, told.summary);
-    no_more(&server, &daemon, 2).await;
+    no_more(&server, &bench, &daemon, &[("perso", "Needed")], 2).await;
 
     // Mended in GNOME's Settings: it signs in by itself, no `reconnect`,
     // and its notification goes.
@@ -318,7 +335,7 @@ async fn told_once_an_episode_and_again_after_a_restart() {
     let user = daemon.connect(Origin::Cli, None).await;
     until_state(&daemon, &user, "perso", SyncState::UpToDate).await;
     assert!(daemon.log().contains("GNOME's account mended"));
-    no_more(&server, &daemon, 2).await;
+    no_more(&server, &bench, &daemon, &[("perso", "Done")], 2).await;
     private(&daemon, &world);
     daemon.stop().await;
 }
@@ -353,7 +370,14 @@ async fn told_where_it_may_interrupt_and_not_under_the_window() {
     }
     world.cut();
     until_all(&daemon, &user, 2, SyncState::NeedsSignIn).await;
-    no_more(&server, &daemon, 0).await;
+    no_more(
+        &server,
+        &bench,
+        &daemon,
+        &[("travail", "Needed"), ("perso", "Needed")],
+        0,
+    )
+    .await;
 
     // A gesture of the user's waits on Perso: told, with it.
     user.gesture(
@@ -374,7 +398,14 @@ async fn told_where_it_may_interrupt_and_not_under_the_window() {
     server.closes(&daemon, told.id).await;
     // The window leaves: Travail, seen in its banner, is not told after.
     window.window_state(false, Some(id("perso"))).await.unwrap();
-    no_more(&server, &daemon, 1).await;
+    no_more(
+        &server,
+        &bench,
+        &daemon,
+        &[("travail", "Needed"), ("perso", "Needed")],
+        1,
+    )
+    .await;
     private(&daemon, &world);
     daemon.stop().await;
 }
@@ -540,7 +571,7 @@ async fn nothing_made_meanwhile_is_lost_and_leaves_once_mended() {
         assert!(Instant::now() < deadline, "never queued\n{}", daemon.log());
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &[("travail", "Needed")]).await;
     let commands = world.proxy.commands();
     assert!(
         commands[sent_before..]

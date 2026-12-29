@@ -10,12 +10,10 @@ use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
 use owl_link::{DoneAnswer, DraftRequest, Request, SettingsRequest};
 use owl_types::{AgentsDo, AgentsRead, DraftId, DraftMode, DraftState, Origin};
 
-use crate::common::{Bench, UPLOADS, id};
+use crate::common::{Bench, id};
 use crate::drafts::{BOB, GOA_ID, IDENTITY, copied, fields};
 
 const PATIENCE: Duration = Duration::from_secs(90);
-/// A few of the drafts' passes (the bench's [`UPLOADS`]).
-const A_PASS: Duration = UPLOADS.saturating_mul(4);
 
 fn subjects(dovecot: &Dovecot<'_>, mailbox: &str) -> Vec<String> {
     let mut subjects: Vec<String> = dovecot
@@ -163,8 +161,13 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    // The drafts' pass again: none of the agent's goes back.
-    tokio::time::sleep(A_PASS).await;
+    // The drafts' pass again, past the cut: none of the agent's goes back.
+    let recorded = |log: String| log.matches("a draft's upload recorded").count();
+    let before = recorded(daemon.log());
+    daemon
+        .passed("the uploads' pass", "travail", bench.seq("travail"))
+        .await;
+    assert_eq!(recorded(daemon.log()), before, "{}", daemon.log());
     assert_eq!(subjects(&dovecot, "Drafts"), edited);
     assert_eq!(draft_state(&bench, report), DraftState::Discarded.as_str());
     assert_eq!(
