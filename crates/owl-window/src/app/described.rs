@@ -148,6 +148,7 @@ impl Window {
                     account.name.as_str(),
                     sidebar::gmail(account),
                     self.offers(&account.id),
+                    self.sending.kept(&account.id),
                     self.filling(&account.id),
                     &mut listed,
                 ));
@@ -156,14 +157,18 @@ impl Window {
             }
             let cx = self.reader_view_cx(look, account);
             let mut read = Acts::default();
-            if let Some(described) = self.reader.accessible(cx, &mut read) {
+            // A composer alone in the pane stands in the reader's place.
+            let alone = !self.composer_below() && self.composer_cx(look, true).is_some();
+            let described = if alone {
+                None
+            } else {
+                self.reader.accessible(cx, &mut read)
+            };
+            if let Some(described) = described {
                 tree.nodes.push(described.node);
                 tree.subtrees = described.subtrees;
                 focus = described.focus.or(focus);
-            } else if self.opened().is_none()
-                && !self.asleep(&account.id)
-                && (self.composer_below() || self.composer_cx(look, true).is_none())
-            {
+            } else if !alone && self.opened().is_none() && !self.asleep(&account.id) {
                 // Rien d'ouvert: its words, and Nouveau message for an
                 // account that sends.
                 let writes = crate::sidebar::group_of(account) != crate::sidebar::Group::Kept;

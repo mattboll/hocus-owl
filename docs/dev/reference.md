@@ -981,7 +981,11 @@ AT-SPI by `accesskit_unix` while an assistive technology listens; the
 reader's subtrees are grafted under their messages. AT-SPI's adapter
 drops a heading's level and a table's counts (AccessKit's issues 843,
 854, 871): the names say them meanwhile. The tree's tests are
-`accessible::`; through AT-SPI itself, on a bench bus with its own
+`accessible::`; at each view they reach, `described::same_controls`
+clicks the view headless at every widget (under the pointer, each
+scrollable paged) and fails when a click gives what no node's click
+gives, or the reverse, or the fields differ in number: a control added
+to a view needs its node. Through AT-SPI itself, on a bench bus with its own
 accessibility bus and registry (python3-gi and gir1.2-atspi-2.0
 needed), on purpose:
 

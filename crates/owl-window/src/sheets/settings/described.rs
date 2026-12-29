@@ -289,30 +289,44 @@ impl Settings {
         } = *said;
         d = d.child(self.addresses_described(lang, &around.clock, settings, acts));
         d = self.with_refused(d, Under::Addresses);
+        d = d.child(field_described(
+            "settings:display-name",
+            words::DISPLAY_NAME.get(lang),
+            &self.display_name,
+            false,
+        ));
+        // A text signature is written in its field; a kept one (HTML, an
+        // image) is shown, not written.
+        if self.signature_written() {
+            d = d.child(
+                field_described(
+                    "settings:signature",
+                    words::SIGNATURE.get(lang),
+                    &self.signature.text(),
+                    false,
+                )
+                .describe(words::SIGNATURE_LINE.get(lang)),
+            );
+        }
+        let idle = self.signature_idle();
         d = d
-            .child(field_described(
-                "settings:display-name",
-                words::DISPLAY_NAME.get(lang),
-                &self.display_name,
-                false,
-            ))
             .child(button_described(
                 acts,
                 "settings:signature-gmail",
                 words::SIG_FROM_GMAIL.get(lang),
-                gmail.then(|| on(Msg::Sig(super::SigMsg::FromGmail))),
+                (gmail && idle).then(|| on(Msg::Sig(super::SigMsg::FromGmail))),
             ))
             .child(button_described(
                 acts,
                 "settings:signature-image",
                 words::SIG_IMAGE.get(lang),
-                Some(on(Msg::Sig(super::SigMsg::Image))),
+                idle.then(|| on(Msg::Sig(super::SigMsg::Image))),
             ))
             .child(button_described(
                 acts,
                 "settings:signature-html",
                 words::SIG_HTML.get(lang),
-                Some(on(Msg::Sig(super::SigMsg::Html))),
+                idle.then(|| on(Msg::Sig(super::SigMsg::Html))),
             ));
         self.with_refused(d, Under::Writing)
     }

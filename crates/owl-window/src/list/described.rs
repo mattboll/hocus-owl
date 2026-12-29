@@ -25,12 +25,14 @@ impl List {
 
     /// `gmail`: the account's mail gone from the server is said "plus sur
     /// Gmail"; `filling`: the account's copy still lists its mail.
+    #[allow(clippy::too_many_arguments)]
     pub fn accessible(
         &self,
         lang: Lang,
         account: &str,
         gmail: bool,
         offers: Offers,
+        drafts: Option<&crate::sending::Kept>,
         filling: bool,
         acts: &mut Acts<Message>,
     ) -> Node {
@@ -73,7 +75,9 @@ impl List {
         let mut mails: Option<Node> = None;
         for i in self.on_screen() {
             let node = match self.items.get(i).copied() {
-                Some(Item::Row(n)) => self.conversation(lang, gmail, offers, n, entries, acts),
+                Some(Item::Row(n)) => {
+                    self.conversation(lang, gmail, offers, drafts, n, entries, acts)
+                }
                 Some(Item::Head(f)) => {
                     fold_at(f).and_then(|at| self.fold(lang, f, at, entries, offers, acts))
                 }
@@ -111,11 +115,13 @@ impl List {
         list
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn conversation(
         &self,
         lang: Lang,
         gmail: bool,
         offers: Offers,
+        drafts: Option<&crate::sending::Kept>,
         n: usize,
         entries: usize,
         acts: &mut Acts<Message>,
@@ -161,6 +167,19 @@ impl List {
                 offers,
                 acts,
             ));
+        }
+        // The draft written in it, its chip opening it.
+        if let Some(draft) = drafts.and_then(|k| k.draft_in(id)) {
+            let words = match draft.agent {
+                Some(_) => words::AGENT_DRAFT,
+                None => words::DRAFT,
+            };
+            let chip = Node::new(format!("row:{id}:draft"), Role::Button, words.get(lang));
+            let open = Message::OpenDraft {
+                draft: draft.id,
+                conversation: id,
+            };
+            node = node.child(acts.click(chip, open));
         }
         Some(acts.click(node, Message::Press(spot)))
     }

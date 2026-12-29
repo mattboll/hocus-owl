@@ -257,7 +257,8 @@ pub(super) fn colour_name(lang: owl_words::Lang, c: Option<Colour>) -> &'static 
 
 impl Draft {
     /// The bar (richer-writing.md 4.3): each toggle's name and state, the
-    /// colour at the caret in "Couleur du texte"'s name, "Texte brut".
+    /// colour at the caret in "Couleur du texte"'s name, "Mise en forme"
+    /// or "Texte brut".
     fn format_bar_node(&self, cx: Cx<'_>, acts: &mut Acts<Msg>) -> Node {
         let lang = cx.lang;
         let marks = rich::marks(self.content(), &self.rich);
@@ -368,13 +369,19 @@ impl Draft {
                 }
             }
         }
-        let plain_text = Node::new(
-            "composer:format:plain",
-            Role::ToggleButton,
-            words::PLAIN_TEXT.get(lang),
-        )
-        .checked(plain);
-        bar.child(acts.click(plain_text, Msg::Plain(!plain)))
+        // "Mise en forme" and "Texte brut", the one on chosen, as the bar
+        // shows them.
+        let modes = [
+            ("composer:format:formatting", words::FORMATTING, false),
+            ("composer:format:plain", words::PLAIN_TEXT, true),
+        ];
+        for (n, (key, words, mode)) in modes.into_iter().enumerate() {
+            let choice = Node::new(key, Role::RadioButton, words.get(lang))
+                .checked(plain == mode)
+                .set(n + 1, 2);
+            bar = bar.child(acts.click(choice, Msg::Plain(mode)));
+        }
+        bar
     }
 
     /// The text as runs, one for each stretch in one format, linked on
