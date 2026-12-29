@@ -364,10 +364,12 @@ async fn a_paused_copy_stays_paused_then_resumes_and_goes_offline() {
     drop(client);
     daemon.signal(Signal::TERM);
     assert!(daemon.ended().await.success(), "{}", daemon.log());
+    let restarted = proxy.commands().len();
     let daemon = bench.start_with(&vars).await;
     let client = daemon.connect(Origin::Cli, None).await;
     until(&client, &daemon, &mut seen, is(SyncState::Paused)).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Its catch-up done, its one connection idles: the copy's turn passed.
+    idle_after_fetch(&proxy, restarted, &daemon).await;
     assert_eq!(sync_of(&client).await.state, SyncState::Paused);
 
     // Resumed, then the network goes.
@@ -450,18 +452,26 @@ async fn a_copy_paused_midway_still_takes_new_mail() {
     assert_eq!(taken.state, SyncState::Paused, "{taken:?}");
     assert_eq!(taken.copy.headers, [411, 411], "{taken:?}");
 
-    // The copy itself fetches nothing more. Paused, the account holds one
-    // connection, which the copy would fetch on before it idles (copy.md
-    // section 7): its IDLE after the last fetch, the new mail's taken, is
-    // the copy's turn passed.
+    // The copy itself fetches nothing more: the new mail's fetch is the
+    // last before the account idles.
+    idle_after_fetch(&proxy, before_mail, &daemon).await;
+    let later = sync_of(&client).await;
+    assert_eq!(later.state, SyncState::Paused, "{later:?}");
+    assert_eq!(later.copy.recent[0], 11, "{later:?}");
+    assert_eq!(later.copy.rest[0], copied, "{later:?}");
+}
+
+/// Once the account idles after its last `UID FETCH` since command `from`.
+/// Paused, it holds one connection (copy.md section 7), which the copy
+/// would fetch on before it idles: that IDLE is the copy's turn passed.
+async fn idle_after_fetch(proxy: &Proxy, from: usize, daemon: &Daemon) {
     let deadline = Instant::now() + WAIT;
     loop {
         let commands = proxy.commands();
-        let fetched = commands[before_mail..]
-            .iter()
-            .rposition(|c| c.verb == "UID FETCH");
-        if fetched.is_some_and(|f| commands[before_mail + f..].iter().any(|c| c.verb == "IDLE")) {
-            break;
+        let after = &commands[from..];
+        let fetched = after.iter().rposition(|c| c.verb == "UID FETCH");
+        if fetched.is_some_and(|f| after[f..].iter().any(|c| c.verb == "IDLE")) {
+            return;
         }
         assert!(
             Instant::now() < deadline,
@@ -470,10 +480,6 @@ async fn a_copy_paused_midway_still_takes_new_mail() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let later = sync_of(&client).await;
-    assert_eq!(later.state, SyncState::Paused, "{later:?}");
-    assert_eq!(later.copy.recent[0], 11, "{later:?}");
-    assert_eq!(later.copy.rest[0], copied, "{later:?}");
 }
 
 #[tokio::test]

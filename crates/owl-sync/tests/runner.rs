@@ -637,9 +637,15 @@ async fn a_change_in_trash_is_seen_within_its_sweep() {
         password(bench.proxy.addr(), Presence::Notify, &Wire::default()),
         schedule,
     );
+    let copied = bench.proxy.commands().len();
     running.up_to_date().await;
     // The first sweep reads Trash's checkpoint after the copy.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    eventually(Duration::from_secs(5), "the first sweep of Trash", || {
+        bench.proxy.commands()[copied..]
+            .iter()
+            .any(|c| c.line.contains(Locale::French.name_utf7("Trash").unwrap()))
+    })
+    .await;
     bench.dovecot.phone().flag("Trash", trash[1], "\\Flagged");
     let snapshot = bench.snapshot();
     let took = eventually(Duration::from_secs(4), "the flag", || {
@@ -1183,7 +1189,13 @@ async fn offline_then_back_with_one_catch_up() {
     let cut_at = bench.proxy.commands().len();
     bench.proxy.refuse(false);
     running.up_to_date().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Its catch-up's turn ends in IDLE: a second reread would come before.
+    eventually(Duration::from_secs(5), "IDLE after the catch-up", || {
+        bench.proxy.commands()[cut_at..]
+            .iter()
+            .any(|c| c.verb == "IDLE")
+    })
+    .await;
     let commands = bench.proxy.commands();
     assert_eq!(full_rereads(&commands[cut_at..], "INBOX"), 1);
     running.stop().await;

@@ -131,6 +131,41 @@ The kill loops (`copy_kills::killed_twenty_times_*`,
 profile and run weekly: `cargo nextest run --workspace --profile weekly`
 (`.config/nextest.toml`, one list in both profiles).
 
+## Waits in the tests (#260)
+
+A test waits for an event (a proxy's command, a log line, a state on the
+link) or polls with a deadline (`WAIT`, `PATIENCE`); a delay it measures
+is printed, not asserted (`link::a_subscriber_is_woken_by_each_commit`,
+`tray::an_agent_s_mark_turns_it_red`,
+`sync::a_gesture_reaches_the_server_while_the_copy_runs`). Proofs that
+nothing happens end on the event that would follow it: a paused account's
+IDLE after its last fetch (`sync::idle_after_fetch`), a keeping-up turn's
+IDLE, a reload's "configuration read again", the drain's log line before
+an upgrade. Fixed waits left, and why:
+
+- Nothing marks "no more will come" (proofs of silence, which can miss a
+  bug under load but never fail by chance): `owl-daemon` `notify.rs`,
+  `signin.rs`, `outbox.rs` (`SETTLE`, four of the notifier's looks) and
+  `cut_off.rs` (`A_PASS`, four upload passes): a hook would log each pass
+  with the store's `seq` it read, so a test waits for a pass past its own
+  change. `sync::needs_sign_in_then_limited_by_the_budget` (3 s) and
+  `runner::` "no login after" (2 s): needing the user, the account waits
+  on no timer, only a control; the wait guards an immediate retry.
+  `prune.rs` (`WAIT / 10`): a daily pass not run again within its period,
+  which only time shows. `tray.rs` (1.5 s, the window closed: nothing
+  changes), `owl-sync` `later.rs` (1.5 s of the clock's looks),
+  `outbox.rs` (`check_for`: never sent again by itself).
+- Past a spec's span, counted from the daemon's own instant before its
+  answer, so never short: `tray.rs`'s three 1.1 s (the click's 1 s grace).
+- No event before a release: `runner.rs` (1 s, a second suspend heard
+  while a LOGIN is held); `owl-sync` `outbox.rs` (300 ms before a stop).
+- Not CI's: the Gmail test account's tests (`owl-sync/tests/gmail/`,
+  Gmail's own pace), `owl-window` `copy.rs` (a measure of the window's
+  CPU while a copy runs: Xvfb started, the window at rest).
+- `owl-window` `mailto.rs` (300 ms): the window's tasks run untracked in
+  `Driven`; a `settled` that awaits them would replace it.
+- Sleeps that only pace a poll with a deadline (20 to 200 ms) stay.
+
 ## The gesture path
 
 The gesture path (triage.md): the window's or an agent's request on the
