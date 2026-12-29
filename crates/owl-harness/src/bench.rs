@@ -20,23 +20,22 @@ use crate::{Daemon, Mail, WAIT, hello, id};
 /// spec's seconds again and again: Envoyer's hold (10 s), IDLE's gathering
 /// (2 s), the notifier's and the tray's looks (1 s), Annuler's toast
 /// (10 s), the drafts' upload pass (5 s). A test that needs another value
-/// passes its own: its variables come after these.
-pub const TIMERS: [(&str, &str); 5] = [
+/// passes its own: its variables come after these. With them, each pass of
+/// the notifier and of the uploads logged with the `seq` it read
+/// ([`Daemon::passed`]).
+pub const TIMERS: [(&str, &str); 6] = [
     ("OWL_TEST_HOLD_MS", "2000"),
     ("OWL_TEST_GATHER_MS", "300"),
     ("OWL_TEST_LOOK_MS", "200"),
     ("OWL_TEST_UNDO_MS", "2000"),
     ("OWL_TEST_UPLOADS_MS", "500"),
+    ("OWL_TEST_PASSES", "1"),
 ];
 
 /// [`TIMERS`]' hold, as a test asserts it.
 pub const HOLD: Duration = Duration::from_millis(2000);
-/// [`TIMERS`]' look: a test's "nothing more comes" waits a few of them.
-pub const LOOK: Duration = Duration::from_millis(200);
 /// [`TIMERS`]' Annuler toast.
 pub const UNDO: Duration = Duration::from_millis(2000);
-/// [`TIMERS`]' upload pass.
-pub const UPLOADS: Duration = Duration::from_millis(500);
 
 pub struct Bench {
     pub sandbox: Sandbox,
@@ -103,6 +102,14 @@ impl Bench {
 
     pub fn store_dir(&self, account: &str) -> PathBuf {
         self.paths.store_dir(&id(account))
+    }
+
+    /// The account's change feed's last `seq`, as its store has it now:
+    /// what a test waits for a pass past ([`Daemon::passed`]).
+    pub fn seq(&self, account: &str) -> i64 {
+        owl_store::Reader::open(&self.store_dir(account), &id(account))
+            .and_then(|r| r.last_seq().map_err(Into::into))
+            .unwrap_or_else(|e| panic!("{account}'s store does not read: {e}"))
     }
 
     /// `n` invented messages in the account's store, before a daemon

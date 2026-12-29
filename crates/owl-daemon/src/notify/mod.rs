@@ -633,6 +633,7 @@ impl Notifier {
             .count()
             > 1;
         let now = Instant::now();
+        let mut read = Vec::new();
         for (settings, _) in accounts {
             if settings.kept {
                 continue;
@@ -640,8 +641,10 @@ impl Notifier {
             let Ok((writer, _)) = self.daemon.writer(&settings.id) else {
                 continue;
             };
-            self.signing_in(&settings, &writer).await;
+            let sign_in = self.daemon.sign_in(&settings.id);
+            self.signing_in(&settings, &writer, sign_in).await;
             let seq = *writer.seq().borrow();
+            read.push((settings.id.clone(), seq, sign_in));
             let overdue = self
                 .waiting
                 .iter()
@@ -684,6 +687,13 @@ impl Notifier {
             }
         }
         self.told();
+        // Logged once all is told: what a pass at a seq saw is on the
+        // server by then (a test's proof that nothing comes).
+        if crate::test_timers::passes() {
+            for (account, seq, sign_in) in read {
+                tracing::info!(account = %account, ?sign_in, seq, "the notifier's pass");
+            }
+        }
     }
 
     async fn send(

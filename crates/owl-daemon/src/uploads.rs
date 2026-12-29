@@ -31,6 +31,15 @@ pub async fn run(daemon: Arc<Daemon>) {
 }
 
 async fn pass(daemon: &Arc<Daemon>, writer: &Writer) {
+    let seq = *writer.seq().borrow();
+    upload(daemon, writer).await;
+    // A test's proof that no draft is uploaded again waits for this.
+    if crate::test_timers::passes() {
+        tracing::info!(account = %writer.account(), seq, "the uploads' pass");
+    }
+}
+
+async fn upload(daemon: &Arc<Daemon>, writer: &Writer) {
     let account = writer.account().clone();
     let now = wall_now();
     let due = match writer
