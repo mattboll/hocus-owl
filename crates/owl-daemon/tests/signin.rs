@@ -396,8 +396,20 @@ async fn told_where_it_may_interrupt_and_not_under_the_window() {
     // The window shows Perso: its notification goes.
     window.window_state(true, Some(id("perso"))).await.unwrap();
     server.closes(&daemon, told.id).await;
-    // The window leaves: Travail, seen in its banner, is not told after.
+    // The window leaves: Travail, seen in its banner, is not told after,
+    // not even when a gesture of the user's waits on it. The gesture also
+    // makes the notifier pass after the window left: without a change to
+    // a store, the pass already logged (before it left) would answer.
     window.window_state(false, Some(id("perso"))).await.unwrap();
+    user.gesture(
+        id("travail"),
+        Gesture::on(
+            GestureKind::Archive,
+            vec![conversation(&bench, "travail", 0)],
+        ),
+    )
+    .await
+    .unwrap();
     no_more(
         &server,
         &bench,
@@ -571,6 +583,12 @@ async fn nothing_made_meanwhile_is_lost_and_leaves_once_mended() {
         assert!(Instant::now() < deadline, "never queued\n{}", daemon.log());
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    // The notifier's pass past the queuing: nothing more told (below).
+    // The commands need no wait of their own: the proxy records each as
+    // it passes, and while Google refuses the token no session gets past
+    // AUTHENTICATE (the cut closed the open ones), so this is all that
+    // reached the server while refused; what the gesture and the send do
+    // once signed in is checked after the mending.
     looked(&bench, &daemon, &[("travail", "Needed")]).await;
     let commands = world.proxy.commands();
     assert!(

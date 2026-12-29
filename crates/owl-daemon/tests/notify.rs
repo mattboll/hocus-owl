@@ -554,7 +554,13 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
         .await
         .unwrap();
     server.closes(&daemon, travail).await;
-    looked(&bench, &daemon, &["travail", "perso"]).await;
+    // A pass that began after the look's closing ended: a list's mail,
+    // which notifies nothing and closes nothing, makes one. The pass
+    // already logged read the store as it still is, but before the look.
+    let before = whole(&bench, "travail");
+    world.arrives(&[newsletter(1, TRAVAIL)]);
+    until_whole(&bench, &daemon, "travail", before + 1).await;
+    looked(&bench, &daemon, &["travail"]).await;
     assert_eq!(server.closed(), [travail]);
     // Then Perso, in the same window: Perso's.
     window.window_state(true, Some(id("perso"))).await.unwrap();

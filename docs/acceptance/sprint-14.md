@@ -27,8 +27,8 @@ Each ticket has its tests on the bench. No step by hand for these:
 - #261: a control the window shows and its description omits fails a
   test.
 - #262: decision 0007: we stay on async-imap, with our own client as
-  the fallback if it stalls. The note still says "proposed" until you
-  accept this sprint.
+  the fallback if it stalls. The note is approved with your choice of
+  2026-12-29.
 - #263: one colour parser and one HTML escape for the whole workspace.
 - #264: every crate is named in `docs/dev/reference.md`.
 - #293: ammonia 4.2.8 (an XSS fix in the mail sanitizer, RUSTSEC-2026-0716)
