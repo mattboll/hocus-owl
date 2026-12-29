@@ -421,11 +421,18 @@ async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
     .await
     .unwrap_or_else(|e| panic!("not added: {e}\n{}", daemon.log()));
     user.start_copy(id("travail")).await.unwrap();
+    up_to_date(&daemon).await;
+    daemon
+}
+
+/// Once the first account is up to date.
+async fn up_to_date(daemon: &Daemon) {
+    let user = daemon.connect(Origin::Cli, None).await;
     let deadline = Instant::now() + PATIENCE;
     loop {
         let status = user.status().await.unwrap();
         if status.accounts[0].sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
-            return daemon;
+            return;
         }
         assert!(
             Instant::now() < deadline,
@@ -686,21 +693,19 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     assert!(step.line.contains("-X-GM-LABELS"), "{}", step.line);
 
     upgrade(&bench);
-    // The step held, nothing upgrades.
-    let early = tokio::time::timeout(Duration::from_millis(1500), async {
-        loop {
-            match window.next_event().await {
-                Some(Event::Upgrading { .. }) | None => return,
-                Some(_) => {}
-            }
-        }
-    })
-    .await;
-    assert!(
-        early.is_err(),
-        "upgraded with a step in flight\n{}",
-        daemon.log()
-    );
+    // The new program found, the drain waits on the step held: nothing
+    // upgrades. Its exec before the step's end would show below, as the
+    // step sent twice.
+    daemon
+        .logged("restarting into the new version: finishing what is in flight")
+        .await;
+    while let Ok(event) = tokio::time::timeout(Duration::ZERO, window.next_event()).await {
+        assert!(
+            !matches!(event, Some(Event::Upgrading { .. }) | None),
+            "upgraded with a step in flight\n{}",
+            daemon.log()
+        );
+    }
     proxy.release();
     assert_eq!(upgrading(&daemon, &window).await, owl_link::VERSION);
     assert!(
@@ -712,7 +717,8 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     );
     drop(window);
     daemon.upgraded().await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The new program's journal looked at, and its account caught up.
+    up_to_date(&daemon).await;
     assert_eq!(archived(&proxy), 1, "sent twice");
     daemon.stop().await;
 }

@@ -727,8 +727,17 @@ async fn removing_keeps_or_erases_the_copy_and_never_touches_gnome() {
     assert_eq!(travail.state, "kept");
     assert!(travail.messages >= 2, "{travail:?}");
     assert!(travail.sync.is_none());
+    // Its sync stopped before the answer; the configuration read again
+    // starts none for it either.
     let kept_now = connections();
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    daemon.signal(rustix::process::Signal::HUP);
+    daemon.logged("configuration read again").await;
+    let status: StatusAnswer = ask(&window, Request::Window(WindowRequest::Status)).await;
+    assert!(
+        status.accounts[0].sync.is_none(),
+        "{:?}",
+        status.accounts[0]
+    );
     assert_eq!(connections(), kept_now, "a kept copy never connects");
     let found: owl_link::SearchAnswer = ask(
         &window,
