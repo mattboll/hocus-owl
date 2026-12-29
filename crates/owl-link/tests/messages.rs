@@ -5,10 +5,11 @@ use std::path::PathBuf;
 
 use owl_config::{Colour, Presence, SignInMethod};
 use owl_link::{
-    AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine, CopyAction,
-    CopyStatus, Event, GestureAnswer, GestureEvent, Hello, PROTOCOL, Phase, Problem, RecordState,
-    Request, ServerLine, ShowPlace, ShowSheet, Speaker, StatusAnswer, StoreAt, SubscribeAnswer,
-    SyncState, SyncStatus, UndoAnswer, Unread, VERSION, Welcome, WireStatus, answer_as, code,
+    AccountRequest, AccountStatus, AddAccount, Answer, AppPassword, BudgetStatus, ClientLine,
+    CopyAction, CopyStatus, DraftRequest, Event, GestureAnswer, GestureEvent, GestureRequest,
+    Hello, PROTOCOL, Phase, Problem, RecordState, Request, ServerLine, SettingsRequest, ShowPlace,
+    ShowSheet, Speaker, StatusAnswer, StoreAt, SubscribeAnswer, SyncState, SyncStatus, UndoAnswer,
+    Unread, VERSION, Welcome, WindowRequest, WireStatus, answer_as, code,
 };
 use owl_link::{DesktopAccount, DesktopAccountsAnswer, GoogleKind, SurveyEvent};
 use owl_link::{
@@ -35,43 +36,43 @@ fn hello(agent: Option<&str>) -> Hello {
 
 fn requests() -> Vec<Request> {
     vec![
-        Request::Status,
-        Request::Gesture {
+        Request::Window(WindowRequest::Status),
+        Request::Gesture(GestureRequest::Gesture {
             account: account("travail"),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(4512), LocalId(4513)]),
-        },
-        Request::Undo {
+        }),
+        Request::Gesture(GestureRequest::Undo {
             account: account("perso"),
-        },
-        Request::Subscribe {
+        }),
+        Request::Window(WindowRequest::Subscribe {
             account: account("travail"),
             after: 1204,
-        },
-        Request::AddAccount(AddAccount::Direct {
+        }),
+        Request::Account(AccountRequest::AddAccount(AddAccount::Direct {
             name: "Perso".to_owned(),
             address: "ada@example.net".to_owned(),
             sign_in: SignInMethod::AppPassword,
             presence: Presence::OnDemand,
             app_password: Some(AppPassword::new("abcd efgh ijkl mnop")),
-        }),
-        Request::StartCopy {
+        })),
+        Request::Account(AccountRequest::StartCopy {
             account: account("perso"),
-        },
-        Request::Copy {
+        }),
+        Request::Account(AccountRequest::Copy {
             account: account("travail"),
             action: CopyAction::Pause,
-        },
-        Request::SetApart {
+        }),
+        Request::Gesture(GestureRequest::SetApart {
             account: account("travail"),
             conversation: "t2210".to_owned(),
             on: true,
-        },
-        Request::SetApartList {
+        }),
+        Request::Settings(SettingsRequest::SetApartList {
             account: account("travail"),
             cursor: Some("1790007200:2".to_owned()),
-        },
+        }),
         // The window's (window-reading.md, section 14).
-        Request::TrySignIn {
+        Request::Account(AccountRequest::TrySignIn {
             address: "ada@example.net".to_owned(),
             sign_in: SignInMethod::AppPassword,
             goa_account: None,
@@ -80,15 +81,15 @@ fn requests() -> Vec<Request> {
             smtp: Some("smtp.example.net:587".to_owned()),
             smtp_tls: Some(owl_config::SmtpTls::Starttls),
             user: Some("ada".to_owned()),
-        },
-        Request::ForgetAttempt { attempt: 3 },
-        Request::AddAccount(AddAccount::Attempt {
+        }),
+        Request::Account(AccountRequest::ForgetAttempt { attempt: 3 }),
+        Request::Account(AccountRequest::AddAccount(AddAccount::Attempt {
             attempt: 3,
             name: "Perso".to_owned(),
             colour: Some(Colour::try_from("#2f7d5b".to_owned()).unwrap()),
             presence: Presence::Window,
-        }),
-        Request::SetAccount {
+        })),
+        Request::Settings(SettingsRequest::SetAccount {
             account: account("perso"),
             name: None,
             colour: None,
@@ -104,9 +105,9 @@ fn requests() -> Vec<Request> {
             smtp_tls: None,
             user: None,
             addresses: None,
-        },
+        }),
         // Sprint 9's: "Modifier les serveurs" (opening.md section 3.3).
-        Request::SetAccount {
+        Request::Settings(SettingsRequest::SetAccount {
             account: account("club"),
             name: None,
             colour: None,
@@ -122,9 +123,9 @@ fn requests() -> Vec<Request> {
             smtp_tls: None,
             user: Some("tresorier@club.example".to_owned()),
             addresses: None,
-        },
+        }),
         // Sprint 6's (triage.md, section 12).
-        Request::Gesture {
+        Request::Gesture(GestureRequest::Gesture {
             account: account("travail"),
             gesture: Gesture::on(
                 GestureKind::Later,
@@ -134,34 +135,34 @@ fn requests() -> Vec<Request> {
                 ],
             )
             .until(1_796_288_400),
-        },
-        Request::Gesture {
+        }),
+        Request::Gesture(GestureRequest::Gesture {
             account: account("travail"),
             gesture: Gesture::on(
                 GestureKind::AddLabel,
                 vec![ConversationId::Thread(ThreadId(7))],
             )
             .with_label("revue demandée"),
-        },
-        Request::Opened {
+        }),
+        Request::Gesture(GestureRequest::Opened {
             account: account("travail"),
             conversation: ConversationId::Thread(ThreadId(1832)),
             spam: false,
-        },
-        Request::Opened {
+        }),
+        Request::Gesture(GestureRequest::Opened {
             account: account("travail"),
             conversation: ConversationId::Thread(ThreadId(1833)),
             spam: true,
-        },
-        Request::Retry {
+        }),
+        Request::Gesture(GestureRequest::Retry {
             account: account("travail"),
             record: 88,
-        },
-        Request::Drop {
+        }),
+        Request::Gesture(GestureRequest::Drop {
             account: account("travail"),
             record: 88,
-        },
-        Request::SetAccount {
+        }),
+        Request::Settings(SettingsRequest::SetAccount {
             account: account("perso"),
             name: None,
             colour: None,
@@ -177,53 +178,53 @@ fn requests() -> Vec<Request> {
             smtp_tls: None,
             user: None,
             addresses: None,
-        },
-        Request::RemoveAccount {
+        }),
+        Request::Account(AccountRequest::RemoveAccount {
             account: account("perso"),
             keep: true,
-        },
-        Request::FetchNow {
+        }),
+        Request::Account(AccountRequest::FetchNow {
             account: account("perso"),
             message: LocalId(4512),
-        },
-        Request::ShowWindow {
+        }),
+        Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: None,
-        },
+        }),
         // Sprint 8's (daily-use.md, section 1.8).
-        Request::WindowState {
+        Request::Window(WindowRequest::WindowState {
             focused: true,
             account: Some(account("travail")),
-        },
-        Request::WindowState {
+        }),
+        Request::Window(WindowRequest::WindowState {
             focused: false,
             account: None,
-        },
-        Request::Report,
-        Request::ReaderRefused { errno: 1 },
+        }),
+        Request::Window(WindowRequest::Report),
+        Request::Window(WindowRequest::ReaderRefused { errno: 1 }),
         // Sprint 7's (writing.md, section 12).
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             account: account("travail"),
             mode: DraftMode::ReplyAll,
             conversation: Some(ConversationId::Thread(ThreadId(1832))),
             message: Some(LocalId(4512)),
             draft: None,
             mailto: None,
-        },
+        }),
         // Sprint 8's (daily-use.md, section 6).
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             account: account("perso"),
             mode: DraftMode::New,
             conversation: None,
             message: None,
             draft: None,
             mailto: Some("mailto:ada@example.com?subject=Bonjour&bcc=x@example.com".to_owned()),
-        },
-        Request::ShowWindow {
+        }),
+        Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: Some("mailto:ada@example.com".to_owned()),
-        },
-        Request::DraftSave {
+        }),
+        Request::Draft(DraftRequest::DraftSave {
             account: account("travail"),
             draft: DraftId(12),
             fields: DraftFieldsLine {
@@ -235,34 +236,34 @@ fn requests() -> Vec<Request> {
                 text: "Merci, je regarde.".to_owned(),
                 ..DraftFieldsLine::default()
             },
-        },
-        Request::DraftAttach {
+        }),
+        Request::Draft(DraftRequest::DraftAttach {
             account: account("travail"),
             draft: DraftId(12),
             path: PathBuf::from("/run/user/1000/doc/4f2a/rapport.pdf"),
-        },
-        Request::DraftDetach {
+        }),
+        Request::Draft(DraftRequest::DraftDetach {
             account: account("travail"),
             draft: DraftId(12),
             attachment: 3,
-        },
-        Request::DraftClose {
+        }),
+        Request::Draft(DraftRequest::DraftClose {
             account: account("travail"),
             draft: DraftId(12),
-        },
-        Request::DraftDiscard {
+        }),
+        Request::Draft(DraftRequest::DraftDiscard {
             account: account("travail"),
             draft: DraftId(12),
-        },
-        Request::Send {
+        }),
+        Request::Draft(DraftRequest::Send {
             account: account("travail"),
             draft: DraftId(12),
-        },
-        Request::Outbox {
+        }),
+        Request::Draft(DraftRequest::Outbox {
             account: account("travail"),
             entry: OutboxId(5),
             action: OutboxAction::KeepAsDraft,
-        },
+        }),
     ]
 }
 
@@ -531,10 +532,10 @@ fn the_window_s_state_and_show_lines_read() {
         ),
         Ok((
             3,
-            Request::WindowState {
+            Request::Window(WindowRequest::WindowState {
                 focused: true,
                 account: Some(account("travail")),
-            }
+            })
         ))
     );
     assert_eq!(
@@ -750,7 +751,7 @@ fn the_gesture_lines_read() {
         ),
         Ok((
             11,
-            Request::Gesture {
+            Request::Gesture(GestureRequest::Gesture {
                 account: travail.clone(),
                 gesture: Gesture::on(
                     GestureKind::Later,
@@ -760,7 +761,7 @@ fn the_gesture_lines_read() {
                     ],
                 )
                 .until(1_796_288_400),
-            }
+            })
         ))
     );
     assert_eq!(
@@ -769,11 +770,11 @@ fn the_gesture_lines_read() {
         ),
         Ok((
             12,
-            Request::Opened {
+            Request::Gesture(GestureRequest::Opened {
                 account: travail.clone(),
                 conversation: ConversationId::Thread(ThreadId(1832)),
                 spam: false,
-            }
+            })
         ))
     );
     assert_eq!(
@@ -782,10 +783,10 @@ fn the_gesture_lines_read() {
         ),
         Ok((
             13,
-            Request::Drop {
+            Request::Gesture(GestureRequest::Drop {
                 account: travail.clone(),
                 record: 88,
-            }
+            })
         ))
     );
     assert_eq!(
@@ -838,17 +839,19 @@ fn unknown_fields_are_ignored() {
     );
     assert_eq!(
         ClientLine::parse_request(r#"{"id": 1, "req": "status", "verbose": true}"#),
-        Ok((1, Request::Status))
+        Ok((1, Request::Window(WindowRequest::Status)))
     );
     assert_eq!(
         ClientLine::parse_request(r#"{"id": 2, "req": "undo", "account": "perso", "why": "oops"}"#),
         Ok((2, requests()[2].clone()))
     );
     // In a gesture too, and in its event.
-    let Ok((3, Request::Gesture { gesture, .. })) = ClientLine::parse_request(
-        r#"{"id": 3, "req": "gesture", "account": "travail", "batch": "x",
+    let Ok((3, Request::Gesture(GestureRequest::Gesture { gesture, .. }))) =
+        ClientLine::parse_request(
+            r#"{"id": 3, "req": "gesture", "account": "travail", "batch": "x",
             "gesture": {"kind": "mark_read", "conversations": ["t1"], "toast": false}}"#,
-    ) else {
+        )
+    else {
         panic!("a gesture with an unknown field was not read");
     };
     assert_eq!(gesture.conversations, [ConversationId::Thread(ThreadId(1))]);
@@ -882,7 +885,7 @@ fn unknown_fields_are_ignored() {
         Ok(Some(ServerLine::Event(_)))
     ));
     // Sprint 7's lines too.
-    let Ok((4, Request::DraftSave { fields, .. })) = ClientLine::parse_request(
+    let Ok((4, Request::Draft(DraftRequest::DraftSave { fields, .. }))) = ClientLine::parse_request(
         r#"{"id": 4, "req": "draft_save", "account": "travail", "draft": 12, "to": [],
             "subject": "Re: Compte rendu", "text": "Merci", "attachments": [3], "caret": 5}"#,
     ) else {
@@ -899,10 +902,10 @@ fn unknown_fields_are_ignored() {
         ),
         Ok((
             5,
-            Request::DraftOpen {
+            Request::Draft(DraftRequest::DraftOpen {
                 mode: DraftMode::New,
                 ..
-            }
+            })
         ))
     ));
     assert!(matches!(

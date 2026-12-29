@@ -22,7 +22,10 @@ use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
 use owl_config::{Appearance, Paths};
-use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
+use owl_link::{
+    AccountRequest, AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus,
+    WindowRequest,
+};
 use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
 
@@ -915,7 +918,9 @@ impl Window {
         if self.reader_refused.replace(*errno).is_some() {
             return Task::none();
         }
-        self.ask(Request::ReaderRefused { errno: *errno })
+        self.ask(Request::Window(WindowRequest::ReaderRefused {
+            errno: *errno,
+        }))
     }
 
     fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
@@ -993,7 +998,9 @@ impl Window {
                 Some(address) => self.page(google::gmail(&address)),
                 None => Task::none(),
             },
-            sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
+            sidebar::Message::Copy(account, action) => {
+                self.ask(Request::Account(AccountRequest::Copy { account, action }))
+            }
             sidebar::Message::Counted(account, counts) => {
                 let task = self
                     .sidebar
@@ -1103,7 +1110,10 @@ impl Window {
         }
         self.told = Some(now.clone());
         let (focused, account) = now;
-        self.ask(Request::WindowState { focused, account })
+        self.ask(Request::Window(WindowRequest::WindowState {
+            focused,
+            account,
+        }))
     }
 
     /// The accounts a search may look in, in the sidebar's order, with
@@ -1140,9 +1150,9 @@ impl Window {
         if !sidebar::on_demand(account) {
             return Task::none();
         }
-        self.ask(Request::CatchUp {
+        self.ask(Request::Account(AccountRequest::CatchUp {
             account: account.id.clone(),
-        })
+        }))
     }
 
     fn address(&self, account: &AccountId) -> Option<String> {
@@ -1182,7 +1192,11 @@ impl Window {
                     return Task::none();
                 };
                 Task::perform(
-                    async move { client.typed::<ReportAnswer>(Request::Report).await },
+                    async move {
+                        client
+                            .typed::<ReportAnswer>(Request::Window(WindowRequest::Report))
+                            .await
+                    },
                     |answer| Message::Report(answer.map(|a| a.report).map_err(|e| e.to_string())),
                 )
             }

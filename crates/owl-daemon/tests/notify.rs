@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, PrivateBus, Proxy};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, Event, Request, SyncState};
+use owl_link::{AccountRequest, Client, Event, Request, SettingsRequest, SyncState, WindowRequest};
 use owl_types::{AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind, Origin};
 use rustix::process::Signal;
 
@@ -378,9 +378,9 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
         }
     );
     // Archives, on demand, takes the mail when asked: never a notification.
-    user.call(Request::CatchUp {
+    user.call(Request::Account(AccountRequest::CatchUp {
         account: id("archives"),
-    })
+    }))
     .await
     .unwrap();
     until_whole(&bench, &daemon, "archives", 6).await;
@@ -422,7 +422,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
     let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
-    user.call(Request::SetAccount {
+    user.call(Request::Settings(SettingsRequest::SetAccount {
         account: id("travail"),
         name: None,
         colour: None,
@@ -438,7 +438,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
         smtp_tls: None,
         user: None,
         addresses: None,
-    })
+    }))
     .await
     .unwrap();
     user.set_agents_rights("travail", AgentsRead::All)
@@ -545,10 +545,10 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     // An agent does not say where a window is.
     let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
     let refused = agent
-        .call(Request::WindowState {
+        .call(Request::Window(WindowRequest::WindowState {
             focused: true,
             account: Some(id("perso")),
-        })
+        }))
         .await;
     assert!(
         matches!(&refused, Err(owl_link::CallError::Answer(p)) if p.code == "not_allowed"),

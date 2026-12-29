@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use owl_link::{AddAccount, Hello, Request, Speaker, SyncState};
+use owl_link::{AccountRequest, AddAccount, Hello, Request, SettingsRequest, Speaker, SyncState};
 use owl_reader::PointerKind;
 use owl_store::{Audience, ConversationId};
 use owl_types::LocalId;
@@ -303,7 +303,7 @@ async fn images_wait_for_a_gesture_and_always_needs_a_proven_sender() {
     let recorder = s.recorder.as_ref().unwrap();
     assert!(matches!(
         recorder.requests("allow_images").as_slice(),
-        [Request::AllowImages { message, on: true, .. }] if *message == ondine
+        [Request::Settings(SettingsRequest::AllowImages { message, on: true, .. })] if *message == ondine
     ));
     assert!(s.w.shows(&words::images_shown_for(
         FR,
@@ -654,7 +654,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
         .await
         .unwrap();
     let tried: owl_link::TrySignInAnswer = link
-        .typed(Request::TrySignIn {
+        .typed(Request::Account(AccountRequest::TrySignIn {
             address: ADDRESS.to_owned(),
             sign_in: owl_config::SignInMethod::Goa,
             goa_account: Some(GOA.to_owned()),
@@ -663,22 +663,24 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
             smtp: None,
             smtp_tls: None,
             user: None,
-        })
-        .await
-        .unwrap();
-    let _: owl_link::AddAccountAnswer = link
-        .typed(Request::AddAccount(AddAccount::Attempt {
-            attempt: tried.attempt,
-            name: "Travail".to_owned(),
-            colour: None,
-            presence: owl_config::Presence::Notify,
         }))
         .await
         .unwrap();
+    let _: owl_link::AddAccountAnswer = link
+        .typed(Request::Account(AccountRequest::AddAccount(
+            AddAccount::Attempt {
+                attempt: tried.attempt,
+                name: "Travail".to_owned(),
+                colour: None,
+                presence: owl_config::Presence::Notify,
+            },
+        )))
+        .await
+        .unwrap();
     let _: owl_link::StartCopyAnswer = link
-        .typed(Request::StartCopy {
+        .typed(Request::Account(AccountRequest::StartCopy {
             account: id("travail"),
-        })
+        }))
         .await
         .unwrap();
     let recorder = Recorder::start(
@@ -734,7 +736,7 @@ async fn a_header_only_message_is_copied_now_and_drawn_whole() {
     .await;
     assert!(matches!(
         recorder.requests("fetch_now").as_slice(),
-        [Request::FetchNow { message, .. }] if *message == junk
+        [Request::Account(AccountRequest::FetchNow { message, .. })] if *message == junk
     ));
     assert!(!w.shows(words::HEADERS_ONLY.get(FR)));
 }

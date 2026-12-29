@@ -9,7 +9,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use owl_link::{CallError, Client, DamagedAnswer, Request};
+use owl_link::{CallError, Client, DamagedAnswer, Request, WindowRequest};
 use owl_store::{ReadError, Reader};
 use owl_types::{AccountId, LocalId};
 
@@ -145,9 +145,9 @@ pub async fn report_damaged(
     message: LocalId,
 ) -> Result<DamagedAnswer, CallError> {
     client
-        .typed(Request::Damaged {
+        .typed(Request::Window(WindowRequest::Damaged {
             account: account.clone(),
             message,
-        })
+        }))
         .await
 }

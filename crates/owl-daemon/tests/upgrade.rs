@@ -13,7 +13,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Act, FakeGoa, Fate, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup, Step};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, DraftFieldsLine, Event, Person, Request, ShowAnswer, SyncState};
+use owl_link::{
+    Client, DraftFieldsLine, Event, GestureRequest, Person, Request, ShowAnswer, SyncState,
+    WindowRequest,
+};
 use owl_types::{DraftId, DraftMode, Gesture, GestureKind, LocalId, Origin, OutboxState};
 
 use crate::common::{Bench, Daemon, WAIT, account, crlf, id};
@@ -89,10 +92,10 @@ async fn the_same_pid_runs_the_new_version_and_finds_its_records() {
     window.subscribe(id("travail"), 0).await.unwrap();
     // A gesture that waits: the account has no server to send it to.
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: id("travail"),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]),
-        })
+        }))
         .await
         .unwrap();
     let status = window.status().await.unwrap();
@@ -159,10 +162,10 @@ async fn a_window_the_old_program_started_is_waited_for_by_the_new_one() {
     let mut daemon = old(&bench, &vars).await;
     let user = daemon.connect(Origin::Cli, None).await;
     let shown: ShowAnswer = user
-        .typed(Request::ShowWindow {
+        .typed(Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: None,
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(shown, ShowAnswer::Started);
@@ -551,10 +554,10 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     let held = window.send(account.clone(), waiting).await.unwrap().entry;
     // A gesture waiting: the server does not answer.
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: account.clone(),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![the_devis(&bench)]),
-        })
+        }))
         .await
         .unwrap();
     // The kept draft's upload is counted apart, at the end: its composer's
@@ -672,10 +675,10 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     window.subscribe(account.clone(), 0).await.unwrap();
     proxy.hold("UID STORE", "X-GM-LABELS");
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: account.clone(),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![the_devis(&bench)]),
-        })
+        }))
         .await
         .unwrap();
     // Its step on its way to the server.

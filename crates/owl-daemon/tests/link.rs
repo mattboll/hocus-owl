@@ -144,7 +144,7 @@ async fn the_kill_switch_cancels_an_agent_s_waiting_gestures() {
         .await
         .unwrap();
 
-    let off = owl_link::Request::SetAgents { on: false };
+    let off = owl_link::Request::Settings(owl_link::SettingsRequest::SetAgents { on: false });
     let _: owl_link::DoneAnswer = window.typed(off).await.unwrap();
     // Annuler finds the user's: the agent's is no longer there to undo.
     let undone = window.undo(id("travail")).await.unwrap();

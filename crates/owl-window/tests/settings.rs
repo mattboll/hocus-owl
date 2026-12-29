@@ -400,16 +400,18 @@ async fn the_do_right_reaches_an_mcp_client_at_its_next_call() {
         Some("not_allowed")
     );
     let prepared = secretary
-        .call(owl_link::Request::CreateDraft {
-            account: id("travail"),
-            conversation: None,
-            reply_all: false,
-            to: vec!["sophie@example.com".to_owned()],
-            cc: Vec::new(),
-            subject: Some("Planning".to_owned()),
-            text: "Bonjour Sophie,".to_owned(),
-            attachments: Vec::new(),
-        })
+        .call(owl_link::Request::Draft(
+            owl_link::DraftRequest::CreateDraft {
+                account: id("travail"),
+                conversation: None,
+                reply_all: false,
+                to: vec!["sophie@example.com".to_owned()],
+                cc: Vec::new(),
+                subject: Some("Planning".to_owned()),
+                text: "Bonjour Sophie,".to_owned(),
+                attachments: Vec::new(),
+            },
+        ))
         .await;
     assert!(prepared.is_ok(), "{prepared:?}");
 

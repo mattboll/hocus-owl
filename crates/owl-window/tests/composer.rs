@@ -15,7 +15,9 @@ use iced::Task;
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc;
 use iced::keyboard::{Modifiers, key};
-use owl_link::{DraftAnswer, DraftFieldsLine, DraftFile, Event, Person, Request};
+use owl_link::{
+    DraftAnswer, DraftFieldsLine, DraftFile, DraftRequest, Event, GestureRequest, Person, Request,
+};
 use owl_store::Audience;
 use owl_types::{ConversationId, DraftMode, LocalId};
 use owl_window::app::Link;
@@ -157,14 +159,14 @@ pub fn asked(fake: &FakeDaemon) -> Vec<String> {
         .iter()
         .map(|(_, r)| {
             match r {
-                Request::DraftOpen { .. } => "open",
-                Request::DraftSave { .. } => "save",
-                Request::DraftAttach { .. } => "attach",
-                Request::DraftDetach { .. } => "detach",
-                Request::DraftClose { .. } => "close",
-                Request::DraftDiscard { .. } => "discard",
-                Request::Send { .. } => "send",
-                Request::Outbox { .. } => "outbox",
+                Request::Draft(DraftRequest::DraftOpen { .. }) => "open",
+                Request::Draft(DraftRequest::DraftSave { .. }) => "save",
+                Request::Draft(DraftRequest::DraftAttach { .. }) => "attach",
+                Request::Draft(DraftRequest::DraftDetach { .. }) => "detach",
+                Request::Draft(DraftRequest::DraftClose { .. }) => "close",
+                Request::Draft(DraftRequest::DraftDiscard { .. }) => "discard",
+                Request::Draft(DraftRequest::Send { .. }) => "send",
+                Request::Draft(DraftRequest::Outbox { .. }) => "outbox",
                 _ => "other",
             }
             .to_owned()
@@ -268,13 +270,13 @@ async fn each_mode_opens_its_draft_and_shows_its_lines() {
         .drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::DraftOpen {
+            Request::Draft(DraftRequest::DraftOpen {
                 mode,
                 conversation,
                 message,
                 draft,
                 ..
-            } => Some((mode, conversation, message, draft)),
+            }) => Some((mode, conversation, message, draft)),
             _ => None,
         })
         .collect();
@@ -384,7 +386,7 @@ async fn a_pasted_list_gives_chips_and_an_incomplete_address_holds_envoyer_back(
     let sent: Vec<String> = asked(&fake)[before..].to_vec();
     assert_eq!(sent, ["save", "send"]);
     let saved = fake.drafts()[before].1.clone();
-    let Request::DraftSave { fields, .. } = saved else {
+    let Request::Draft(DraftRequest::DraftSave { fields, .. }) = saved else {
         panic!("a save first")
     };
     assert_eq!(fields.to.len(), 3);
@@ -536,7 +538,7 @@ async fn saves_go_at_most_once_a_second_and_at_once_on_fermer() {
     let saves: Vec<Instant> = fake
         .drafts()
         .into_iter()
-        .filter(|(_, r)| matches!(r, Request::DraftSave { .. }))
+        .filter(|(_, r)| matches!(r, Request::Draft(DraftRequest::DraftSave { .. })))
         .map(|(at, _)| at)
         .collect();
     assert!(saves.len() >= 2, "{} saves in {typing:?}", saves.len());
@@ -569,14 +571,14 @@ async fn saves_go_at_most_once_a_second_and_at_once_on_fermer() {
     let names: Vec<&str> = after
         .iter()
         .map(|(_, r)| match r {
-            Request::DraftSave { .. } => "save",
-            Request::DraftClose { .. } => "close",
+            Request::Draft(DraftRequest::DraftSave { .. }) => "save",
+            Request::Draft(DraftRequest::DraftClose { .. }) => "close",
             _ => "other",
         })
         .collect();
     assert_eq!(names, ["save", "close"]);
     assert!(after[0].0 - closed_at < Duration::from_millis(500));
-    let Request::DraftSave { fields, .. } = &after[0].1 else {
+    let Request::Draft(DraftRequest::DraftSave { fields, .. }) = &after[0].1 else {
         unreachable!()
     };
     assert!(fields.text.ends_with("jeudi."), "{:?}", fields.text);
@@ -639,8 +641,8 @@ async fn the_link_back_takes_the_composer_s_draft_back_and_saves_what_was_typed(
         .collect();
     match &after[..] {
         [
-            Request::DraftOpen { draft: again, .. },
-            Request::DraftSave { fields, .. },
+            Request::Draft(DraftRequest::DraftOpen { draft: again, .. }),
+            Request::Draft(DraftRequest::DraftSave { fields, .. }),
         ] => {
             assert_eq!(*again, Some(draft));
             assert_eq!(fields.text, "B");
@@ -691,8 +693,8 @@ async fn closing_the_window_saves_the_draft_first() {
         .collect();
     match &after[..] {
         [
-            Request::DraftSave { fields, .. },
-            Request::DraftClose { .. },
+            Request::Draft(DraftRequest::DraftSave { fields, .. }),
+            Request::Draft(DraftRequest::DraftClose { .. }),
         ] => {
             assert_eq!(fields.text, "Bo");
         }
@@ -755,7 +757,7 @@ async fn files_come_through_the_file_chooser_and_go_with_their_cross() {
     let pressed = clicked(&window, "Joindre");
     apply(&mut pump, &mut window, pressed).await;
     let attached = fake.drafts().into_iter().find_map(|(_, r)| match r {
-        Request::DraftAttach { path, .. } => Some(path),
+        Request::Draft(DraftRequest::DraftAttach { path, .. }) => Some(path),
         _ => None,
     });
     assert_eq!(attached, Some(pdf));
@@ -809,7 +811,7 @@ async fn escape_closes_and_supprimer_toasts_its_undo() {
     assert!(
         fake.gestures()
             .iter()
-            .any(|r| matches!(r, Request::Undo { .. }))
+            .any(|r| matches!(r, Request::Gesture(GestureRequest::Undo { .. })))
     );
 }
 
@@ -1049,7 +1051,7 @@ async fn cont_05_joindre_from_the_question_and_a_dropped_file_attach() {
         fake.drafts()
             .into_iter()
             .filter_map(|(_, r)| match r {
-                Request::DraftAttach { path, .. } => Some(path),
+                Request::Draft(DraftRequest::DraftAttach { path, .. }) => Some(path),
                 _ => None,
             })
             .collect()
@@ -1206,7 +1208,7 @@ async fn de_offers_the_account_s_addresses_and_swaps_the_signature() {
     assert!(draft.from_menu.is_none());
     assert!(fake.drafts().iter().any(|(_, r)| matches!(
         r,
-        Request::DraftFrom { from, .. } if from == "factures@ondine.example"
+        Request::Draft(DraftRequest::DraftFrom { from, .. }) if from == "factures@ondine.example"
     )));
 
     // Échap closes the menu, the composer stays.

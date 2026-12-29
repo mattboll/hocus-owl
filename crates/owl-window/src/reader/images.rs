@@ -5,7 +5,7 @@
 //! them.
 
 use iced::Task;
-use owl_link::{AccountRights, Request as LinkRequest};
+use owl_link::{AccountRights, Request as LinkRequest, SettingsRequest};
 use owl_types::LocalId;
 
 use super::{Body, Ctx, Images, Msg, Reader, allowed_by_sender, always_offered, ask};
@@ -30,11 +30,11 @@ impl Reader {
         }
         ask(
             client,
-            LinkRequest::AllowImages {
+            LinkRequest::Settings(SettingsRequest::AllowImages {
                 account,
                 message,
                 on: true,
-            },
+            }),
         )
     }
 
@@ -50,11 +50,11 @@ impl Reader {
             if by_sender && let Some(client) = cx.client.clone() {
                 tasks.push(ask(
                     client,
-                    LinkRequest::AllowImages {
+                    LinkRequest::Settings(SettingsRequest::AllowImages {
                         account,
                         message,
                         on: false,
-                    },
+                    }),
                 ));
             }
         }

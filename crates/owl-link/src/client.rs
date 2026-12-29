@@ -26,13 +26,17 @@ use crate::drafts::{
 };
 use crate::frame::{self, Read};
 use crate::message::{
-    AddAccount, AddAccountAnswer, AppPassword, CheckAnswer, ClientLine, CopyAction, CopyAnswer,
-    Event, GestureAnswer, Hello, PROTOCOL, Problem, Request, ServerLine, SetApartAnswer,
-    StartCopyAnswer, StatusAnswer, SubscribeAnswer, UndoAnswer, Welcome, answer_as,
+    AddAccountAnswer, CheckAnswer, ClientLine, CopyAnswer, Event, GestureAnswer, Hello, PROTOCOL,
+    Problem, ServerLine, SetApartAnswer, StartCopyAnswer, StatusAnswer, SubscribeAnswer,
+    UndoAnswer, Welcome, answer_as,
 };
 use crate::reading::{
     AccountsAnswer, AgentsRightsAnswer, AttachmentTextAnswer, AttachmentsAnswer, ChangesAnswer,
     ConversationAnswer, SearchAnswer, SetApartListAnswer,
+};
+use crate::request::{
+    AccountRequest, AddAccount, AppPassword, CopyAction, DraftRequest, GestureRequest,
+    ReadingRequest, Request, SettingsRequest, WindowRequest,
 };
 use crate::window::DoneAnswer;
 
@@ -198,7 +202,7 @@ impl Client {
     }
 
     pub async fn status(&self) -> Result<StatusAnswer, CallError> {
-        self.typed(Request::Status).await
+        self.typed(Request::Window(WindowRequest::Status)).await
     }
 
     pub async fn gesture(
@@ -206,11 +210,16 @@ impl Client {
         account: AccountId,
         gesture: Gesture,
     ) -> Result<GestureAnswer, CallError> {
-        self.typed(Request::Gesture { account, gesture }).await
+        self.typed(Request::Gesture(GestureRequest::Gesture {
+            account,
+            gesture,
+        }))
+        .await
     }
 
     pub async fn undo(&self, account: AccountId) -> Result<UndoAnswer, CallError> {
-        self.typed(Request::Undo { account }).await
+        self.typed(Request::Gesture(GestureRequest::Undo { account }))
+            .await
     }
 
     pub async fn opened(
@@ -219,11 +228,11 @@ impl Client {
         conversation: ConversationId,
         spam: bool,
     ) -> Result<GestureAnswer, CallError> {
-        self.typed(Request::Opened {
+        self.typed(Request::Gesture(GestureRequest::Opened {
             account,
             conversation,
             spam,
-        })
+        }))
         .await
     }
 
@@ -233,12 +242,17 @@ impl Client {
         focused: bool,
         account: Option<AccountId>,
     ) -> Result<DoneAnswer, CallError> {
-        self.typed(Request::WindowState { focused, account }).await
+        self.typed(Request::Window(WindowRequest::WindowState {
+            focused,
+            account,
+        }))
+        .await
     }
 
     /// "Réessayer" on a refused record.
     pub async fn retry(&self, account: AccountId, record: i64) -> Result<DoneAnswer, CallError> {
-        self.typed(Request::Retry { account, record }).await
+        self.typed(Request::Gesture(GestureRequest::Retry { account, record }))
+            .await
     }
 
     /// "Laisser" on a refused record.
@@ -247,7 +261,8 @@ impl Client {
         account: AccountId,
         record: i64,
     ) -> Result<DoneAnswer, CallError> {
-        self.typed(Request::Drop { account, record }).await
+        self.typed(Request::Gesture(GestureRequest::Drop { account, record }))
+            .await
     }
 
     /// The composer opens: `draft` again, or the conversation's, or a new
@@ -263,14 +278,14 @@ impl Client {
         draft: Option<DraftId>,
         mailto: Option<String>,
     ) -> Result<DraftAnswer, CallError> {
-        self.typed(Request::DraftOpen {
+        self.typed(Request::Draft(DraftRequest::DraftOpen {
             account,
             mode,
             conversation,
             message,
             draft,
             mailto,
-        })
+        }))
         .await
     }
 
@@ -280,11 +295,11 @@ impl Client {
         draft: DraftId,
         fields: DraftFieldsLine,
     ) -> Result<DraftSavedAnswer, CallError> {
-        self.typed(Request::DraftSave {
+        self.typed(Request::Draft(DraftRequest::DraftSave {
             account,
             draft,
             fields,
-        })
+        }))
         .await
     }
 
@@ -296,11 +311,11 @@ impl Client {
         draft: DraftId,
         from: String,
     ) -> Result<DraftAnswer, CallError> {
-        self.typed(Request::DraftFrom {
+        self.typed(Request::Draft(DraftRequest::DraftFrom {
             account,
             draft,
             from,
-        })
+        }))
         .await
     }
 
@@ -311,11 +326,11 @@ impl Client {
         path: &Path,
     ) -> Result<DraftFile, CallError> {
         let path = path.to_owned();
-        self.typed(Request::DraftAttach {
+        self.typed(Request::Draft(DraftRequest::DraftAttach {
             account,
             draft,
             path,
-        })
+        }))
         .await
     }
 
@@ -325,11 +340,11 @@ impl Client {
         draft: DraftId,
         attachment: i64,
     ) -> Result<DraftSavedAnswer, CallError> {
-        self.typed(Request::DraftDetach {
+        self.typed(Request::Draft(DraftRequest::DraftDetach {
             account,
             draft,
             attachment,
-        })
+        }))
         .await
     }
 
@@ -338,7 +353,8 @@ impl Client {
         account: AccountId,
         draft: DraftId,
     ) -> Result<DraftSavedAnswer, CallError> {
-        self.typed(Request::DraftClose { account, draft }).await
+        self.typed(Request::Draft(DraftRequest::DraftClose { account, draft }))
+            .await
     }
 
     /// "Reprendre ta signature de Gmail".
@@ -348,11 +364,11 @@ impl Client {
         address: &str,
         skip: usize,
     ) -> Result<crate::GmailSignatureAnswer, CallError> {
-        self.typed(Request::FindGmailSignature {
+        self.typed(Request::Settings(SettingsRequest::FindGmailSignature {
             account,
             address: address.to_owned(),
             skip,
-        })
+        }))
         .await
     }
 
@@ -365,12 +381,12 @@ impl Client {
         piece: String,
         last: bool,
     ) -> Result<crate::StagedAnswer, CallError> {
-        self.typed(Request::SignatureBytes {
+        self.typed(Request::Settings(SettingsRequest::SignatureBytes {
             account,
             staged,
             piece,
             last,
-        })
+        }))
         .await
     }
 
@@ -384,13 +400,13 @@ impl Client {
         html_staged: Option<u64>,
         images: Vec<crate::SignatureImageLine>,
     ) -> Result<crate::SignatureKeptAnswer, CallError> {
-        self.typed(Request::SetSignature {
+        self.typed(Request::Settings(SettingsRequest::SetSignature {
             account,
             address: address.to_owned(),
             html,
             html_staged,
             images,
-        })
+        }))
         .await
     }
 
@@ -405,19 +421,19 @@ impl Client {
         piece: String,
         last: bool,
     ) -> Result<crate::StagedAnswer, CallError> {
-        self.typed(Request::DraftAttachBytes {
+        self.typed(Request::Draft(DraftRequest::DraftAttachBytes {
             account,
             name: name.to_owned(),
             mime_type,
             staged,
             piece,
             last,
-        })
+        }))
         .await
     }
 
-    /// An agent's draft, made (`Request::CreateDraft`) or changed
-    /// (`Request::UpdateDraft`).
+    /// An agent's draft, made (`Request::Draft(DraftRequest::CreateDraft)`) or changed
+    /// (`Request::Draft(DraftRequest::UpdateDraft)`).
     pub async fn agent_draft(
         &self,
         request: Request,
@@ -432,11 +448,11 @@ impl Client {
         draft: DraftId,
         choice: crate::DraftChoice,
     ) -> Result<DraftSavedAnswer, CallError> {
-        self.typed(Request::DraftChoose {
+        self.typed(Request::Draft(DraftRequest::DraftChoose {
             account,
             draft,
             choice,
-        })
+        }))
         .await
     }
 
@@ -446,12 +462,17 @@ impl Client {
         account: AccountId,
         draft: DraftId,
     ) -> Result<DiscardAnswer, CallError> {
-        self.typed(Request::DraftDiscard { account, draft }).await
+        self.typed(Request::Draft(DraftRequest::DraftDiscard {
+            account,
+            draft,
+        }))
+        .await
     }
 
     /// Envoyer.
     pub async fn send(&self, account: AccountId, draft: DraftId) -> Result<SendAnswer, CallError> {
-        self.typed(Request::Send { account, draft }).await
+        self.typed(Request::Draft(DraftRequest::Send { account, draft }))
+            .await
     }
 
     /// The outbox's bar.
@@ -461,11 +482,11 @@ impl Client {
         entry: OutboxId,
         action: OutboxAction,
     ) -> Result<OutboxAnswer, CallError> {
-        self.typed(Request::Outbox {
+        self.typed(Request::Draft(DraftRequest::Outbox {
             account,
             entry,
             action,
-        })
+        }))
         .await
     }
 
@@ -474,11 +495,13 @@ impl Client {
         account: AccountId,
         after: i64,
     ) -> Result<SubscribeAnswer, CallError> {
-        self.typed(Request::Subscribe { account, after }).await
+        self.typed(Request::Window(WindowRequest::Subscribe { account, after }))
+            .await
     }
 
     pub async fn check(&self, account: AccountId) -> Result<CheckAnswer, CallError> {
-        self.typed(Request::Check { account }).await
+        self.typed(Request::Account(AccountRequest::Check { account }))
+            .await
     }
 
     pub async fn add_account(
@@ -489,18 +512,21 @@ impl Client {
         presence: Presence,
         app_password: Option<AppPassword>,
     ) -> Result<AddAccountAnswer, CallError> {
-        self.typed(Request::AddAccount(AddAccount::Direct {
-            name: name.to_owned(),
-            address: address.to_owned(),
-            sign_in,
-            presence,
-            app_password,
-        }))
+        self.typed(Request::Account(AccountRequest::AddAccount(
+            AddAccount::Direct {
+                name: name.to_owned(),
+                address: address.to_owned(),
+                sign_in,
+                presence,
+                app_password,
+            },
+        )))
         .await
     }
 
     pub async fn start_copy(&self, account: AccountId) -> Result<StartCopyAnswer, CallError> {
-        self.typed(Request::StartCopy { account }).await
+        self.typed(Request::Account(AccountRequest::StartCopy { account }))
+            .await
     }
 
     pub async fn copy(
@@ -508,7 +534,8 @@ impl Client {
         account: AccountId,
         action: CopyAction,
     ) -> Result<CopyAnswer, CallError> {
-        self.typed(Request::Copy { account, action }).await
+        self.typed(Request::Account(AccountRequest::Copy { account, action }))
+            .await
     }
 
     /// Sets `conversation` apart for agents, or brings it back.
@@ -518,11 +545,11 @@ impl Client {
         conversation: &str,
         on: bool,
     ) -> Result<SetApartAnswer, CallError> {
-        self.typed(Request::SetApart {
+        self.typed(Request::Gesture(GestureRequest::SetApart {
             account,
             conversation: conversation.to_owned(),
             on,
-        })
+        }))
         .await
     }
 
@@ -532,11 +559,15 @@ impl Client {
         account: AccountId,
         cursor: Option<String>,
     ) -> Result<SetApartListAnswer, CallError> {
-        self.typed(Request::SetApartList { account, cursor }).await
+        self.typed(Request::Settings(SettingsRequest::SetApartList {
+            account,
+            cursor,
+        }))
+        .await
     }
 
     pub async fn accounts(&self) -> Result<AccountsAnswer, CallError> {
-        self.typed(Request::Accounts).await
+        self.typed(Request::Reading(ReadingRequest::Accounts)).await
     }
 
     /// `account` is an id, or `all`.
@@ -547,12 +578,12 @@ impl Client {
         limit: Option<u32>,
         cursor: Option<String>,
     ) -> Result<SearchAnswer, CallError> {
-        self.typed(Request::Search {
+        self.typed(Request::Reading(ReadingRequest::Search {
             account: account.to_owned(),
             query: query.to_owned(),
             limit,
             cursor,
-        })
+        }))
         .await
     }
 
@@ -562,11 +593,11 @@ impl Client {
         conversation: &str,
         cursor: Option<String>,
     ) -> Result<ConversationAnswer, CallError> {
-        self.typed(Request::Conversation {
+        self.typed(Request::Reading(ReadingRequest::Conversation {
             account: account.to_owned(),
             conversation: conversation.to_owned(),
             cursor,
-        })
+        }))
         .await
     }
 
@@ -579,13 +610,13 @@ impl Client {
         limit: Option<u32>,
         cursor: Option<String>,
     ) -> Result<AttachmentsAnswer, CallError> {
-        self.typed(Request::Attachments {
+        self.typed(Request::Reading(ReadingRequest::Attachments {
             account: account.to_owned(),
             query: query.map(str::to_owned),
             conversation: conversation.map(str::to_owned),
             limit,
             cursor,
-        })
+        }))
         .await
     }
 
@@ -595,11 +626,11 @@ impl Client {
         attachment: i64,
         offset: u64,
     ) -> Result<AttachmentTextAnswer, CallError> {
-        self.typed(Request::AttachmentText {
+        self.typed(Request::Reading(ReadingRequest::AttachmentText {
             account: account.to_owned(),
             attachment,
             offset,
-        })
+        }))
         .await
     }
 
@@ -608,10 +639,10 @@ impl Client {
         account: Option<&str>,
         cursor: Option<String>,
     ) -> Result<ChangesAnswer, CallError> {
-        self.typed(Request::Changes {
+        self.typed(Request::Reading(ReadingRequest::Changes {
             account: account.map(str::to_owned),
             cursor,
-        })
+        }))
         .await
     }
 
@@ -620,10 +651,10 @@ impl Client {
         account: &str,
         read: AgentsRead,
     ) -> Result<AgentsRightsAnswer, CallError> {
-        self.typed(Request::SetAgentsRights {
+        self.typed(Request::Settings(SettingsRequest::SetAgentsRights {
             account: account.to_owned(),
             read,
-        })
+        }))
         .await
     }
 
