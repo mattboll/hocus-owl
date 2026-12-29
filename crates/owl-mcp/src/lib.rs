@@ -219,9 +219,13 @@ pub struct SearchArgs {
     /// An account's id, from list_accounts; or "all", every account you
     /// may read, only when the user asks for all of them.
     pub account: String,
-    /// Words and Gmail-like operators; every part must match the same
-    /// message. A word; "a phrase"; word* (a prefix); -word or -op:value
-    /// (excludes); from: (the sender's name, address or domain); to: (To
+    /// Words and Gmail-like operators, read as Gmail reads them: parts
+    /// side by side (or with AND) must all match the same message; a OR b
+    /// (capitals) and {a b} match either, OR binding tighter than the
+    /// space (a b OR c is a (b OR c)); (a b) groups; -(a b) and -{a b}
+    /// exclude a group; op:(a b) and op:{a b} apply op to each word, as
+    /// from:{amy david}. A word; "a phrase"; word* (a prefix); -word or
+    /// -op:value (excludes); from: (the sender's name, address or domain); to: (To
     /// and Cc); subject:; filename: (an attachment's name or extension);
     /// has:attachment; is:unread, is:read; in:inbox, in:sent, in:drafts,
     /// in:trash, in:spam, in:anywhere (trash and spam are left out
@@ -229,7 +233,8 @@ pub struct SearchArgs {
     /// after: (the received date: 2024-03-05, 05/03/2024, 2024-03, 2024,
     /// "mars 2024", "march 2024", today, yesterday; the day before the
     /// month); older_than:, newer_than: (2d, 3w, 6m, 1y). Values with
-    /// spaces take quotes: from:"Hélène Vauquois". No OR nor parentheses.
+    /// spaces take quotes: from:"Hélène Vauquois". At most 32 parts and
+    /// groups 8 deep.
     pub query: String,
     /// How many conversations, 1 to 200; 50 when left out.
     #[schemars(range(min = 1, max = 200))]

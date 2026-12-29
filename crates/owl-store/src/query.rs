@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use owl_query::{Day, Field, Place, Query, State, Term, Text};
+use owl_query::{Day, Field, Node, Place, Query, State, Term, Text};
 use owl_types::{AgentsRead, ConversationId, LocalId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -409,30 +409,14 @@ pub(crate) fn build(
             by_senders = true;
         }
     }
-    let mut candidates = Vec::new();
     let mut wheres = vec![format!("m.id <= {}", bind.add(snapshot))];
     let known = Known::read(db, query)?;
-    for part in &query.parts {
-        // FTS5's parts: a match, kept as a candidate set when it must
-        // hold, an exclusion when it must not.
-        if let Some(sub) = fts_select(&part.term, &mut bind) {
-            if part.negated {
-                wheres.push(format!("m.id NOT IN ({sub})"));
-            } else {
-                candidates.push(format!("SELECT * FROM ({sub})"));
-            }
-        } else if let Some(condition) = condition(db, &part.term, &known, &mut bind)? {
-            wheres.push(if part.negated {
-                format!("NOT ({condition})")
-            } else {
-                format!("({condition})")
-            });
-        }
-    }
+    let Sql { set, condition } = node_sql(db, &query.root, &known, &mut bind)?;
+    wheres.extend(condition);
     wheres.extend(bins_out(query, &known));
     wheres.extend(drafts_out(query).map(str::to_owned));
     if let Some((mask, _)) = apart
-        && query.parts.iter().any(|p| reads_content(&p.term))
+        && query.parts().iter().any(|p| reads_content(&p.term))
     {
         // The conversation's state, on the row: no lookup per match.
         wheres.push(format!("(m.conversation_apart & {}) = 0", counted(mask)));
@@ -441,12 +425,12 @@ pub(crate) fn build(
         }
     }
 
-    let from = if candidates.is_empty() {
-        "messages m".to_owned()
-    } else {
-        ctes.push(format!("cand(id) AS ({})", candidates.join(" INTERSECT ")));
+    let from = if let Some(set) = set {
+        ctes.push(format!("cand(id) AS ({set})"));
         // The matches first: FTS5 narrows, the rest filters.
         "cand CROSS JOIN messages m ON m.id = cand.id".to_owned()
+    } else {
+        "messages m".to_owned()
     };
     // The conversation's state, on the row, when set apart applies.
     let state = if apart.is_some() {
@@ -463,6 +447,121 @@ pub(crate) fn build(
     Ok(Built { ctes, bind: bind.0 })
 }
 
+/// A node's SQL on the message `m`: the FTS5 set its id must be in, and a
+/// condition; neither when it holds for every message.
+#[derive(Default)]
+struct Sql {
+    set: Option<String>,
+    condition: Option<String>,
+}
+
+impl Sql {
+    /// The whole as one condition; `None` when it holds for all.
+    fn into_condition(self) -> Option<String> {
+        let set = self.set.map(|set| format!("m.id IN ({set})"));
+        match (set, self.condition) {
+            (Some(set), Some(condition)) => Some(format!("{set} AND {condition}")),
+            (set, condition) => set.or(condition),
+        }
+    }
+}
+
+/// The tree as SQL (gmail-misses.md section 2.3): an `All`'s FTS5 parts
+/// stay candidate sets INTERSECTed, its other parts conditions ANDed; an
+/// `Any` is a UNION of its branches' sets when every branch is FTS5's
+/// alone, else its branches' conditions ORed; `Not` is `NOT (…)`. What
+/// holds nothing to search once folded holds for all, and its negation is
+/// left out as a negated part's is.
+fn node_sql(
+    db: &Connection,
+    node: &Node,
+    known: &Known,
+    bind: &mut Bind,
+) -> Result<Sql, StoreError> {
+    let set_of = |sets: Vec<String>, joiner: &str| {
+        (!sets.is_empty()).then(|| {
+            sets.iter()
+                .map(|s| format!("SELECT * FROM ({s})"))
+                .collect::<Vec<_>>()
+                .join(joiner)
+        })
+    };
+    Ok(match node {
+        Node::Part(part) => {
+            // FTS5's parts: a match, kept as a candidate set when it must
+            // hold, an exclusion when it must not.
+            if let Some(sub) = fts_select(&part.term, bind) {
+                match part.negated {
+                    true => Sql {
+                        set: None,
+                        condition: Some(format!("m.id NOT IN ({sub})")),
+                    },
+                    false => Sql {
+                        set: Some(sub),
+                        condition: None,
+                    },
+                }
+            } else {
+                let condition = condition(db, &part.term, known, bind)?;
+                Sql {
+                    set: None,
+                    condition: condition.map(|c| match part.negated {
+                        true => format!("NOT ({c})"),
+                        false => format!("({c})"),
+                    }),
+                }
+            }
+        }
+        Node::All(nodes) => {
+            let (mut sets, mut conditions) = (Vec::new(), Vec::new());
+            for node in nodes {
+                let Sql { set, condition } = node_sql(db, node, known, bind)?;
+                sets.extend(set);
+                conditions.extend(condition);
+            }
+            Sql {
+                set: set_of(sets, " INTERSECT "),
+                condition: (!conditions.is_empty()).then(|| conditions.join(" AND ")),
+            }
+        }
+        Node::Any(nodes) => {
+            let mut branches = Vec::new();
+            for node in nodes {
+                let branch = node_sql(db, node, known, bind)?;
+                if branch.set.is_none() && branch.condition.is_none() {
+                    return Ok(Sql::default());
+                }
+                branches.push(branch);
+            }
+            if branches.iter().all(|b| b.condition.is_none()) {
+                Sql {
+                    set: set_of(
+                        branches.into_iter().flat_map(|b| b.set).collect(),
+                        " UNION ",
+                    ),
+                    condition: None,
+                }
+            } else {
+                let conditions: Vec<String> = branches
+                    .into_iter()
+                    .flat_map(Sql::into_condition)
+                    .map(|c| format!("({c})"))
+                    .collect();
+                Sql {
+                    set: None,
+                    condition: Some(format!("({})", conditions.join(" OR "))),
+                }
+            }
+        }
+        Node::Not(node) => Sql {
+            set: None,
+            condition: node_sql(db, node, known, bind)?
+                .into_condition()
+                .map(|c| format!("NOT ({c})")),
+        },
+    })
+}
+
 /// What a query's parts are read against, read once a search, and only
 /// what its parts need.
 struct Known {
@@ -476,7 +575,8 @@ struct Known {
 
 impl Known {
     fn read(db: &Connection, query: &Query) -> Result<Known, StoreError> {
-        let needs = |f: fn(&Term) -> bool| query.parts.iter().any(|p| f(&p.term));
+        let parts = query.parts();
+        let needs = |f: fn(&Term) -> bool| parts.iter().any(|p| f(&p.term));
         let mailboxes = Mailboxes::read(db)?;
         // The Trash is the view too: a conversation trashed here and not
         // yet sent is in it, and out of every other search (triage.md
@@ -617,31 +717,32 @@ fn labelled(name: &str, bind: &mut Bind) -> String {
 }
 
 /// Drafts are not a conversation's messages (writing.md, section 4): out
-/// unless `in:drafts` asks for them.
+/// unless `in:drafts` asks for them, anywhere in the query, under no `-`.
 fn drafts_out(query: &Query) -> Option<&'static str> {
     let asks = query
-        .parts
+        .wanted()
         .iter()
-        .any(|p| !p.negated && matches!(p.term, Term::In(Place::Drafts)));
+        .any(|p| matches!(p.term, Term::In(Place::Drafts)));
     (!asks).then_some("m.draft = 0")
 }
 
-/// Whether the query asks for the Trash or spam (or anywhere): else they
-/// stay out, as in Gmail.
+/// Whether the query asks for the Trash or spam (or anywhere), in any
+/// branch, under no `-`: else they stay out, as in Gmail. For the whole
+/// query: Gmail's reading of one branch could not be measured over IMAP
+/// (gmail-misses.md section 2.1).
 fn asks_for_bins(query: &Query) -> bool {
-    query.parts.iter().any(|p| {
-        !p.negated
-            && matches!(
-                p.term,
-                Term::In(Place::Trash | Place::Spam | Place::Anywhere)
-            )
+    query.wanted().iter().any(|p| {
+        matches!(
+            p.term,
+            Term::In(Place::Trash | Place::Spam | Place::Anywhere)
+        )
     })
 }
 
 /// Whether some part of the query names `place`, negated or not.
 fn asks_for(query: &Query, place: Place) -> bool {
     query
-        .parts
+        .parts()
         .iter()
         .any(|p| matches!(&p.term, Term::In(named) if *named == place))
 }

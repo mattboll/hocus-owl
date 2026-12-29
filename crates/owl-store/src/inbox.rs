@@ -47,9 +47,10 @@ fn inbox_unread_query() -> Query {
         value: String::new(),
         term,
     };
-    Query {
-        parts: vec![part(Term::In(Place::Inbox)), part(Term::Is(State::Unread))],
-    }
+    Query::all(vec![
+        part(Term::In(Place::Inbox)),
+        part(Term::Is(State::Unread)),
+    ])
 }
 
 /// The conversations with unread mail in the inbox at `snapshot`, as the

@@ -112,9 +112,13 @@ One field, run on Enter (decision 0004). The same for the user (window,
   2), as Gmail reads them: `OR` and `AND` in capitals only (`or` is a
   word); `{a b}` is `(a OR b)`; `op:(a b)` puts the operator on each
   part inside (words, phrases and prefixes only), `op:{a b}` on any;
-  `-` before a group excludes it. `OR` binds tighter than the space, as
-  measured on Gmail [to be measured before the code; this line follows
-  the measure]. Every conjunction still matches one message. Inside
+  `-` before a group excludes it. `OR` binds tighter than the space and
+  than `AND` (`a b OR c` is `a (b OR c)`), as measured on Gmail on
+  2026-12-29 (`owl-sync`'s `gmail::search::`). `in:trash` (or spam,
+  anywhere) in any branch, under no `-`, brings the bins into the whole
+  query: Gmail's reading of one branch cannot be told over IMAP. `AND`
+  between braces is refused, and so is an operator inside an operator's
+  group (`from:(to:x)`). Every conjunction still matches one message. Inside
   quotes they are plain text. Refused in plain words, the span
   underlined: an unclosed or unopened `(` or `{`, `OR`/`AND` at an end
   or doubled, an empty group, groups nested more than 8 deep, a word

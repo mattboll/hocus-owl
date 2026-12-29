@@ -2558,8 +2558,9 @@ async fn the_wide_reader() {
 
 /// Search (window-reading.md, section 7) on the world: S21's query in
 /// Perso, its PDF's text found; S22's client in Travail by year; chips of
-/// every kind; all accounts, each row naming its own; an error with its
-/// span and the operators' list, `OR` refused; no result.
+/// every kind; OR and groups, "ou" between their chips; all accounts,
+/// each row naming its own; an error with its span and the operators'
+/// list, a parenthesis left open; no result.
 #[tokio::test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 async fn the_search() {
@@ -2615,7 +2616,13 @@ async fn the_search() {
                 query("facture before:31/02/2024"),
             )
             .await;
-            shot(&mut window, "error-or", query("devis OR facture")).await;
+            shot(
+                &mut window,
+                "or-groups",
+                query("vauquois (devis OR facture) -{ritter lenoir}"),
+            )
+            .await;
+            shot(&mut window, "error-parenthesis", query("devis (facture")).await;
             shot(&mut window, "nothing", query("zeppelin")).await;
 
             // S21 in Perso: the 2023 report found in its PDF's text.

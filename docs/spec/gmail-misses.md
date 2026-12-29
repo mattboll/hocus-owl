@@ -204,17 +204,16 @@ neither pair in parallel.
   all", `from:amy AND to:david`; "`( )`: Group multiple search terms
   together", `subject:(dinner movie)`; `-` excludes. Google's Vault help
   groups values of one operator as `to:(username1 OR username2)`.
-- **Case** [?]: `OR` and `AND` are said to work only in capitals,
-  `or` being a word (a Gmail users' forum thread, its title seen, not
-  read); measured with the precedence below.
-- **Precedence of `OR` against the space** [?]: no Google page states
-  it; a third-party parser lists "implicit AND, explicit AND, OR"
-  without saying in which direction. **Measured first** on the test
-  account with `X-GM-RAW` (the bench's Gmail layer sends it already):
-  `a b OR c` against `a (b OR c)` and `(a b) OR c` on invented mails
-  that tell them apart; and whether `in:trash` in one branch brings the
-  Trash into the others. The grammar below is written for "OR binds
-  tighter than the space" and changes with the measure.
+- **Case** [V, measured 2026-12-29]: `OR` and `AND` work only in
+  capitals; `a b or c` found nothing, `or` being a word.
+- **Precedence of `OR` against the space** [V, measured 2026-12-29 on
+  the test account with `X-GM-RAW`, `owl-sync`'s `gmail::search::`]:
+  `a b OR c` and `b OR c a` found what `a (b OR c)` finds, not what
+  `(a b) OR c` finds; `a AND b OR c` too: `OR` binds tighter than the
+  space and than `AND`, as the grammar below has it. **The Trash in one
+  branch** cannot be told over IMAP: All Mail holds no message of the
+  Trash, and in the Trash the mailbox itself is the scope (`y` alone
+  finds its messages). The rule stays the whole query's.
 - **Today** [V]: `owl-query` refuses `OR`, any `(`/`)` and `{`/`}`
   (`crates/owl-query/src/parse.rs:285`), in the catalogue's words
   "OR n'est pas encore pris en charge…" (`owl-words/words/fr.toml`,
@@ -230,7 +229,7 @@ As amended in [search-mcp.md section 2](search-mcp.md#2-the-query-language):
 
 ```
 query  := and ( AND? and )*            -- the space and AND: both must match
-and    := unit ( OR unit )*            -- OR binds tighter [? measured]
+and    := unit ( OR unit )*            -- OR binds tighter (measured)
 unit   := '-'? ( part | '(' query ')' | '{' unit+ '}' )
 part   := word | "phrase" | prefix* | op:value | op:'(' query ')' | op:'{' unit+ '}'
 ```
@@ -246,8 +245,8 @@ part   := word | "phrase" | prefix* | op:value | op:'(' query ')' | op:'{' unit+
 - Every conjunction still matches **one message**; messages are then
   grouped into conversations (unchanged).
 - The Trash and Spam stay out unless the query asks for them anywhere,
-  not negated (unchanged rule; per branch if the measure says Gmail
-  does so).
+  not negated (unchanged rule, for the whole query: the measure could
+  not tell Gmail's reading of one branch).
 - Limits: 1,000 characters, 32 parts counted as leaves, groups nested 8
   deep at most.
 - Refused, in plain words, the span underlined: an unclosed `(` or `{`

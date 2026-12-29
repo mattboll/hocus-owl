@@ -62,7 +62,11 @@ async fn or_binds_tighter_than_the_space() {
     }
     let mut names = BTreeMap::new();
     for (name, id) in &ids {
-        let mailbox = if name.starts_with('t') { &trash } else { &all_mail };
+        let mailbox = if name.starts_with('t') {
+            &trash
+        } else {
+            &all_mail
+        };
         names.insert((mailbox.clone(), phone.uid_in(mailbox, id).await), *name);
     }
 
@@ -90,9 +94,9 @@ async fn or_binds_tighter_than_the_space() {
         (&all_mail, format!("{a} AND {b} OR {c}")),
         (&all_mail, format!("{a} {b} or {c}")),
         (&all_mail, format!("{a} -({b} OR {c})")),
-        (&all_mail, format!("{y}")),
+        (&all_mail, y.clone()),
         (&all_mail, format!("(in:trash {x}) OR {y}")),
-        (&trash, format!("{y}")),
+        (&trash, y.clone()),
         (&trash, format!("in:trash {y}")),
         (&trash, format!("(in:trash {x}) OR {y}")),
         (&trash, format!("{x} OR (in:trash {y})")),
@@ -109,7 +113,11 @@ async fn or_binds_tighter_than_the_space() {
             .replace(&c, "c")
             .replace(&x, "x")
             .replace(&y, "y");
-        let place = if mailbox == &trash { "Trash" } else { "All Mail" };
+        let place = if mailbox == &trash {
+            "Trash"
+        } else {
+            "All Mail"
+        };
         println!("{place}: {shown:<24} {found:?}");
         answers.push((shown, place, found));
     }

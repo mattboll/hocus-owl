@@ -176,8 +176,8 @@ async fn search_is_the_users_own_view_and_a_bad_query_says_why() {
     );
     // A bad query, in the parser's words.
     assert_eq!(
-        refused(user.search("travail", "devis OR facture", None, None).await),
-        "OR is not supported yet: every word must match."
+        refused(user.search("travail", "devis OR", None, None).await),
+        "OR needs a word on each side."
     );
     assert!(
         refused(

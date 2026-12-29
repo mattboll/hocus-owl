@@ -1,29 +1,94 @@
 //! The query language of hocus-owl's search (docs/spec/search-mcp.md,
 //! section 2), shared by the window, the MCP server and `hocus-owl dev
-//! search`: words, phrases, prefixes, `-` to exclude, and Gmail-like
-//! operators. The parser returns a typed query, each part with its span for
-//! the window's chips, or the first problem in plain words. It knows no
-//! store: folding the values and making the SQL are `owl-store`'s.
+//! search`: words, phrases, prefixes, `-` to exclude, Gmail-like
+//! operators, and `OR`, `AND`, `( )` and `{ }` to group them, read as
+//! Gmail reads them (`OR` binds tighter than the space, gmail-misses.md
+//! section 2). The parser returns a typed tree, each leaf with its span
+//! for the window's chips, or the first problem in plain words. It knows
+//! no store: folding the values and making the SQL are `owl-store`'s.
 
 mod date;
 mod error;
 mod parse;
 
 pub use date::{AgeUnit, Clock, Day, TypedDate, typed_age, typed_date};
-pub use error::{Error, Problem};
-pub use parse::parse;
+pub use error::{Bracket, Error, Joiner, Problem};
+pub use parse::{parse, without};
 
 use std::ops::Range;
 
 /// A query's longest length, in characters.
 pub const MAX_CHARS: usize = 1000;
-/// A query's most parts: words, phrases and operators.
+/// A query's most parts: words, phrases and operators, counted as the
+/// tree's leaves.
 pub const MAX_PARTS: usize = 32;
+/// Groups nested at most this deep.
+pub const MAX_DEPTH: usize = 8;
 
-/// A parsed query: every part must match the same message.
+/// A parsed query: each of its conjunctions matches one message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Query {
-    pub parts: Vec<Part>,
+    pub root: Node,
+}
+
+/// The query's tree. A group of one is its member; a negated leaf is a
+/// [`Part`] with `negated`, `Not` is a negated group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    /// Every one must match: the space, `AND`, `( )`.
+    All(Vec<Node>),
+    /// One at least: `OR`, `{ }`.
+    Any(Vec<Node>),
+    /// `-( )`, `-{ }`.
+    Not(Box<Node>),
+    Part(Part),
+}
+
+impl Query {
+    /// The query of `parts`, all of which must match.
+    pub fn all(parts: Vec<Part>) -> Query {
+        let mut nodes: Vec<Node> = parts.into_iter().map(Node::Part).collect();
+        let root = match nodes.len() {
+            1 => nodes.remove(0),
+            _ => Node::All(nodes),
+        };
+        Query { root }
+    }
+
+    /// Every leaf, in the order typed: the chips, and what the store reads
+    /// once a search.
+    pub fn parts(&self) -> Vec<&Part> {
+        let mut out = Vec::new();
+        self.root.leaves(false, &mut |part, _| out.push(part));
+        out
+    }
+
+    /// The leaves under no `-`, their own nor a group's (an even number of
+    /// them): what a match holds, for the excerpts and `Find`; what asks
+    /// for the Trash or the drafts.
+    pub fn wanted(&self) -> Vec<&Part> {
+        let mut out = Vec::new();
+        self.root.leaves(false, &mut |part, negated| {
+            if !negated {
+                out.push(part);
+            }
+        });
+        out
+    }
+}
+
+impl Node {
+    fn leaves<'a>(&'a self, negated: bool, f: &mut impl FnMut(&'a Part, bool)) {
+        match self {
+            Node::All(nodes) | Node::Any(nodes) => {
+                for node in nodes {
+                    node.leaves(negated, f);
+                }
+            }
+            Node::Not(node) => node.leaves(!negated, f),
+            Node::Part(part) => f(part, negated != part.negated),
+        }
+    }
 }
 
 /// One part of a query, as the window shows it in a chip.

@@ -11,6 +11,7 @@
 mod dates;
 mod errors;
 mod forms;
+mod groups;
 
 use owl_query::{Clock, Day, Part, State, Term, Text};
 
@@ -49,7 +50,7 @@ pub fn show(part: &Part) -> String {
 
 pub fn parsed(input: &str, clock: Clock) -> Vec<String> {
     match owl_query::parse(input, clock) {
-        Ok(query) => query.parts.iter().map(show).collect(),
+        Ok(query) => query.parts().into_iter().map(show).collect(),
         Err(e) => panic!("{input:?} refused: {e} at {:?}", e.span),
     }
 }

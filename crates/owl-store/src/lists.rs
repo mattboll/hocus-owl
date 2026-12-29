@@ -220,15 +220,13 @@ fn query_of(list: List) -> Query {
         value: String::new(),
         term: Term::In(place),
     };
-    Query {
-        parts: match list {
-            List::Inbox => vec![place(Place::Inbox)],
-            List::Sent => vec![place(Place::Sent)],
-            List::Spam => vec![place(Place::Spam)],
-            List::Trash => vec![place(Place::Trash)],
-            List::AllMail | List::SetApart | List::Later => Vec::new(),
-        },
-    }
+    Query::all(match list {
+        List::Inbox => vec![place(Place::Inbox)],
+        List::Sent => vec![place(Place::Sent)],
+        List::Spam => vec![place(Place::Spam)],
+        List::Trash => vec![place(Place::Trash)],
+        List::AllMail | List::SetApart | List::Later => Vec::new(),
+    })
 }
 
 /// The SQL saying a conversation `key` (its newest message `m`) is set
@@ -524,8 +522,8 @@ pub(crate) fn searched(
 /// The FTS5 terms of a query's words, phrases and prefixes that must
 /// match: those searched in attachments' text too.
 fn text_terms(query: &Query) -> impl Iterator<Item = String> + '_ {
-    query.parts.iter().filter_map(|p| match &p.term {
-        Term::Text(text) if !p.negated => fts_term(text),
+    query.wanted().into_iter().filter_map(|p| match &p.term {
+        Term::Text(text) => fts_term(text),
         _ => None,
     })
 }
@@ -661,14 +659,22 @@ pub(crate) fn places(db: &Connection, apart: Option<&AgentsApart>) -> Result<Pla
 
 /// The unread conversations in Spam, as its list shows them.
 fn spam_unread(db: &Connection, snapshot: i64) -> Result<u64, StoreError> {
-    let mut query = query_of(List::Spam);
-    query.parts.push(Part {
-        span: 0..0,
-        negated: false,
-        operator: None,
-        value: String::new(),
-        term: Term::Is(State::Unread),
-    });
+    let query = Query::all(vec![
+        Part {
+            span: 0..0,
+            negated: false,
+            operator: None,
+            value: String::new(),
+            term: Term::In(Place::Spam),
+        },
+        Part {
+            span: 0..0,
+            negated: false,
+            operator: None,
+            value: String::new(),
+            term: Term::Is(State::Unread),
+        },
+    ]);
     let Built { mut ctes, bind } = build(db, &query, None, snapshot)?;
     ctes.push("groups AS (SELECT c FROM matched GROUP BY c)".to_owned());
     let sql = format!("WITH {} SELECT count(*) FROM groups", ctes.join(", "));
