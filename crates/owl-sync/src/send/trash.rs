@@ -30,9 +30,10 @@ use owl_imap::{Fetched, GestureSession, Item, uid_set};
 use owl_store::{Attribute, Place, Record, TargetResult};
 use owl_types::{GestureKind, GmMsgId, LocalId, Uid, UidValidity};
 
+use super::reading::{askable, fetch_in, now_of};
 use super::{
     ALL, CHUNK, Failure, NO_COPYUID, NO_UIDPLUS, Now, Pass, Run, Sender, Server, Stop, failure,
-    fetch_in, now_of, refuse_all, run_at,
+    refuse_all, run_at,
 };
 use crate::storage::Storage;
 
@@ -51,8 +52,8 @@ enum Leave {
 struct Sides<'a> {
     /// Into the box, or out of it.
     into: bool,
-    gmail: bool,
-    moves: bool,
+    /// What the session tells of the server (Gmail, MOVE).
+    server: &'a Server,
     /// `\Trash` or `\Junk`, on the wire.
     bin: &'a str,
     /// Being in it: [`Attribute::Trash`] or [`Attribute::Junk`].
@@ -71,7 +72,7 @@ impl Sides<'_> {
         if !self.into {
             return place.uid.mailbox == self.bin;
         }
-        if self.gmail {
+        if self.server.gmail {
             place.special_use.as_deref() == Some(ALL)
         } else {
             matches!(
@@ -82,7 +83,7 @@ impl Sides<'_> {
     }
 
     fn items(&self) -> Vec<Item> {
-        if self.gmail {
+        if self.server.gmail {
             vec![Item::Flags, Item::GmLabels, Item::ModSeq]
         } else {
             vec![Item::Flags, Item::ModSeq]
@@ -145,8 +146,7 @@ impl<S: Storage> Sender<'_, S> {
         }
         let sides = Sides {
             into: matches!(record.kind, GestureKind::Trash | GestureKind::Spam),
-            gmail: server.gmail,
-            moves: server.moves,
+            server,
             bin,
             attribute: if spam {
                 Attribute::Junk
@@ -212,7 +212,7 @@ impl<S: Storage> Sender<'_, S> {
                 self.end_move(session, &mut pass, runs, chunk).await?;
             }
         }
-        if !sides.gmail || sides.into {
+        if !sides.server.gmail || sides.into {
             return Ok(());
         }
         // Out of Gmail's Trash: its place in All Mail, then its labels back.
@@ -268,7 +268,7 @@ impl<S: Storage> Sender<'_, S> {
         if sides.into {
             return Ok(vec![sides.bin.to_owned(); runs.len()]);
         }
-        if sides.gmail {
+        if sides.server.gmail {
             let all = sides.all.unwrap_or_default();
             return Ok(runs
                 .iter()
@@ -313,7 +313,7 @@ impl<S: Storage> Sender<'_, S> {
     ) -> Result<Vec<Leave>, Failure> {
         *self.selected() = None;
         let items = sides.items();
-        let gmail = sides.gmail;
+        let gmail = sides.server.gmail;
         // Where the store has them.
         let mut by_mailbox: BTreeMap<String, Vec<(LocalId, Uid)>> = BTreeMap::new();
         for run in runs.iter().filter(|r| r.result.is_none()) {
@@ -425,7 +425,7 @@ impl<S: Storage> Sender<'_, S> {
                     (now, None)
                 }
                 // Copied by a move without MOVE, its source still there.
-                (Some(now), Some((copy, _))) if !sides.moves && !gmail => {
+                (Some(now), Some((copy, _))) if !sides.server.moves && !gmail => {
                     if let Some(from) = leaving(&now) {
                         run.copied = Some(copy);
                         *leave = Leave::End(from);
@@ -510,7 +510,7 @@ impl<S: Storage> Sender<'_, S> {
         to: &str,
     ) -> Result<(), Stop> {
         let uids: Vec<u32> = chunk.iter().map(|(_, u)| u.uid.get()).collect();
-        let moved = if sides.moves {
+        let moved = if sides.server.moves {
             session.uid_move(&uids, to).await
         } else {
             session.uid_copy(&uids, to).await
@@ -554,7 +554,7 @@ impl<S: Storage> Sender<'_, S> {
             if let Some(d) = &d {
                 kept.push((run.message, d.clone()));
             }
-            if sides.moves {
+            if sides.server.moves {
                 run.applied = true;
                 run.answer.moved = Some((from.clone(), d));
                 run.sent_to = Some(from.clone());
@@ -772,7 +772,7 @@ async fn find_one(
     let [uid] = found[..] else {
         return Ok(None);
     };
-    let items = super::askable(session, items);
+    let items = askable(session, items);
     let fetched = session
         .read()
         .uid_fetch(&uid.to_string(), &items, None)
