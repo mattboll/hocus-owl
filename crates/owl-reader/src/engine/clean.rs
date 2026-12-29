@@ -619,10 +619,7 @@ pub fn page(cleaned: &Cleaned, theme: Theme, width: u32) -> String {
     let inline = if inline.is_empty() {
         String::new()
     } else {
-        format!(
-            " style=\"{}\"",
-            inline.replace('&', "&amp;").replace('"', "&quot;")
-        )
+        format!(" style=\"{}\"", sanitize::escape(&inline))
     };
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\

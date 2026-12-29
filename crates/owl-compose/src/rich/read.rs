@@ -343,7 +343,7 @@ impl State {
                         if !matches!(
                             value.as_str(),
                             "transparent" | "none" | "inherit" | "initial"
-                        ) && parse_colour(&value).is_none_or(|c| c != [255, 255, 255])
+                        ) && owl_sanitize::colour(&value).is_none_or(|c| c != [255, 255, 255])
                         {
                             self.dropped.highlight = true;
                         }
@@ -394,7 +394,7 @@ impl State {
     }
 
     fn colour(&mut self, value: &str) -> Option<Colour> {
-        let rgb = parse_colour(value)?;
+        let rgb = owl_sanitize::colour(value)?;
         let near = Colour::nearest(rgb);
         if near.is_some_and(|c| c.rgb() != rgb) {
             self.dropped.colours = true;
@@ -434,54 +434,6 @@ pub(crate) fn allowed(href: &str) -> bool {
     ["https://", "http://", "mailto:"]
         .iter()
         .any(|s| lower.starts_with(s) && lower.len() > s.len())
-}
-
-/// A CSS or `<font color>` colour: `#rgb`, `#rrggbb`, `rgb(…)`, or a few
-/// names mail uses.
-fn parse_colour(value: &str) -> Option<[u8; 3]> {
-    let v = value.trim().to_ascii_lowercase();
-    if let Some(hex) = v.strip_prefix('#') {
-        let digits: Vec<u8> = hex
-            .chars()
-            .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))
-            .collect::<Option<_>>()?;
-        return match *digits.as_slice() {
-            [r, g, b] | [r, g, b, _] => Some([r * 17, g * 17, b * 17]),
-            [r1, r2, g1, g2, b1, b2] | [r1, r2, g1, g2, b1, b2, _, _] => {
-                Some([r1 * 16 + r2, g1 * 16 + g2, b1 * 16 + b2])
-            }
-            _ => None,
-        };
-    }
-    if let Some(inner) = v
-        .strip_prefix("rgba(")
-        .or_else(|| v.strip_prefix("rgb("))
-        .and_then(|r| r.strip_suffix(')'))
-    {
-        let parts: Vec<u8> = inner
-            .split([',', ' ', '/'])
-            .filter(|p| !p.is_empty())
-            .take(3)
-            .map(|p| {
-                p.trim()
-                    .parse::<f32>()
-                    .ok()
-                    .map(|n| n.clamp(0.0, 255.0) as u8)
-            })
-            .collect::<Option<_>>()?;
-        return parts.try_into().ok();
-    }
-    Some(match v.as_str() {
-        "black" => [0, 0, 0],
-        "white" => [255, 255, 255],
-        "gray" | "grey" => [128, 128, 128],
-        "red" => [255, 0, 0],
-        "green" => [0, 128, 0],
-        "blue" => [0, 0, 255],
-        "orange" => [255, 165, 0],
-        "purple" => [128, 0, 128],
-        _ => return None,
-    })
 }
 
 impl TokenSink for &Sink {

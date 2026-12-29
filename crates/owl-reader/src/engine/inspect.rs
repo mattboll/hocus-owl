@@ -15,6 +15,7 @@ use accesskit::{Node as A11yNode, NodeId as A11yId, Rect, Role, TreeId, TreeInfo
 use blitz_dom::util::ToColorColor;
 use blitz_dom::{BaseDocument, BoundingRect, CopyStyleGetters as _, Node, NodeData};
 use blitz_traits::node_id::NodeId;
+use owl_sanitize::escape_text;
 
 use super::fold::Folded;
 use style::computed_values::overflow_x::T as Overflow;
@@ -182,12 +183,6 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
 fn join(into: &mut String, text: &str) {
     if text.is_empty() {
         return;
@@ -287,7 +282,7 @@ impl Walker<'_> {
         for open in &self.open {
             join(&mut self.candidates[*open].text, &text);
         }
-        self.html.push_str(&escape(&text));
+        self.html.push_str(&escape_text(&text));
         self.html.push(' ');
         text
     }
@@ -420,7 +415,7 @@ impl Walker<'_> {
                     self.candidates[*open].text = alt.clone();
                 }
             }
-            self.html.push_str(&format!("[{}] ", escape(&alt)));
+            self.html.push_str(&format!("[{}] ", escape_text(&alt)));
             // An image's text names it; it is not text the mail shows.
             return String::new();
         }

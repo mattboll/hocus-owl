@@ -315,6 +315,9 @@ fn unescape(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// A value as html5ever's serializer writes it, so that `unescape` reads
+/// it back: not `owl_sanitize::escape`, whose `&lt;` and `&gt;` it does
+/// not read and which leaves no-break spaces as they are.
 fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
