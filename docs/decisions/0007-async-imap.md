@@ -1,6 +1,6 @@
 # 0007 — async-imap's future: stay, and keep our own client as the fallback
 
-Date: 2026-12-29 · Status: **proposed** (issue #262); the choice is the maintainer's
+Date: 2026-12-29 · Status: **approved** by the maintainer (2026-12-29, issue #262): the proposal below, (a) with (c) as the fallback
 
 ## Question
 
@@ -121,7 +121,7 @@ included). What Linux builds (`cargo tree -d -e normal,build,dev
   `syn` 2/3 and `nom` 8 appear under async-imap too but are not its
   doing.
 
-## Proposal
+## Proposal (approved)
 
 **(a)**: stay, take async-imap's next release (ends the pin-utils
 advisory, removes thiserror 1 from its side), and keep **(c)** as the
@@ -131,6 +131,12 @@ flaw in it or stop-token has no fix, or if 0.13 breaks what we use.
 Separately: correct chrono's reason in `deny.toml` (our own crates use
 it), and decide whether our crates move to jiff; that, not async-imap,
 ends RUSTSEC-2026-0543.
+
+The maintainer chose this on 2026-12-29: stay on async-imap and take its
+next release; our own narrow client on `imap-proto` is taken if
+async-imap goes a year without a release, a flaw goes unfixed, or 0.13
+breaks what we use. chrono's reason in `deny.toml` is corrected in
+Sprint 14's cleanup; the move to jiff stays open.
 
 ## Evidence
 
