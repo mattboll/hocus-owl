@@ -4,9 +4,11 @@
 //! style; no class, no font, a colour only where one was chosen), and the
 //! plain part, which reads alone.
 
+use owl_sanitize::escape;
+
 use super::lists::prefix_len;
 use super::{Formats, Kind, Marks};
-use crate::body::{escape, linked, spaced};
+use crate::body::{linked, spaced};
 
 /// Gmail's quote style, inline (section 4.5).
 pub(super) const QUOTE_STYLE: &str =

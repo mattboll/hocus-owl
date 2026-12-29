@@ -472,7 +472,9 @@ impl Item {
             .look()
             .lines
             .iter()
-            .map(|line| markup_escaped(line))
+            // The tooltip may hold markup (the specification's subset): an
+            // account's name is said as written.
+            .map(|line| owl_sanitize::escape_text(line))
             .collect::<Vec<_>>()
             .join("\n");
         (String::new(), Vec::new(), owl_types::NAME.to_owned(), text)
@@ -527,14 +529,6 @@ impl Item {
 
     #[zbus(signal)]
     async fn new_status(emitter: &SignalEmitter<'_>, status: &str) -> zbus::Result<()>;
-}
-
-/// The tooltip's text may hold markup (the specification's subset): an
-/// account's name is said as written.
-fn markup_escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -640,10 +634,5 @@ mod tests {
             (none.dot, none.lines.len(), none.open),
             (Dot::None, 0, None)
         );
-    }
-
-    #[test]
-    fn a_name_is_said_as_written_in_the_tooltip() {
-        assert_eq!(markup_escaped("R&D <bureau>"), "R&amp;D &lt;bureau&gt;");
     }
 }

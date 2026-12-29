@@ -922,15 +922,7 @@ impl Notifier {
 
 /// `#rrggbb`, else the default account colour.
 fn rgb(colour: &str) -> [u8; 3] {
-    let channel = |at: usize| {
-        colour
-            .get(at..at + 2)
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-    };
-    match (channel(1), channel(3), channel(5)) {
-        (Some(r), Some(g), Some(b)) if colour.len() == 7 => [r, g, b],
-        _ => [0x3b, 0x6e, 0xa8],
-    }
+    owl_sanitize::colour(colour).unwrap_or([0x3b, 0x6e, 0xa8])
 }
 
 #[cfg(target_os = "linux")]

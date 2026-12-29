@@ -282,14 +282,10 @@ pub fn over(top: Color, under: Color) -> Color {
     )
 }
 
-/// `#rrggbb`.
+/// An account's colour, `#rrggbb` as the configuration writes it.
 pub fn parse(hex: &str) -> Option<Color> {
-    let digits = hex.strip_prefix('#')?;
-    if digits.len() != 6 {
-        return None;
-    }
-    let value = u32::from_str_radix(digits, 16).ok()?;
-    Some(rgb(value))
+    let [r, g, b] = owl_sanitize::colour(hex)?;
+    Some(Color::from_rgb8(r, g, b))
 }
 
 /// The marks a list's line takes from its account (opening.md, section

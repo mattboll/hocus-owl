@@ -258,7 +258,7 @@ impl Settings {
         };
         let html = format!(
             "{above}<div><img src=\"{ADDED}\" alt=\"{}\"></div>",
-            signed::escape(&alt)
+            owl_sanitize::escape(&alt)
         );
         self.sig.keeping = true;
         Effect::KeepSignature {

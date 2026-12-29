@@ -10,10 +10,9 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Datelike, FixedOffset, Timelike};
-use owl_sanitize::{self as sanitize, css};
+use owl_sanitize::{self as sanitize, css, escape};
 use owl_words::Lang;
 
-use crate::body::escape;
 use crate::{Inline, Mailbox, Quote};
 
 /// What a quoted style loses beyond the reader's own filter: what moves a

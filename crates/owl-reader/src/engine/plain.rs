@@ -5,6 +5,8 @@
 //! an HTML mail is the same page from html2text's text, its links numbered
 //! and listed with their real targets.
 
+use owl_sanitize::escape;
+
 use super::fold;
 use crate::protocol::Theme;
 
@@ -16,13 +18,6 @@ pub type Found = (String, String);
 pub struct Note {
     pub target: String,
     pub text_says: Option<String>,
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// Where a web address ends in running text: before spaces and quotes,
