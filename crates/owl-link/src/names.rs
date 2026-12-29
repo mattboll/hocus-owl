@@ -109,6 +109,8 @@ impl<'de> Deserializer<'de> for Name {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde::de::DeserializeOwned;
     use serde_json::json;
 
@@ -154,5 +156,23 @@ mod tests {
             ]
         );
         each_known::<Event>("event", events);
+    }
+
+    /// Every request has its line in the wire format's pin
+    /// (tests/wire.rs), and that file names no other.
+    #[test]
+    fn every_request_is_pinned_on_the_wire() {
+        let pinned: BTreeSet<String> = include_str!("../tests/fixtures/requests.jsonl")
+            .lines()
+            .filter_map(|line| {
+                let line: serde_json::Value = serde_json::from_str(line).ok()?;
+                Some(line.get("req")?.as_str()?.to_owned())
+            })
+            .collect();
+        let known: BTreeSet<String> = variants::<Request>("req")
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        assert_eq!(pinned, known);
     }
 }

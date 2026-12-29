@@ -1,0 +1,6 @@
+Written by hocus-owl's maintainers for owl-link's tests (issue #257):
+requests.jsonl holds one line per form of every request a client may send,
+as the link writes it, so that the wire format stays what it is while the
+code behind it moves (tests/wire.rs). Invented values only; addresses in
+example.com, example.net, example.org and .example, and one Gmail address
+whose local part begins with `_`.

@@ -11,3 +11,4 @@
 mod children;
 mod messages;
 mod socket;
+mod wire;
