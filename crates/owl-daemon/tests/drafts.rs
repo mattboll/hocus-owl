@@ -20,8 +20,8 @@ use owl_bench::{
 };
 use owl_config::{AddressState, Presence, SendAddress, SignInMethod};
 use owl_link::{
-    CallError, Client, DraftFieldsLine, Event, OutboxAction, Person, Problem, RecordState, Request,
-    ServerLine, SyncState,
+    CallError, Client, DraftFieldsLine, DraftRequest, Event, GestureRequest, OutboxAction, Person,
+    Problem, RecordState, Request, ServerLine, SettingsRequest, SyncState,
 };
 use owl_secrets::{Keyring, Secret};
 use owl_types::{
@@ -334,14 +334,14 @@ async fn each_draft_request_through_the_link_with_each_hello() {
     }
     let gone = refused(
         &window,
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             account: account.clone(),
             mode: DraftMode::Reply,
             conversation: None,
             message: None,
             draft: Some(draft),
             mailto: None,
-        },
+        }),
     )
     .await;
     assert_eq!(gone.code, "not_now", "{}", gone.words);
@@ -371,19 +371,19 @@ async fn each_draft_request_through_the_link_with_each_hello() {
         .unwrap();
     assert_eq!(attached.mime_type, "application/octet-stream");
     cli.draft_close(account.clone(), note).await.unwrap();
-    let send = Request::Send {
+    let send = Request::Draft(DraftRequest::Send {
         account: account.clone(),
         draft: note,
-    };
-    let discard = Request::DraftDiscard {
+    });
+    let discard = Request::Draft(DraftRequest::DraftDiscard {
         account: account.clone(),
         draft: note,
-    };
-    let resend = Request::Outbox {
+    });
+    let resend = Request::Draft(DraftRequest::Outbox {
         account: account.clone(),
         entry: OutboxId(1),
         action: OutboxAction::Resend,
-    };
+    });
     for request in [send.clone(), discard.clone(), resend.clone()] {
         let problem = refused(&cli, request.clone()).await;
         assert_eq!(
@@ -395,38 +395,38 @@ async fn each_draft_request_through_the_link_with_each_hello() {
 
     // An agent writes no draft (the MVP cut), opens no path, sends nothing.
     let agents = [
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             account: account.clone(),
             mode: DraftMode::New,
             conversation: None,
             message: None,
             draft: None,
             mailto: None,
-        },
-        Request::DraftSave {
+        }),
+        Request::Draft(DraftRequest::DraftSave {
             account: account.clone(),
             draft: note,
             fields: fields(BOB, "Le point", "Autre chose."),
-        },
-        Request::DraftAttach {
+        }),
+        Request::Draft(DraftRequest::DraftAttach {
             account: account.clone(),
             draft: note,
             path: file.clone(),
-        },
-        Request::DraftDetach {
+        }),
+        Request::Draft(DraftRequest::DraftDetach {
             account: account.clone(),
             draft: note,
             attachment: attached.id,
-        },
-        Request::DraftClose {
+        }),
+        Request::Draft(DraftRequest::DraftClose {
             account: account.clone(),
             draft: note,
-        },
-        Request::Outbox {
+        }),
+        Request::Draft(DraftRequest::Outbox {
             account: account.clone(),
             entry: OutboxId(1),
             action: OutboxAction::Cancel,
-        },
+        }),
         send,
         discard,
         resend,
@@ -558,23 +558,23 @@ async fn a_mailto_link_fills_a_new_message_and_nothing_else() {
     assert_eq!(again.fields, opened.fields);
     assert!(again.left_out.is_empty());
 
-    let malformed = Request::DraftOpen {
+    let malformed = Request::Draft(DraftRequest::DraftOpen {
         account: account.clone(),
         mode: DraftMode::New,
         conversation: None,
         message: None,
         draft: None,
         mailto: Some("mailto:x@y.example?body=%FF".to_owned()),
-    };
+    });
     assert_eq!(refused(&window, malformed).await.code, "bad_mailto");
-    let on_a_reply = Request::DraftOpen {
+    let on_a_reply = Request::Draft(DraftRequest::DraftOpen {
         account: account.clone(),
         mode: DraftMode::Reply,
         conversation: Some(ConversationId::from_key(1)),
         message: None,
         draft: None,
         mailto: Some("mailto:x@y.example".to_owned()),
-    };
+    });
     assert_eq!(refused(&window, on_a_reply).await.code, "bad_request");
     // Neither refusal wrote a draft: the one opened is the only one.
     let db = rusqlite::Connection::open_with_flags(
@@ -663,10 +663,10 @@ async fn a_plain_account_sends_through_starttls_and_appends_its_copy_with_its_ev
         .unwrap();
     let nowhere = refused(
         &window,
-        Request::Send {
+        Request::Draft(DraftRequest::Send {
             account: id("perso"),
             draft: DraftId(perso.draft),
-        },
+        }),
     )
     .await;
     assert_eq!(nowhere.code, "no_smtp", "{}", nowhere.words);
@@ -827,7 +827,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     // The name and the signature the account's mail shows, set by the
     // window; the separator typed is the composer's, left out.
     let set = window
-        .call(Request::SetAccount {
+        .call(Request::Settings(SettingsRequest::SetAccount {
             account: account.clone(),
             name: None,
             colour: None,
@@ -850,7 +850,7 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
                 default: false,
                 state: AddressState::Offered,
             }]),
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(set["settings"]["display_name"], "Ada Lovelace", "{set}");
@@ -917,11 +917,11 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
         (ADDRESS, "Ada\nLovelace & Co"),
     ] {
         let switched = window
-            .call(Request::DraftFrom {
+            .call(Request::Draft(DraftRequest::DraftFrom {
                 account: account.clone(),
                 draft,
                 from: from.to_owned(),
-            })
+            }))
             .await
             .unwrap();
         assert_eq!(switched["from"]["address"], from, "{switched}");
@@ -966,10 +966,10 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     let third = window.send(account.clone(), draft).await.unwrap();
     let twice = refused(
         &window,
-        Request::Send {
+        Request::Draft(DraftRequest::Send {
             account: account.clone(),
             draft,
-        },
+        }),
     )
     .await;
     assert_eq!(twice.code, "not_now", "{}", twice.words);
@@ -981,9 +981,9 @@ async fn a_send_held_cancelled_then_sent_once_with_its_events_in_order() {
     // Past its hold, Annuler leaves it: there is nothing more to undo.
     let late = refused(
         &window,
-        Request::Undo {
+        Request::Gesture(GestureRequest::Undo {
             account: account.clone(),
-        },
+        }),
     )
     .await;
     assert_eq!(late.code, "nothing_to_undo", "{}", late.words);

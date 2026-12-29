@@ -15,8 +15,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
 use owl_link::{
-    CallError, Client, DraftFieldsLine, Person, Problem, Request, SignatureImageFrom,
-    SignatureImageLine,
+    CallError, Client, DraftFieldsLine, Person, Problem, Request, SettingsRequest,
+    SignatureImageFrom, SignatureImageLine,
 };
 use owl_reader::{Body, ErrorCode, Event, Isolation, Load, Reader, Theme, Tile};
 use owl_types::{DraftId, DraftMode, Origin, OutboxState};
@@ -171,11 +171,11 @@ async fn the_signature_requests_are_the_windows_alone() {
     // An address the account does not send from.
     let elsewhere = refused(
         &window,
-        Request::FindGmailSignature {
+        Request::Settings(SettingsRequest::FindGmailSignature {
             account: account.clone(),
             address: BOB.to_owned(),
             skip: 0,
-        },
+        }),
     )
     .await;
     assert_eq!(elsewhere.code, "bad_request", "{}", elsewhere.words);
@@ -250,7 +250,7 @@ async fn the_signature_requests_are_the_windows_alone() {
     // Taken: the same pieces are not there twice.
     let again = refused(
         &window,
-        Request::SetSignature {
+        Request::Settings(SettingsRequest::SetSignature {
             account: account.clone(),
             address: ADDRESS.to_owned(),
             html: Some(html.to_owned()),
@@ -261,7 +261,7 @@ async fn the_signature_requests_are_the_windows_alone() {
                     staged: first.staged,
                 },
             }],
-        },
+        }),
     )
     .await;
     assert_eq!(again.code, "bad_request", "{}", again.words);
@@ -269,12 +269,12 @@ async fn the_signature_requests_are_the_windows_alone() {
     for piece in [STANDARD.encode(vec![0u8; 512 * 1024 + 1]), "%%".to_owned()] {
         let problem = refused(
             &window,
-            Request::SignatureBytes {
+            Request::Settings(SettingsRequest::SignatureBytes {
                 account: account.clone(),
                 staged: None,
                 piece,
                 last: true,
-            },
+            }),
         )
         .await;
         assert_eq!(problem.code, "bad_request", "{}", problem.words);
@@ -311,44 +311,44 @@ async fn the_signature_requests_are_the_windows_alone() {
     std::fs::write(&text, "pas une image").unwrap();
     let not_image = refused(
         &window,
-        Request::SetSignature {
+        Request::Settings(SettingsRequest::SetSignature {
             account: account.clone(),
             address: ADDRESS.to_owned(),
             html: Some(html.to_owned()),
             html_staged: None,
             images: vec![image(&text)],
-        },
+        }),
     )
     .await;
     assert_eq!(not_image.code, "bad_file", "{}", not_image.words);
 
     // The command line and an agent reach none of it; nothing changed.
     let theirs = [
-        Request::FindGmailSignature {
+        Request::Settings(SettingsRequest::FindGmailSignature {
             account: account.clone(),
             address: ADDRESS.to_owned(),
             skip: 0,
-        },
-        Request::SignatureBytes {
+        }),
+        Request::Settings(SettingsRequest::SignatureBytes {
             account: account.clone(),
             staged: None,
             piece: STANDARD.encode(b"x"),
             last: true,
-        },
-        Request::SetSignature {
+        }),
+        Request::Settings(SettingsRequest::SetSignature {
             account: account.clone(),
             address: ADDRESS.to_owned(),
             html: Some("<p>Pirate</p>".to_owned()),
             html_staged: None,
             images: vec![image(&chosen)],
-        },
-        Request::SetSignature {
+        }),
+        Request::Settings(SettingsRequest::SetSignature {
             account: account.clone(),
             address: ADDRESS.to_owned(),
             html: None,
             html_staged: None,
             images: Vec::new(),
-        },
+        }),
     ];
     for client in [&cli, &agent] {
         for request in theirs.clone() {

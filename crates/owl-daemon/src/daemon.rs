@@ -13,9 +13,8 @@ use std::time::Duration;
 use owl_config::{Appearance, Config, ConfigError, ConfigFile, Paths};
 use owl_imap::Wire;
 use owl_link::{
-    AccountStatus, AddAccount, CheckAnswer, CopyAction, CopyAnswer, Event, Handler, Hello, Kinds,
-    Peer, Phase, Problem, Request, ShowAnswer, StatusAnswer, StoreAt, SubscribeAnswer, SyncStatus,
-    WireStatus,
+    AccountStatus, CopyAction, CopyAnswer, Event, Handler, Hello, Kinds, Peer, Phase, Problem,
+    Request, StatusAnswer, StoreAt, SyncStatus, WireStatus,
 };
 use owl_store::{GestureError, Pace, Pause, StoreState, Who};
 use owl_types::{AccountId, Actor, Origin};
@@ -23,13 +22,14 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, watch};
 
-use crate::adding::{Chosen, Network, Signing};
+use crate::adding::Network;
 use crate::code;
 use crate::reading::Reading;
 use crate::syncing::{self, GoaFound, Spawner, Syncing};
-use crate::windows::{Showing, Shown, Windows};
+use crate::windows::Windows;
 use crate::writer::{Allowed, Feed, Opening, Settings, Stopped, Writer, size_on_disk};
-use crate::{attempts, gestures, settings};
+
+mod requests;
 
 /// An account's settings, and its store's folder or why it is not open.
 pub(crate) type Listed = (owl_config::Account, Result<PathBuf, String>);
@@ -1077,384 +1077,18 @@ impl Handler for Link {
     async fn request(&self, peer: &Peer, request: Request) -> Result<Value, Problem> {
         let daemon = &self.0;
         match request {
-            Request::Status => answer(daemon.status().await),
-            Request::Gesture { account, gesture } => {
-                gestures::gesture(daemon, peer, &account, gesture).await
-            }
-            Request::Opened {
-                account,
-                conversation,
-                spam,
-            } => gestures::opened(daemon, peer, &account, conversation, spam).await,
-            Request::Undo { account } => gestures::undo(daemon, peer, &account).await,
-            Request::Retry { account, record } => {
-                gestures::retry(daemon, peer, &account, record).await
-            }
-            Request::Drop { account, record } => {
-                gestures::drop_refused(daemon, peer, &account, record).await
-            }
-            Request::Subscribe { account: id, after } => {
-                let (writer, _) = daemon.writer(&id)?;
-                let feed = writer.feed();
-                let now = feed.borrow().seq;
-                let reports = daemon.reports_of(&id).subscribe();
-                let followed = Followed {
-                    feed,
-                    reports,
-                    events: writer.events(),
-                };
-                tokio::spawn(follow(peer.clone(), id, after, followed));
-                answer(SubscribeAnswer { seq: now })
-            }
-            Request::Check { account } => {
-                let (writer, allowed) = daemon.writer(&account)?;
-                match writer.check().await {
-                    Err(Stopped) => Err(stopping(&allowed.name)),
-                    Ok(Ok(checked)) => answer(CheckAnswer {
-                        messages: checked.messages,
-                        good_files: checked.good_blobs,
-                        altered_files: checked.altered_blobs,
-                        damaged: checked.damaged,
-                    }),
-                    Ok(Err(e)) => Err(Problem::new(
-                        code::STORE_ERROR,
-                        format!("{}: the check could not finish: {e}.", allowed.name),
-                    )),
-                }
-            }
-            Request::AddAccount(AddAccount::Direct {
-                name,
-                address,
-                sign_in,
-                presence,
-                app_password,
-            }) => {
-                only_the_user(
-                    peer,
-                    "Agents cannot add an account: the user does, in Hocus Owl's window.",
-                )?;
-                let signing = Signing {
-                    address,
-                    sign_in,
-                    goa_account: None,
-                    server: None,
-                    app_password,
-                    smtp: None,
-                    smtp_tls: None,
-                    user: None,
-                };
-                let chosen = Chosen {
-                    name,
-                    colour: None,
-                    presence,
-                };
-                answer(daemon.add_directly(signing, chosen).await?)
-            }
-            Request::AddAccount(AddAccount::Attempt {
-                attempt,
-                name,
-                colour,
-                presence,
-            }) => answer(
-                attempts::add_from_attempt(daemon, peer, attempt, name, colour, presence).await?,
-            ),
-            Request::TrySignIn {
-                address,
-                sign_in,
-                goa_account,
-                server,
-                app_password,
-                smtp,
-                smtp_tls,
-                user,
-            } => {
-                let trying = attempts::Trying {
-                    address,
-                    sign_in,
-                    goa_account,
-                    server,
-                    app_password,
-                    smtp,
-                    smtp_tls,
-                    user,
-                };
-                answer(attempts::try_sign_in(daemon, peer, trying).await?)
-            }
-            Request::ForgetAttempt { attempt } => answer(attempts::forget(daemon, peer, attempt)?),
-            Request::FindServer { address } => {
-                only_the_user(peer, "Agents do not add accounts.")?;
-                answer(crate::finding::find_server(&daemon.network, &address).await?)
-            }
-            Request::DesktopAccounts => crate::desktop::desktop_accounts(daemon, peer).await,
-            Request::SetAccount {
-                account,
-                name,
-                colour,
-                presence,
-                set_apart_secrets,
-                set_apart_confidential,
-                agents_do,
-                archive_folder,
-                display_name,
-                signature,
-                imap,
-                smtp,
-                smtp_tls,
-                user,
-                addresses,
-            } => {
-                let change = settings::Change {
-                    name,
-                    colour,
-                    presence,
-                    set_apart_secrets,
-                    set_apart_confidential,
-                    agents_do,
-                    archive_folder,
-                    display_name,
-                    signature,
-                    servers: crate::servers::Servers {
-                        imap,
-                        smtp,
-                        smtp_tls,
-                        user,
-                    },
-                    addresses,
-                };
-                settings::set_account(daemon, peer, &account, change).await
-            }
-            Request::SetApartSenders { account, senders } => {
-                settings::set_apart_senders(daemon, peer, &account, senders).await
-            }
-            Request::SetAgents { on } => settings::set_agents(daemon, peer, on).await,
-            Request::SetAppearance { appearance } => {
-                settings::set_appearance(daemon, peer, appearance).await
-            }
-            Request::AllowImages {
-                account,
-                message,
-                on,
-            } => settings::allow_images(daemon, peer, &account, message, on).await,
-            Request::Reconnect {
-                account,
-                app_password,
-            } => crate::adding::reconnect(daemon, peer, &account, app_password).await,
-            Request::RemoveAccount { account, keep } => {
-                crate::removing::remove_account(daemon, peer, &account, keep).await
-            }
-            Request::EraseCopy { account } => {
-                crate::removing::erase_copy(daemon, peer, &account).await
-            }
-            Request::CatchUp { account } => crate::now::catch_up(daemon, peer, &account).await,
-            Request::FetchNow { account, message } => {
-                crate::now::fetch_now(daemon, peer, &account, message).await
-            }
-            Request::ShowWindow { account, mailto } => {
-                only_the_user(peer, "Agents cannot show Hocus Owl's window.")?;
-                let showing = Showing {
-                    account,
-                    mailto,
-                    ..Showing::default()
-                };
-                let shown = match daemon.windows.show(showing) {
-                    Shown::Told => ShowAnswer::Told,
-                    Shown::Started => ShowAnswer::Started,
-                    Shown::Starting => ShowAnswer::Starting,
-                    Shown::Nothing => ShowAnswer::Nothing,
-                };
-                answer(shown)
-            }
-            Request::WindowState { focused, account } => {
-                if peer.hello().origin() != Origin::Window {
-                    return Err(Problem::new(
-                        code::NOT_ALLOWED,
-                        "Only Hocus Owl's window says where it is.",
-                    ));
-                }
-                if focused {
-                    daemon.look();
-                }
-                if let Some(account) = daemon.windows.set_state(peer, focused, account) {
-                    daemon.notifications.looked(account);
-                }
-                answer(owl_link::DoneAnswer {
-                    words: "Noted.".to_owned(),
-                })
-            }
-            Request::Report => crate::diagnosis::report(daemon, peer).await,
-            Request::Damaged { account, message } => {
-                crate::diagnosis::damaged(daemon, peer, &account, message).await
-            }
-            Request::ReaderRefused { errno } => {
-                crate::diagnosis::reader_refused(daemon, peer, errno)
-            }
-            Request::StartCopy { account } => answer(daemon.start_copy(&account).await?),
-            Request::Copy { account, action } => answer(daemon.copy(&account, action).await?),
-            Request::SetApart {
-                account,
-                conversation,
-                on,
-            } => answer(daemon.set_apart(peer, &account, &conversation, on).await?),
-            Request::SetApartList { account, cursor } => {
-                answer(daemon.set_apart_list(peer, &account, cursor).await?)
-            }
-            Request::SetAgentsRights { account, read } => {
-                crate::rights::set_agents_rights(daemon, peer, &account, read).await
-            }
-            Request::DraftOpen {
-                account,
-                mode,
-                conversation,
-                message,
-                draft,
-                mailto,
-            } => {
-                let opening = crate::drafts::Opening {
-                    mode,
-                    conversation,
-                    message,
-                    draft,
-                    mailto,
-                };
-                crate::drafts::draft_open(daemon, peer, &account, opening).await
-            }
-            Request::DraftSave {
-                account,
-                draft,
-                fields,
-            } => crate::drafts::draft_save(daemon, peer, &account, draft, fields).await,
-            Request::DraftFrom {
-                account,
-                draft,
-                from,
-            } => crate::drafts::draft_from(daemon, peer, &account, draft, from).await,
-            Request::DraftAttach {
-                account,
-                draft,
-                path,
-            } => crate::drafts::draft_attach(daemon, peer, &account, draft, path).await,
-            Request::DraftDetach {
-                account,
-                draft,
-                attachment,
-            } => crate::drafts::draft_detach(daemon, peer, &account, draft, attachment).await,
-            Request::DraftClose { account, draft } => {
-                crate::drafts::draft_close(daemon, peer, &account, draft).await
-            }
-            Request::DraftDiscard { account, draft } => {
-                crate::drafts::draft_discard(daemon, peer, &account, draft).await
-            }
-            Request::DraftChoose {
-                account,
-                draft,
-                choice,
-            } => crate::drafts::draft_choose(daemon, peer, &account, draft, choice).await,
-            Request::DraftAttachBytes {
-                account,
-                name,
-                mime_type,
-                staged,
-                piece,
-                last,
-            } => {
-                let piece = crate::drafts::Piece {
-                    name,
-                    mime_type,
-                    staged,
-                    piece,
-                    last,
-                };
-                crate::drafts::draft_attach_bytes(daemon, peer, &account, piece).await
-            }
-            Request::FindGmailSignature {
-                account,
-                address,
-                skip,
-            } => {
-                crate::signatures::find_gmail_signature(daemon, peer, &account, address, skip).await
-            }
-            Request::SignatureBytes {
-                account,
-                staged,
-                piece,
-                last,
-            } => {
-                crate::signatures::signature_bytes(daemon, peer, &account, staged, piece, last)
-                    .await
-            }
-            Request::SetSignature {
-                account,
-                address,
-                html,
-                html_staged,
-                images,
-            } => {
-                crate::signatures::set_signature(
-                    daemon,
-                    peer,
-                    &account,
-                    address,
-                    html,
-                    html_staged,
-                    images,
-                )
-                .await
-            }
-            Request::CreateDraft {
-                account,
-                conversation,
-                reply_all,
-                to,
-                cc,
-                subject,
-                text,
-                attachments,
-            } => {
-                let asked = crate::drafts::Creating {
-                    conversation,
-                    reply_all,
-                    to,
-                    cc,
-                    subject,
-                    text,
-                    attachments,
-                };
-                crate::drafts::create_draft(daemon, peer, &account, asked).await
-            }
-            Request::UpdateDraft {
-                account,
-                draft,
-                to,
-                cc,
-                subject,
-                text,
-                attachments,
-            } => {
-                let asked = crate::drafts::Updating {
-                    draft,
-                    to,
-                    cc,
-                    subject,
-                    text,
-                    attachments,
-                };
-                crate::drafts::update_draft(daemon, peer, &account, asked).await
-            }
-            Request::Send { account, draft } => {
-                crate::drafts::send(daemon, peer, &account, draft).await
-            }
-            Request::Outbox {
-                account,
-                entry,
-                action,
-            } => crate::drafts::outbox(daemon, peer, &account, entry, action).await,
-            request => crate::reading::read(daemon, peer, request).await,
+            Request::Reading(request) => crate::reading::read(daemon, peer, request).await,
+            Request::Gesture(request) => requests::gestures(daemon, peer, request).await,
+            Request::Draft(request) => requests::drafts(daemon, peer, request).await,
+            Request::Account(request) => requests::accounts(daemon, peer, request).await,
+            Request::Settings(request) => requests::settings(daemon, peer, request).await,
+            Request::Window(request) => requests::window(daemon, peer, request).await,
         }
     }
 }
 
 /// What a subscriber follows of an account.
-struct Followed {
+pub(super) struct Followed {
     feed: watch::Receiver<Feed>,
     reports: watch::Receiver<Option<SyncStatus>>,
     /// The store's `gesture`, `draft` and `outbox` events.
@@ -1478,7 +1112,7 @@ const CHANGED_COUNTED: Duration = Duration::from_secs(60);
 /// [`COPY_PACE`]); while it brings bodies (its `Recent` and `Rest`
 /// phases), what changes only content does. A new mail, a gesture, an
 /// undo never wait.
-async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
+pub(super) async fn follow(peer: Peer, account: AccountId, after: i64, followed: Followed) {
     let Followed {
         mut feed,
         mut reports,

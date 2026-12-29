@@ -18,10 +18,16 @@ const LOOK: &str = "OWL_TEST_LOOK_MS";
 const UNDO: &str = "OWL_TEST_UNDO_MS";
 /// How often the due drafts are looked for (the upload pass).
 const UPLOADS: &str = "OWL_TEST_UPLOADS_MS";
+/// Set: each pass of the notifier and of the drafts' uploads is logged
+/// with the store's `seq` it read, so that a test proving that nothing
+/// comes waits for a pass past its own change instead of sleeping.
+const PASSES: &str = "OWL_TEST_PASSES";
 
 static LOOK_EVERY: LazyLock<Option<Duration>> = LazyLock::new(|| millis(LOOK));
 static UNDO_FOR: LazyLock<Option<Duration>> = LazyLock::new(|| millis(UNDO));
 static UPLOADS_EVERY: LazyLock<Option<Duration>> = LazyLock::new(|| millis(UPLOADS));
+static PASSES_LOGGED: LazyLock<bool> =
+    LazyLock::new(|| owl_link::test_switch::var(PASSES).is_some());
 
 fn millis(name: &str) -> Option<Duration> {
     let ms = owl_link::test_switch::var(name)?.parse::<u64>().ok()?;
@@ -46,4 +52,9 @@ pub(crate) fn undo(spec: Duration) -> Duration {
 
 pub(crate) fn uploads(spec: Duration) -> Duration {
     UPLOADS_EVERY.unwrap_or(spec)
+}
+
+/// Whether a test asked for each pass to be logged with its `seq`.
+pub(crate) fn passes() -> bool {
+    *PASSES_LOGGED
 }

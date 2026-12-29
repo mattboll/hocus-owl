@@ -1,7 +1,7 @@
 //! The names of an internally tagged enum's variants, as serde reads them:
-//! asked of serde itself, so a variant added to [`Request`] or [`Event`] is
-//! known at once, under the name its `rename_all` gives, with no list kept
-//! by hand.
+//! asked of serde itself, so a variant added to one of [`Request`]'s
+//! domains or to [`Event`] is known at once, under the name its
+//! `rename_all` gives, with no list kept by hand.
 //!
 //! How: the enum is read from an object whose tag names no variant, and
 //! serde's refusal, `unknown_variant`, carries every name it knows.
@@ -109,6 +109,8 @@ impl<'de> Deserializer<'de> for Name {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde::de::DeserializeOwned;
     use serde_json::json;
 
@@ -129,12 +131,17 @@ mod tests {
 
     #[test]
     fn every_request_and_event_is_named_as_on_the_wire() {
-        let requests = variants::<Request>("req");
+        let domains = Request::names();
+        let requests: Vec<&str> = domains.concat();
         assert!(requests.len() > 30, "{requests:?}");
         for name in ["status", "add_account", "set_apart_list", "damaged"] {
             assert!(requests.contains(&name), "{name}");
         }
-        each_known::<Request>("req", requests);
+        // One domain a name: the tag alone says which reads the line.
+        let distinct: BTreeSet<&str> = requests.iter().copied().collect();
+        assert_eq!(distinct.len(), requests.len(), "{requests:?}");
+        assert!(domains.iter().all(|names| !names.is_empty()));
+        each_known::<Request>("req", &requests);
 
         let events = variants::<Event>("event");
         assert_eq!(
@@ -154,5 +161,24 @@ mod tests {
             ]
         );
         each_known::<Event>("event", events);
+    }
+
+    /// Every request has its line in the wire format's pin
+    /// (tests/wire.rs), and that file names no other.
+    #[test]
+    fn every_request_is_pinned_on_the_wire() {
+        let pinned: BTreeSet<String> = include_str!("../tests/fixtures/requests.jsonl")
+            .lines()
+            .filter_map(|line| {
+                let line: serde_json::Value = serde_json::from_str(line).ok()?;
+                Some(line.get("req")?.as_str()?.to_owned())
+            })
+            .collect();
+        let known: BTreeSet<String> = Request::names()
+            .concat()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(pinned, known);
     }
 }

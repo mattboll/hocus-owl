@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat};
 use owl_link::{
-    AccountRights, AccountSettings, AccountsAnswer, LeftOut, Peer, Person, Problem, Request,
+    AccountRights, AccountSettings, AccountsAnswer, LeftOut, Peer, Person, Problem, ReadingRequest,
     TextCut,
 };
 use owl_store::{Audience, MAX_PAGE, PAGE, Reader, StoreError};
@@ -250,15 +250,14 @@ async fn blocking<T: Send + 'static>(
     })
 }
 
-fn request_name(request: &Request) -> &'static str {
+fn request_name(request: &ReadingRequest) -> &'static str {
     match request {
-        Request::Accounts => "accounts",
-        Request::Search { .. } => "search",
-        Request::Conversation { .. } => "conversation",
-        Request::Attachments { .. } => "attachments",
-        Request::AttachmentText { .. } => "attachment_text",
-        Request::Changes { .. } => "changes",
-        _ => "other",
+        ReadingRequest::Accounts => "accounts",
+        ReadingRequest::Search { .. } => "search",
+        ReadingRequest::Conversation { .. } => "conversation",
+        ReadingRequest::Attachments { .. } => "attachments",
+        ReadingRequest::AttachmentText { .. } => "attachment_text",
+        ReadingRequest::Changes { .. } => "changes",
     }
 }
 
@@ -266,7 +265,7 @@ fn request_name(request: &Request) -> &'static str {
 pub(crate) async fn read(
     daemon: &Arc<Daemon>,
     peer: &Peer,
-    request: Request,
+    request: ReadingRequest,
 ) -> Result<Value, Problem> {
     let started = Instant::now();
     let agent = agent_of(peer).cloned();
@@ -290,14 +289,14 @@ pub(crate) async fn read(
     }
     let agent = agent.as_ref();
     let (answered, account, count) = match request {
-        Request::Accounts => {
+        ReadingRequest::Accounts => {
             if agent.is_none() {
                 daemon.follow_accounts(peer);
             }
             let (answered, n) = shaped(Ok(accounts(daemon, agent).await), |a| a.accounts.len());
             (answered, None, n)
         }
-        Request::Search {
+        ReadingRequest::Search {
             account,
             query,
             limit,
@@ -307,7 +306,7 @@ pub(crate) async fn read(
             let (answered, n) = shaped(found, |f| f.conversations.len());
             (answered, Some(account), n)
         }
-        Request::Conversation {
+        ReadingRequest::Conversation {
             account,
             conversation,
             cursor,
@@ -318,7 +317,7 @@ pub(crate) async fn read(
             let (answered, n) = shaped(read, |r| r.messages.len());
             (answered, Some(account), n)
         }
-        Request::Attachments {
+        ReadingRequest::Attachments {
             account,
             query,
             conversation,
@@ -331,7 +330,7 @@ pub(crate) async fn read(
             let (answered, n) = shaped(list, |l| l.attachments.len());
             (answered, Some(account), n)
         }
-        Request::AttachmentText {
+        ReadingRequest::AttachmentText {
             account,
             attachment,
             offset,
@@ -341,19 +340,11 @@ pub(crate) async fn read(
             let (answered, n) = shaped(text, |t| t.text.chars().count());
             (answered, Some(account), n)
         }
-        Request::Changes { account, cursor } => {
+        ReadingRequest::Changes { account, cursor } => {
             let feed = changes::changes(daemon, agent, account.as_deref(), cursor).await;
             let (answered, n) = shaped(feed, |c| c.changes.len());
             (answered, account, n)
         }
-        _ => (
-            Err(Problem::new(
-                owl_link::code::UNKNOWN_REQUEST,
-                "Not a reading request.",
-            )),
-            None,
-            0,
-        ),
     };
     let ms = started.elapsed().as_millis() as u64;
     // The account's id only when it is one: never what a request typed.

@@ -18,8 +18,9 @@ use iced::futures::channel::mpsc;
 use owl_bench::{Helper, PrivateBus, Proxy, Sandbox};
 use owl_config::{Colour, Paths, Presence, Provider, SignInMethod};
 use owl_link::{
-    AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus, CopyStatus, Event,
-    Hello, Peer, Phase, Problem, Request, StatusAnswer, StoreAt, SyncState, SyncStatus,
+    AccountRequest, AccountRights, AccountSettings, AccountStatus, AccountsAnswer, BudgetStatus,
+    CopyStatus, DraftRequest, Event, GestureRequest, Hello, Peer, Phase, Problem, ReadingRequest,
+    Request, StatusAnswer, StoreAt, SyncState, SyncStatus, WindowRequest,
 };
 use owl_store::{EntryKind, Fetch, NewMessage, Options, Store};
 use owl_types::{
@@ -1001,11 +1002,11 @@ pub fn with_aliases(accounts: &mut [AccountRights]) {
 fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json::Value, Problem>> {
     let saved = |draft: &owl_types::DraftId, state: &str| serde_json::json!({ "draft": draft.0, "state": state, "saved_at": SAVED_AT });
     let answer = match request {
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             account,
             mailto: Some(link),
             ..
-        } => {
+        }) => {
             let n = drafts.asked.lock().unwrap().len();
             drafts
                 .asked
@@ -1014,9 +1015,9 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json:
                 .push((Instant::now(), request.clone()));
             return Some(from_link(account, link, n).map(|a| serde_json::to_value(a).unwrap()));
         }
-        Request::DraftOpen {
+        Request::Draft(DraftRequest::DraftOpen {
             mode, conversation, ..
-        } => {
+        }) => {
             let mut answer = drafts
                 .open
                 .lock()
@@ -1029,7 +1030,7 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json:
         }
         // De changed (richer-writing.md section 3.2): the draft open, from
         // that address, its signature a line of its own.
-        Request::DraftFrom { from, .. } => {
+        Request::Draft(DraftRequest::DraftFrom { from, .. }) => {
             drafts
                 .asked
                 .lock()
@@ -1049,11 +1050,10 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json:
             answer.fields.signed = true;
             serde_json::to_value(answer).unwrap()
         }
-        Request::DraftSave { draft, .. } | Request::DraftDetach { draft, .. } => {
-            saved(draft, "open")
-        }
-        Request::DraftClose { draft, .. } => saved(draft, "closed"),
-        Request::DraftAttach { path, .. } => {
+        Request::Draft(DraftRequest::DraftSave { draft, .. })
+        | Request::Draft(DraftRequest::DraftDetach { draft, .. }) => saved(draft, "open"),
+        Request::Draft(DraftRequest::DraftClose { draft, .. }) => saved(draft, "closed"),
+        Request::Draft(DraftRequest::DraftAttach { path, .. }) => {
             let n = drafts.asked.lock().unwrap().len();
             serde_json::json!({
                 "id": n,
@@ -1062,11 +1062,11 @@ fn draft_answer(drafts: &Drafts, request: &Request) -> Option<Result<serde_json:
                 "size": fs::metadata(path).map(|m| m.len()).unwrap_or(0),
             })
         }
-        Request::DraftDiscard { .. } => serde_json::json!({ "journal": 77 }),
-        Request::Send { .. } => {
+        Request::Draft(DraftRequest::DraftDiscard { .. }) => serde_json::json!({ "journal": 77 }),
+        Request::Draft(DraftRequest::Send { .. }) => {
             serde_json::json!({ "entry": 5, "state": "held", "hold_ms": 10_000 })
         }
-        Request::Outbox { entry, action, .. } => {
+        Request::Draft(DraftRequest::Outbox { entry, action, .. }) => {
             let state = match action {
                 owl_link::OutboxAction::Resend => "queued",
                 _ => "cancelled",
@@ -1109,8 +1109,8 @@ impl owl_link::Handler for Fake {
             unreachable!("the fake's accounts are accounts");
         };
         let answer = match request {
-            Request::Accounts => serde_json::to_value(accounts),
-            Request::Status => serde_json::to_value(StatusAnswer {
+            Request::Reading(ReadingRequest::Accounts) => serde_json::to_value(accounts),
+            Request::Window(WindowRequest::Status) => serde_json::to_value(StatusAnswer {
                 accounts: self
                     .states
                     .iter()
@@ -1129,12 +1129,16 @@ impl owl_link::Handler for Fake {
                     .collect(),
                 ..StatusAnswer::default()
             }),
-            Request::Subscribe { .. } => Ok(serde_json::json!({ "seq": 0 })),
-            Request::Report => Ok(serde_json::json!({ "report": "the report" })),
-            Request::CatchUp { .. } | Request::Copy { .. } | Request::Reconnect { .. } => {
+            Request::Window(WindowRequest::Subscribe { .. }) => Ok(serde_json::json!({ "seq": 0 })),
+            Request::Window(WindowRequest::Report) => {
+                Ok(serde_json::json!({ "report": "the report" }))
+            }
+            Request::Account(AccountRequest::CatchUp { .. })
+            | Request::Account(AccountRequest::Copy { .. })
+            | Request::Account(AccountRequest::Reconnect { .. }) => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
-            Request::Gesture { gesture, .. } => {
+            Request::Gesture(GestureRequest::Gesture { gesture, .. }) => {
                 let mut journal = self.journal.lock().unwrap();
                 let id = journal.len() as i64 + 1;
                 let n = gesture.conversations.len() as u64;
@@ -1143,23 +1147,28 @@ impl owl_link::Handler for Fake {
                     "journal": id, "state": "waiting", "conversations": n, "messages": n
                 }))
             }
-            Request::Opened { .. } => {
+            Request::Gesture(GestureRequest::Opened { .. }) => {
                 Ok(serde_json::json!({ "journal": 500, "state": "waiting", "conversations": 1 }))
             }
-            Request::Undo { .. } => Ok(match self.journal.lock().unwrap().pop() {
-                Some((id, kind, n)) => serde_json::json!({
-                    "undone": id, "words": "Undone.", "kind": kind.name(),
-                    "by": "user", "conversations": n
-                }),
-                None => serde_json::json!({
-                    "undone": AGENT_RECORD, "words": "Undone.", "kind": "archive",
-                    "by": "agent:secretaire", "conversations": 4
-                }),
-            }),
-            Request::Retry { .. } | Request::Drop { .. } => {
+            Request::Gesture(GestureRequest::Undo { .. }) => {
+                Ok(match self.journal.lock().unwrap().pop() {
+                    Some((id, kind, n)) => serde_json::json!({
+                        "undone": id, "words": "Undone.", "kind": kind.name(),
+                        "by": "user", "conversations": n
+                    }),
+                    None => serde_json::json!({
+                        "undone": AGENT_RECORD, "words": "Undone.", "kind": "archive",
+                        "by": "agent:secretaire", "conversations": 4
+                    }),
+                })
+            }
+            Request::Gesture(GestureRequest::Retry { .. })
+            | Request::Gesture(GestureRequest::Drop { .. }) => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
-            Request::WindowState { .. } => Ok(serde_json::json!({ "words": "Noted." })),
+            Request::Window(WindowRequest::WindowState { .. }) => {
+                Ok(serde_json::json!({ "words": "Noted." }))
+            }
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
         };
         std::future::ready(answer.map_err(|e| Problem::new("other", e.to_string())))
@@ -1221,7 +1230,9 @@ impl FakeDaemon {
             .filter(|r| {
                 matches!(
                     r,
-                    Request::Copy { .. } | Request::Report | Request::CatchUp { .. }
+                    Request::Account(AccountRequest::Copy { .. })
+                        | Request::Window(WindowRequest::Report)
+                        | Request::Account(AccountRequest::CatchUp { .. })
                 )
             })
             .cloned()
@@ -1238,11 +1249,11 @@ impl FakeDaemon {
             .filter(|r| {
                 matches!(
                     r,
-                    Request::Gesture { .. }
-                        | Request::Opened { .. }
-                        | Request::Undo { .. }
-                        | Request::Retry { .. }
-                        | Request::Drop { .. }
+                    Request::Gesture(GestureRequest::Gesture { .. })
+                        | Request::Gesture(GestureRequest::Opened { .. })
+                        | Request::Gesture(GestureRequest::Undo { .. })
+                        | Request::Gesture(GestureRequest::Retry { .. })
+                        | Request::Gesture(GestureRequest::Drop { .. })
                 )
             })
             .cloned()
@@ -1257,7 +1268,9 @@ impl FakeDaemon {
             .unwrap()
             .iter()
             .filter_map(|r| match r {
-                Request::WindowState { focused, account } => Some((*focused, account.clone())),
+                Request::Window(WindowRequest::WindowState { focused, account }) => {
+                    Some((*focused, account.clone()))
+                }
                 _ => None,
             })
             .collect()

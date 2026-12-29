@@ -6,10 +6,14 @@
 //! attribute filter. Its own crate so that the composer, in the background
 //! process, takes neither Blitz nor the reader's client.
 
+mod colour;
 pub mod css;
+mod escape;
 mod gmail_block;
 pub mod signature;
 
+pub use colour::colour;
+pub use escape::{escape, escape_text};
 pub use gmail_block::gmail_block;
 
 use std::collections::HashSet;

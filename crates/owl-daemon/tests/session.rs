@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use owl_bench::PrivateBus;
-use owl_link::{Request, ShowAnswer};
+use owl_link::{Request, ShowAnswer, WindowRequest};
 use owl_types::Origin;
 use zbus::object_server::SignalEmitter;
 use zbus::{OwnedObjectPath, OwnedVariant};
@@ -207,10 +207,10 @@ async fn run_as_the_unit_a_window_it_starts_runs_in_a_scope_of_its_own() {
         Some("systemd")
     );
     let shown: ShowAnswer = user
-        .typed(Request::ShowWindow {
+        .typed(Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: None,
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(shown, ShowAnswer::Started);

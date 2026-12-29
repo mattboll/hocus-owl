@@ -7,7 +7,7 @@
 //! and without the labels agents put.
 
 use chrono::{FixedOffset, TimeZone};
-use owl_link::Request;
+use owl_link::{GestureRequest, Request};
 use owl_store::EntryKind;
 use owl_types::{ConversationId, GestureKind, LocalId};
 use owl_window::clock::Clock;
@@ -51,7 +51,7 @@ fn gestures(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>, Option<
     fake.gestures()
         .into_iter()
         .filter_map(|r| match r {
-            Request::Gesture { gesture, .. } => {
+            Request::Gesture(GestureRequest::Gesture { gesture, .. }) => {
                 Some((gesture.kind, gesture.conversations, gesture.until))
             }
             _ => None,

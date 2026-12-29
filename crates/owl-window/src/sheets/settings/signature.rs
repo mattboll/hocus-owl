@@ -258,7 +258,7 @@ impl Settings {
         };
         let html = format!(
             "{above}<div><img src=\"{ADDED}\" alt=\"{}\"></div>",
-            signed::escape(&alt)
+            owl_sanitize::escape(&alt)
         );
         self.sig.keeping = true;
         Effect::KeepSignature {
@@ -376,6 +376,17 @@ impl Settings {
             theme,
             width: PREVIEW_WIDTH,
         })
+    }
+
+    /// The signature is written in a field: no kept one (HTML, an image)
+    /// is shown instead.
+    pub(super) fn signature_written(&self) -> bool {
+        self.sig.kept.as_ref().and_then(|k| k.as_ref()).is_none()
+    }
+
+    /// The signature's gestures wait while one is kept.
+    pub(super) fn signature_idle(&self) -> bool {
+        !self.sig.keeping
     }
 
     /// The signature in the settings: its heading, the text or the

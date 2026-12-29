@@ -583,7 +583,15 @@ impl Picker {
             }
             Some(chooser) => dialog = dialog.children(chooser.accessible(lang, clock, acts)),
         }
-        dialog.child(Node::new("later:foot", Role::Label, words::FOOT.get(lang)))
+        let close = Node::new(
+            "later:close",
+            Role::Button,
+            owl_words::toast::CLOSE.get(lang),
+        )
+        .shortcut(lang, crate::shortcut::escape(lang));
+        dialog
+            .child(Node::new("later:foot", Role::Label, words::FOOT.get(lang)))
+            .child(acts.click(close, Msg::Close))
     }
 
     /// Where a screen reader's focus is: the chooser's field, focused when

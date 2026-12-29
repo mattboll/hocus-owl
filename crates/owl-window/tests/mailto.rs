@@ -6,9 +6,7 @@
 //! link asked and did not get said by kind; one that does not decode
 //! refused whole.
 
-use std::time::Duration;
-
-use owl_link::{Event, Request};
+use owl_link::{DraftRequest, Event, Request};
 use owl_store::Audience;
 use owl_types::{AccountId, ConversationId, DraftMode, LocalId};
 use owl_window::composer::{Msg, Sender};
@@ -38,12 +36,12 @@ fn opened(fake: &FakeDaemon) -> Vec<(AccountId, DraftMode, Option<String>)> {
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::DraftOpen {
+            Request::Draft(DraftRequest::DraftOpen {
                 account,
                 mode,
                 mailto,
                 ..
-            } => Some((account, mode, mailto)),
+            }) => Some((account, mode, mailto)),
             _ => None,
         })
         .collect()
@@ -53,7 +51,9 @@ fn discarded(fake: &FakeDaemon) -> Vec<(AccountId, i64)> {
     fake.drafts()
         .into_iter()
         .filter_map(|(_, r)| match r {
-            Request::DraftDiscard { account, draft } => Some((account, draft.0)),
+            Request::Draft(DraftRequest::DraftDiscard { account, draft }) => {
+                Some((account, draft.0))
+            }
             _ => None,
         })
         .collect()
@@ -177,8 +177,7 @@ async fn a_mail_s_link_writes_from_its_account_and_a_deceptive_one_asks_first() 
     w.update(Message::Reader(ReaderMsg::Key(Key::Next)));
     assert_eq!(status(&w.window), said::MAILTO_MALFORMED.get(FR));
     w.update(Message::List(list::Message::Key(list::Key::Open)));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    w.until("nothing more", |_| true).await;
+    w.settled().await;
     assert!(!w.window.composer().is_open());
     assert_eq!(opened(&fake).len(), 2);
 }

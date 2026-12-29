@@ -5,6 +5,8 @@
 //! with the quote in Gmail's markup, so that Gmail and Outlook show a
 //! normal mail and fold the quote (CONT-33).
 
+use owl_sanitize::escape;
+
 use crate::{Draft, Heading, Signature, SignatureImage, quote, rich};
 
 /// Gmail's quote: its container, its attribution, its blockquote, plus
@@ -205,25 +207,11 @@ pub(crate) fn spaced(text: &str) -> String {
             ' ' if space_before => out.push_str("&nbsp;"),
             ' ' => out.push(' '),
             '\t' => out.push_str("&nbsp;&nbsp;&nbsp;&nbsp;"),
-            c => out.push_str(&escape_char(c)),
+            c => out.push_str(&escape(c.encode_utf8(&mut [0; 4]))),
         }
         space_before = matches!(c, ' ' | '\t');
     }
     out
-}
-
-pub(crate) fn escape(text: &str) -> String {
-    text.chars().map(escape_char).collect()
-}
-
-fn escape_char(c: char) -> String {
-    match c {
-        '&' => "&amp;".to_owned(),
-        '<' => "&lt;".to_owned(),
-        '>' => "&gt;".to_owned(),
-        '"' => "&quot;".to_owned(),
-        c => c.to_string(),
-    }
 }
 
 #[cfg(test)]

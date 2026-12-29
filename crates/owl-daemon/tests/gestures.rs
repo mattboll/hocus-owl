@@ -9,8 +9,8 @@ use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 use owl_link::{
-    AccountRights, CallError, Client, DoneAnswer, Event, GestureEvent, Problem, RecordState,
-    Request, ServerLine,
+    AccountRights, CallError, Client, DoneAnswer, Event, GestureEvent, GestureRequest, Problem,
+    RecordState, Request, ServerLine, SettingsRequest,
 };
 use owl_store::{Options, Outcome, Pace, Rights, Store, TargetResult, Who};
 use owl_types::{
@@ -84,7 +84,7 @@ fn secretaire() -> Actor {
 }
 
 fn set_agents_do(agents_do: Option<AgentsDo>, archive_folder: Option<&str>) -> Request {
-    Request::SetAccount {
+    Request::Settings(SettingsRequest::SetAccount {
         account: id("travail"),
         name: None,
         colour: None,
@@ -100,7 +100,7 @@ fn set_agents_do(agents_do: Option<AgentsDo>, archive_folder: Option<&str>) -> R
         smtp_tls: None,
         user: None,
         addresses: None,
-    }
+    })
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -262,19 +262,19 @@ async fn each_gesture_request_through_the_link() {
     // Réessayer and Laisser need a refused record.
     let problem = refused(
         &window,
-        Request::Retry {
+        Request::Gesture(GestureRequest::Retry {
             account: id("travail"),
             record: read.journal,
-        },
+        }),
     )
     .await;
     assert_eq!(problem.code, "not_refused");
     let problem = refused(
         &window,
-        Request::Drop {
+        Request::Gesture(GestureRequest::Drop {
             account: id("travail"),
             record: 999,
-        },
+        }),
     )
     .await;
     assert_eq!(
@@ -398,10 +398,10 @@ async fn a_refused_record_is_retried_undone_and_left_through_the_link() {
     assert_eq!((event.record, event.state), (third, RecordState::Waiting));
     let problem = refused(
         &window,
-        Request::Drop {
+        Request::Gesture(GestureRequest::Drop {
             account: id("travail"),
             record: third,
-        },
+        }),
     )
     .await;
     assert_eq!(problem.code, "not_refused");
@@ -498,10 +498,10 @@ async fn taking_a_right_back_cancels_the_agents_waiting_records() {
         .unwrap()
         .journal;
     let _: owl_link::AgentsRightsAnswer = window
-        .typed(Request::SetAgentsRights {
+        .typed(Request::Settings(SettingsRequest::SetAgentsRights {
             account: "travail".to_owned(),
             read: owl_types::AgentsRead::Nothing,
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(state_of(&bench, "travail", again), "cancelled");

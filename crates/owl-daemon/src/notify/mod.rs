@@ -633,6 +633,7 @@ impl Notifier {
             .count()
             > 1;
         let now = Instant::now();
+        let mut read = Vec::new();
         for (settings, _) in accounts {
             if settings.kept {
                 continue;
@@ -640,8 +641,10 @@ impl Notifier {
             let Ok((writer, _)) = self.daemon.writer(&settings.id) else {
                 continue;
             };
-            self.signing_in(&settings, &writer).await;
+            let sign_in = self.daemon.sign_in(&settings.id);
+            self.signing_in(&settings, &writer, sign_in).await;
             let seq = *writer.seq().borrow();
+            read.push((settings.id.clone(), seq, sign_in));
             let overdue = self
                 .waiting
                 .iter()
@@ -684,6 +687,13 @@ impl Notifier {
             }
         }
         self.told();
+        // Logged once all is told: what a pass at a seq saw is on the
+        // server by then (a test's proof that nothing comes).
+        if crate::test_timers::passes() {
+            for (account, seq, sign_in) in read {
+                tracing::info!(account = %account, ?sign_in, seq, "the notifier's pass");
+            }
+        }
     }
 
     async fn send(
@@ -922,15 +932,7 @@ impl Notifier {
 
 /// `#rrggbb`, else the default account colour.
 fn rgb(colour: &str) -> [u8; 3] {
-    let channel = |at: usize| {
-        colour
-            .get(at..at + 2)
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-    };
-    match (channel(1), channel(3), channel(5)) {
-        (Some(r), Some(g), Some(b)) if colour.len() == 7 => [r, g, b],
-        _ => [0x3b, 0x6e, 0xa8],
-    }
+    owl_sanitize::colour(colour).unwrap_or([0x3b, 0x6e, 0xa8])
 }
 
 #[cfg(target_os = "linux")]

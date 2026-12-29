@@ -344,7 +344,9 @@ async fn a_mail_arriving_drops_in_and_an_undo_brings_rows_back_from_the_right() 
     // `update` ran the request: the fake heard Annuler.
     assert!(matches!(
         fake.gestures().last(),
-        Some(owl_link::Request::Undo { .. })
+        Some(owl_link::Request::Gesture(
+            owl_link::GestureRequest::Undo { .. }
+        ))
     ));
     undo_in_store(&bench, &mut window).await;
     for conversation in &two {

@@ -177,6 +177,8 @@ pub struct Driven {
     )>,
     outputs: mpsc::UnboundedSender<Message>,
     fed: mpsc::UnboundedReceiver<Message>,
+    /// The window's tasks still running ([`Driven::settled`]).
+    tasks: Vec<tokio::task::JoinHandle<()>>,
     /// The screen the simulator clicks on: a tall one shows a long sheet
     /// whole.
     pub size: (f32, f32),
@@ -240,6 +242,7 @@ impl Driven {
             reader,
             outputs,
             fed,
+            tasks: Vec::new(),
             size: SIZE,
         }
     }
@@ -251,13 +254,36 @@ impl Driven {
             return;
         };
         let outputs = self.outputs.clone();
-        tokio::spawn(async move {
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(async move {
             while let Some(action) = stream.next().await {
                 if let Action::Output(message) = action {
                     let _ = outputs.send(message);
                 }
             }
-        });
+        }));
+    }
+
+    /// Feeds the tasks' messages until no task runs and none gave one not
+    /// fed yet, within [`PATIENCE`]: all a message led to has happened
+    /// (what the daemon was asked, it answered). A proof that nothing
+    /// comes of it waits for this rather than for a while.
+    pub async fn settled(&mut self) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            while let Ok(message) = self.fed.try_recv() {
+                self.update(message);
+            }
+            self.tasks.retain(|task| !task.is_finished());
+            if self.tasks.is_empty() && self.fed.is_empty() {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the window's tasks never settled"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     /// Feeds the link's events and the tasks' messages until `done`

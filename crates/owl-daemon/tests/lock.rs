@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use owl_link::Request;
+use owl_link::{GestureRequest, Request};
 use owl_types::{Gesture, GestureKind, LocalId, Origin};
 use rustix::process::Signal;
 
@@ -43,10 +43,10 @@ async fn a_daemon_killed_9_is_replaced_at_once() {
     let mut first = bench.start().await;
     let client = first.connect(Origin::Window, None).await;
     client
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: id("travail"),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]),
-        })
+        }))
         .await
         .unwrap();
     drop(client);

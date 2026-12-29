@@ -338,7 +338,19 @@ async fn an_hour_of_keeping_up_changes_nothing() {
     running.up_to_date().await;
     let started = Instant::now();
     let logins = accepted(&bench.proxy);
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    // The hour is its events, not a span of the wall clock: IDLE taken
+    // again and the token renewed at its half (after IDLE's renewal), new
+    // sessions for both.
+    let count = |verb: &str| {
+        let commands = bench.proxy.commands();
+        commands.iter().filter(|c| c.verb == verb).count()
+    };
+    eventually(
+        Duration::from_secs(30),
+        "IDLE and the token renewed",
+        || count("IDLE") >= 3 && accepted(&bench.proxy) - logins >= 2,
+    )
+    .await;
     let shown = running.since_up_to_date();
     running.stop().await;
     assert!(shown.iter().all(|s| *s == State::UpToDate), "{shown:?}");
@@ -376,10 +388,7 @@ async fn an_hour_of_keeping_up_changes_nothing() {
         "every flag read again"
     );
     let idles = commands.iter().filter(|c| c.verb == "IDLE").count();
-    assert!(idles >= 3, "IDLE renewed {idles} times");
-    // The token renewed at its half: new sessions for both.
     let renewed = accepted(&bench.proxy) - logins;
-    assert!(renewed >= 2, "{renewed} new sessions in the hour");
     println!(
         "an hour in {} ms: {} commands, {idles} IDLE, {renewed} sessions renewed",
         started.elapsed().as_millis(),
@@ -628,9 +637,15 @@ async fn a_change_in_trash_is_seen_within_its_sweep() {
         password(bench.proxy.addr(), Presence::Notify, &Wire::default()),
         schedule,
     );
+    let copied = bench.proxy.commands().len();
     running.up_to_date().await;
     // The first sweep reads Trash's checkpoint after the copy.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    eventually(Duration::from_secs(5), "the first sweep of Trash", || {
+        bench.proxy.commands()[copied..]
+            .iter()
+            .any(|c| c.line.contains(Locale::French.name_utf7("Trash").unwrap()))
+    })
+    .await;
     bench.dovecot.phone().flag("Trash", trash[1], "\\Flagged");
     let snapshot = bench.snapshot();
     let took = eventually(Duration::from_secs(4), "the flag", || {
@@ -1174,7 +1189,13 @@ async fn offline_then_back_with_one_catch_up() {
     let cut_at = bench.proxy.commands().len();
     bench.proxy.refuse(false);
     running.up_to_date().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Its catch-up's turn ends in IDLE: a second reread would come before.
+    eventually(Duration::from_secs(5), "IDLE after the catch-up", || {
+        bench.proxy.commands()[cut_at..]
+            .iter()
+            .any(|c| c.verb == "IDLE")
+    })
+    .await;
     let commands = bench.proxy.commands();
     assert_eq!(full_rereads(&commands[cut_at..], "INBOX"), 1);
     running.stop().await;

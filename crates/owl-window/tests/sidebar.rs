@@ -7,7 +7,7 @@
 //! layout.
 
 use iced::Size;
-use owl_link::{CopyAction, Phase, Request, SyncState, SyncStatus};
+use owl_link::{AccountRequest, CopyAction, Phase, Request, SyncState, SyncStatus, WindowRequest};
 use owl_types::Reason;
 use owl_window::desktop::{Desktop, google};
 use owl_window::link::LinkEvent;
@@ -678,14 +678,14 @@ async fn each_action_asks_its_request_or_opens_its_page() {
     assert_eq!(
         asked,
         vec![
-            Request::Copy {
+            Request::Account(AccountRequest::Copy {
                 account: travail.clone(),
                 action: CopyAction::Pause
-            },
-            Request::Copy {
+            }),
+            Request::Account(AccountRequest::Copy {
                 account: travail.clone(),
                 action: CopyAction::Resume
-            },
+            }),
         ]
     );
 
@@ -696,7 +696,10 @@ async fn each_action_asks_its_request_or_opens_its_page() {
         sync(SyncState::Error, Some(Reason::Bug)),
     );
     let messages = press(&mut window, "Copier le rapport").await;
-    assert_eq!(fake.wait_for(3).await[2], Request::Report);
+    assert_eq!(
+        fake.wait_for(3).await[2],
+        Request::Window(WindowRequest::Report)
+    );
     assert!(
         messages
             .iter()
@@ -807,7 +810,7 @@ async fn opening_an_on_demand_account_catches_it_up() {
     run(&mut window, task).await;
     let task = window.update(Message::Nth(2));
     run(&mut window, task).await;
-    let catch_up = Request::CatchUp { account: id("leo") };
+    let catch_up = Request::Account(AccountRequest::CatchUp { account: id("leo") });
     assert_eq!(fake.wait_for(2).await, vec![catch_up.clone(), catch_up]);
     assert_eq!(window.current(), Some(&id("leo")));
     // A sheet open takes the keyboard: Alt+1 does nothing.

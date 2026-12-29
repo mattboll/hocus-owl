@@ -1,8 +1,9 @@
 //! A search for screen readers (window-reading.md, section 13): its
 //! results a list box named by the query and their count, the rows on
 //! screen with their positions, each named as the list's are, with its
-//! account under "Tous les comptes" and where its words were found; a
-//! query that does not run, its words.
+//! account under "Tous les comptes" and where its words were found; the
+//! query's chips and where it searches; a query that does not run, its
+//! words.
 
 use owl_words::{Lang, search as words, when};
 
@@ -32,6 +33,32 @@ impl Search {
         let clear = Node::new("search:clear", Role::Button, words::CLEAR.get(lang))
             .shortcut(lang, crate::shortcut::escape(lang));
         results = results.child(acts.click(clear, Msg::Clear));
+        if let Ok(query) = &shown.query {
+            // Each word of the query a chip, its ✕ taking it out; then
+            // where it searches, as the view shows them.
+            for (n, part) in query.parts.iter().enumerate() {
+                let chip = super::chip(lang, part);
+                let remove = Node::new(
+                    format!("search:chip:{n}"),
+                    Role::Button,
+                    owl_words::composer::remove(lang, &chip.value),
+                );
+                results = results.child(acts.click(remove, Msg::Remove(chip.span)));
+            }
+            let mut scopes: Vec<(String, Scope)> = shown
+                .options
+                .iter()
+                .map(|(id, name)| (name.clone(), Scope::Account(id.clone())))
+                .collect();
+            scopes.push((words::ALL_ACCOUNTS.get(lang).to_owned(), Scope::All));
+            let count = scopes.len();
+            for (n, (name, scope)) in scopes.into_iter().enumerate() {
+                let choice = Node::new(format!("search:scope:{n}"), Role::RadioButton, name)
+                    .checked(shown.scope == scope)
+                    .set(n + 1, count);
+                results = results.child(acts.click(choice, Msg::Scope(scope)));
+            }
+        }
         if !shown.hits.is_empty() {
             let all = shown.all_checked();
             let said = if all {

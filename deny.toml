@@ -45,9 +45,13 @@ exceptions = [
 yanked = "deny"
 # Each ignored advisory says why it does not apply, and what would end it.
 ignore = [
-    # Unmaintained, no vulnerability: async-imap's dates (owl-imap reads
-    # INTERNALDATE itself). Ends when async-imap leaves chrono.
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, only through async-imap; no vulnerability" },
+    # Unmaintained, no vulnerability. Six of our crates (owl-bench,
+    # owl-compose, owl-daemon, owl-mcp, owl-sync, owl-window) use it
+    # directly for the dates people read and write (Date headers, the
+    # list's and the reader's dates, scheduled sends), and so do
+    # async-imap, rmcp and schemars. Ends when our crates move to another
+    # date library (jiff?) and those three leave it (decision 0007).
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, used by our crates, async-imap, rmcp and schemars; no vulnerability" },
     # Unmaintained, no vulnerability: async-imap's pin macros. Ends when
     # async-imap moves to core::pin and pin-project.
     { id = "RUSTSEC-2026-0441", reason = "pin-utils unmaintained, only through async-imap; no vulnerability" },

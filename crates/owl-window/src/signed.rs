@@ -42,15 +42,8 @@ pub async fn kept(store_dir: PathBuf, address: String) -> Option<Arc<KeptSignatu
 
 /// A text signature as HTML, for the reader: its lines, escaped.
 pub fn text_html(text: &str) -> String {
-    let lines: Vec<String> = text.lines().map(escape).collect();
+    let lines: Vec<String> = text.lines().map(owl_sanitize::escape).collect();
     format!("<div>{}</div>", lines.join("<br>"))
-}
-
-pub fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 /// What tells a drawing from another.

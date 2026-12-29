@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use base64::Engine;
-use owl_link::{AgentAttachment, CallError, Client, Request};
+use owl_link::{AgentAttachment, CallError, Client, DraftRequest, Request};
 use owl_types::{AccountId, ConversationId, DraftId};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -141,7 +141,7 @@ impl Mail {
         self.ask("create_draft", |client| async move {
             let attachments = stage(&client, &account, given).await?;
             client
-                .agent_draft(Request::CreateDraft {
+                .agent_draft(Request::Draft(DraftRequest::CreateDraft {
                     account,
                     conversation,
                     reply_all,
@@ -150,7 +150,7 @@ impl Mail {
                     subject,
                     text,
                     attachments,
-                })
+                }))
                 .await
         })
         .await
@@ -178,7 +178,7 @@ impl Mail {
                 None => None,
             };
             client
-                .agent_draft(Request::UpdateDraft {
+                .agent_draft(Request::Draft(DraftRequest::UpdateDraft {
                     account,
                     draft,
                     to,
@@ -186,7 +186,7 @@ impl Mail {
                     subject,
                     text,
                     attachments,
-                })
+                }))
                 .await
         })
         .await

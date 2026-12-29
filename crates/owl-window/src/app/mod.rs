@@ -22,7 +22,10 @@ use std::sync::Arc;
 
 use iced::{Size, Subscription, Task};
 use owl_config::{Appearance, Paths};
-use owl_link::{AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus};
+use owl_link::{
+    AccountRequest, AccountRights, Client, Problem, ReportAnswer, Request, ShowSheet, SyncStatus,
+    WindowRequest,
+};
 use owl_types::{AccountId, AgentsRead, ConversationId, DraftId, LocalId, OutboxId};
 use owl_words::{Lang, window};
 
@@ -660,51 +663,129 @@ impl Window {
                 Task::none()
             }
             Message::Frame(_) => self.frame(),
-            Message::Opened(account, store) => {
-                if let Err(e) = &store {
-                    tracing::error!(%account, error = %e, "a store does not open");
-                }
-                let current = self.current.as_ref() == Some(&account);
-                self.stores.insert(account.clone(), store);
-                let counted = self.recount(&account);
-                if current {
-                    let revealed = match self.reveal.take() {
-                        Some((a, conversation, message)) if a == account => {
-                            self.reveal_conversation(account, conversation, message)
-                        }
-                        other => {
-                            self.reveal = other;
-                            Task::none()
-                        }
-                    };
-                    let place = self.start_place.take().unwrap_or(self.list.place());
-                    Task::batch([self.show_list(place), counted, revealed])
-                } else {
-                    counted
-                }
-            }
+            Message::Opened(account, store) => self.store_opened(account, store),
             Message::Retry => {
                 self.setup.attempt += 1;
                 self.unlinked(Link::Starting);
                 Task::none()
             }
-            Message::Search(search::Msg::Act(act, hit)) => self.act_on_search(act, hit),
-            Message::Search(search::Msg::Later(msg)) => {
-                self.on_triage(crate::triage::Msg::Later(msg))
+            Message::Search(msg) => self.on_search(msg),
+            Message::Sheet(msg) => self.sheet(msg),
+            Message::List(_) | Message::Reader(_) | Message::Triage(_) => self.on_panes(message),
+            Message::Composer(msg) => self.on_composer(msg),
+            Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
+            Message::Key(go, otherwise) => self.go_key(go, otherwise.map(|m| *m)),
+            Message::SignatureRead(account, address, kept) => {
+                self.signature_read(account, address, kept)
             }
-            Message::Search(search::Msg::Trash) => self.ask_trash(),
-            Message::Search(search::Msg::Check { hit, .. }) => {
+            Message::Sending(msg) => self.on_sending(msg),
+            // A sheet open takes the keyboard.
+            Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
+            Message::Write(write) => {
+                // An answer to the conversation shown: he acts in it.
+                if write != Write::New {
+                    self.his();
+                }
+                self.write(write)
+            }
+            Message::LinkSeen => {
+                self.bad_link = false;
+                Task::none()
+            }
+            Message::WindowOpened(id) => {
+                let scale = iced::window::scale_factor(id)
+                    .map(|scale| Message::Reader(reader::Msg::Scale(scale)));
+                let focus = match self.activation_token.take() {
+                    Some(token) => activated(id, token),
+                    None => Task::none(),
+                };
+                Task::batch([scale, focus, dropped(id)])
+            }
+            Message::Focused(on) => {
+                self.focused = on;
+                self.staying_focused(on);
+                self.on_a11y(A11yMsg::Focused(on))
+            }
+            Message::Close => self.close("its frame's close"),
+            Message::Drag => iced::window::latest().and_then(iced::window::drag),
+            Message::Reveal(account, opened) => match opened {
+                Some(opened) if self.current.as_ref() == Some(&account) => {
+                    self.search.clear();
+                    self.list.open_from_outside(opened).map(Message::List)
+                }
+                _ => Task::none(),
+            },
+            Message::Show(place) => {
+                self.triage_escape();
+                self.show_place(place)
+            }
+            Message::Tick => {
+                self.list.tick();
+                Task::none()
+            }
+            Message::Done => Task::none(),
+            Message::Relaunch(args, token) => self.run_new(&args, token.as_deref()),
+            Message::OnDisk(asked, disk) => self.on_disk(asked, disk),
+            Message::Sidebar(message) => self.on_sidebar(message),
+            // A sheet open takes the keyboard.
+            Message::Nth(_) if self.sheets.is_open() => Task::none(),
+            Message::Nth(n) => {
+                let account = sidebar::in_order(&self.accounts)
+                    .get(n)
+                    .map(|a| a.id.clone());
+                match account {
+                    Some(account) => self.select(account),
+                    None => Task::none(),
+                }
+            }
+            Message::Act(account, action) => self.act(account, action),
+            Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+            // The picker, the Trash's sheet or the reader's has the
+            // keyboard (a sheet of the window's: no map reads the key).
+            Message::SettingsKey if self.triage_modal() || self.reader.modal() => Task::none(),
+            Message::SettingsKey => match self.current.clone() {
+                Some(account) => self.sheet(sheets::Msg::OpenSettings(account)),
+                None => Task::none(),
+            },
+            Message::Report(report) => match report {
+                Ok(report) => iced::clipboard::write(report),
+                Err(e) => {
+                    tracing::warn!(error = %e, "the report did not come");
+                    Task::none()
+                }
+            },
+            Message::A11y(msg) => self.on_a11y(msg),
+            Message::Resized(size) => self.resized(size),
+        }
+    }
+
+    /// The search's messages: its acts on a hit, Plus tard, the Trash, a
+    /// hit checked (Shift held or not), the rest its own.
+    fn on_search(&mut self, msg: search::Msg) -> Task<Message> {
+        match msg {
+            search::Msg::Act(act, hit) => self.act_on_search(act, hit),
+            search::Msg::Later(msg) => self.on_triage(crate::triage::Msg::Later(msg)),
+            search::Msg::Trash => self.ask_trash(),
+            search::Msg::Check { hit, .. } => {
                 let range = self.shift();
                 let ctx = self.search_ctx();
                 self.search
                     .update(search::Msg::Check { hit, range }, &ctx)
                     .map(Message::Search)
             }
-            Message::Search(msg) => {
+            msg => {
                 let ctx = self.search_ctx();
                 self.search.update(msg, &ctx).map(Message::Search)
             }
-            Message::Sheet(msg) => self.sheet(msg),
+        }
+    }
+
+    /// The list's, the reader's and the triage's messages, in the order
+    /// that gives the keyboard to what is in front: a sheet, the Plus tard
+    /// picker or the Trash's, the composer, the reader's popover, a link
+    /// focused, a search shown; then the pane's own.
+    fn on_panes(&mut self, message: Message) -> Task<Message> {
+        match message {
             // A sheet open takes the keyboard: the list's keys do not
             // reach the list behind it.
             Message::List(list::Message::Key(_))
@@ -727,32 +808,12 @@ impl Window {
             {
                 Task::none()
             }
-            Message::Composer(msg) => self.on_composer(msg),
-            Message::ComposerKey(key, otherwise) => self.composer_key(key, otherwise.map(|m| *m)),
-            Message::Key(go, otherwise) => self.go_key(go, otherwise.map(|m| *m)),
-            Message::SignatureRead(account, address, kept) => {
-                self.signature_read(account, address, kept)
-            }
             // A mail's `mailto:` link writes from the mail's account, unless
             // it is a kept copy.
             Message::Reader(reader::Msg::Compose(msg)) => match *msg {
                 composer::Msg::Open(open) if !self.writes(&open.account) => Task::none(),
                 msg => self.on_composer(msg),
             },
-            Message::Sending(msg) => self.on_sending(msg),
-            // A sheet open takes the keyboard.
-            Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
-            Message::Write(write) => {
-                // An answer to the conversation shown: he acts in it.
-                if write != Write::New {
-                    self.his();
-                }
-                self.write(write)
-            }
-            Message::LinkSeen => {
-                self.bad_link = false;
-                Task::none()
-            }
             // Escape, out of the composer's fields: it closes.
             Message::List(list::Message::Key(list::Key::Back)) if self.composing.is_open() => {
                 self.on_composer(composer::Msg::Close)
@@ -824,82 +885,52 @@ impl Window {
                 let told = self.refused(&msg);
                 Task::batch([told, self.reader_update(msg)])
             }
-            Message::WindowOpened(id) => {
-                let scale = iced::window::scale_factor(id)
-                    .map(|scale| Message::Reader(reader::Msg::Scale(scale)));
-                let focus = match self.activation_token.take() {
-                    Some(token) => activated(id, token),
-                    None => Task::none(),
-                };
-                Task::batch([scale, focus, dropped(id)])
-            }
-            Message::Focused(on) => {
-                self.focused = on;
-                self.staying_focused(on);
-                self.on_a11y(A11yMsg::Focused(on))
-            }
-            Message::Close => self.close("its frame's close"),
-            Message::Drag => iced::window::latest().and_then(iced::window::drag),
-            Message::Reveal(account, opened) => match opened {
-                Some(opened) if self.current.as_ref() == Some(&account) => {
-                    self.search.clear();
-                    self.list.open_from_outside(opened).map(Message::List)
+            // `step` sends only the three panes' messages here.
+            _ => Task::none(),
+        }
+    }
+
+    /// A store opened, or refused: counted, and the list shown if it is
+    /// the account shown.
+    fn store_opened(
+        &mut self,
+        account: AccountId,
+        store: Result<Store, StoreFailure>,
+    ) -> Task<Message> {
+        if let Err(e) = &store {
+            tracing::error!(%account, error = %e, "a store does not open");
+        }
+        let current = self.current.as_ref() == Some(&account);
+        self.stores.insert(account.clone(), store);
+        let counted = self.recount(&account);
+        if current {
+            let revealed = match self.reveal.take() {
+                Some((a, conversation, message)) if a == account => {
+                    self.reveal_conversation(account, conversation, message)
                 }
-                _ => Task::none(),
-            },
-            Message::Show(place) => {
-                self.triage_escape();
-                self.show_place(place)
-            }
-            Message::Tick => {
-                self.list.tick();
-                Task::none()
-            }
-            Message::Done => Task::none(),
-            Message::Relaunch(args, token) => self.run_new(&args, token.as_deref()),
-            Message::OnDisk(asked, disk) => self.on_disk(asked, disk),
-            Message::Sidebar(message) => self.on_sidebar(message),
-            // A sheet open takes the keyboard.
-            Message::Nth(_) if self.sheets.is_open() => Task::none(),
-            Message::Nth(n) => {
-                let account = sidebar::in_order(&self.accounts)
-                    .get(n)
-                    .map(|a| a.id.clone());
-                match account {
-                    Some(account) => self.select(account),
-                    None => Task::none(),
-                }
-            }
-            Message::Act(account, action) => self.act(account, action),
-            Message::Settings(account) => self.sheet(sheets::Msg::OpenSettings(account)),
-            // The picker, the Trash's sheet or the reader's has the
-            // keyboard (a sheet of the window's: no map reads the key).
-            Message::SettingsKey if self.triage_modal() || self.reader.modal() => Task::none(),
-            Message::SettingsKey => match self.current.clone() {
-                Some(account) => self.sheet(sheets::Msg::OpenSettings(account)),
-                None => Task::none(),
-            },
-            Message::Report(report) => match report {
-                Ok(report) => iced::clipboard::write(report),
-                Err(e) => {
-                    tracing::warn!(error = %e, "the report did not come");
+                other => {
+                    self.reveal = other;
                     Task::none()
                 }
-            },
-            Message::A11y(msg) => self.on_a11y(msg),
-            Message::Resized(size) => {
-                self.size = size;
-                self.width = size.width;
-                let pane = if self.narrow() {
-                    self.sidebar.hidden();
-                    size.width
-                } else {
-                    size.width - sidebar::WIDTH - list::WIDTH - list::LINE
-                };
-                self.reader.pane(pane);
-                Task::none()
-            }
+            };
+            let place = self.start_place.take().unwrap_or(self.list.place());
+            Task::batch([self.show_list(place), counted, revealed])
+        } else {
+            counted
         }
+    }
+
+    fn resized(&mut self, size: Size) -> Task<Message> {
+        self.size = size;
+        self.width = size.width;
+        let pane = if self.narrow() {
+            self.sidebar.hidden();
+            size.width
+        } else {
+            size.width - sidebar::WIDTH - list::WIDTH - list::LINE
+        };
+        self.reader.pane(pane);
+        Task::none()
     }
 
     /// A reader started with no confinement holding: the background
@@ -915,7 +946,9 @@ impl Window {
         if self.reader_refused.replace(*errno).is_some() {
             return Task::none();
         }
-        self.ask(Request::ReaderRefused { errno: *errno })
+        self.ask(Request::Window(WindowRequest::ReaderRefused {
+            errno: *errno,
+        }))
     }
 
     fn reader_update(&mut self, msg: reader::Msg) -> Task<Message> {
@@ -993,7 +1026,9 @@ impl Window {
                 Some(address) => self.page(google::gmail(&address)),
                 None => Task::none(),
             },
-            sidebar::Message::Copy(account, action) => self.ask(Request::Copy { account, action }),
+            sidebar::Message::Copy(account, action) => {
+                self.ask(Request::Account(AccountRequest::Copy { account, action }))
+            }
             sidebar::Message::Counted(account, counts) => {
                 let task = self
                     .sidebar
@@ -1103,7 +1138,10 @@ impl Window {
         }
         self.told = Some(now.clone());
         let (focused, account) = now;
-        self.ask(Request::WindowState { focused, account })
+        self.ask(Request::Window(WindowRequest::WindowState {
+            focused,
+            account,
+        }))
     }
 
     /// The accounts a search may look in, in the sidebar's order, with
@@ -1140,9 +1178,9 @@ impl Window {
         if !sidebar::on_demand(account) {
             return Task::none();
         }
-        self.ask(Request::CatchUp {
+        self.ask(Request::Account(AccountRequest::CatchUp {
             account: account.id.clone(),
-        })
+        }))
     }
 
     fn address(&self, account: &AccountId) -> Option<String> {
@@ -1182,7 +1220,11 @@ impl Window {
                     return Task::none();
                 };
                 Task::perform(
-                    async move { client.typed::<ReportAnswer>(Request::Report).await },
+                    async move {
+                        client
+                            .typed::<ReportAnswer>(Request::Window(WindowRequest::Report))
+                            .await
+                    },
                     |answer| Message::Report(answer.map(|a| a.report).map_err(|e| e.to_string())),
                 )
             }

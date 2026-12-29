@@ -7,15 +7,13 @@
 use std::time::{Duration, Instant};
 
 use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, Proxy};
-use owl_link::{DoneAnswer, Request};
+use owl_link::{DoneAnswer, DraftRequest, Request, SettingsRequest};
 use owl_types::{AgentsDo, AgentsRead, DraftId, DraftMode, DraftState, Origin};
 
-use crate::common::{Bench, UPLOADS, id};
+use crate::common::{Bench, id};
 use crate::drafts::{BOB, GOA_ID, IDENTITY, copied, fields};
 
 const PATIENCE: Duration = Duration::from_secs(90);
-/// A few of the drafts' passes (the bench's [`UPLOADS`]).
-const A_PASS: Duration = UPLOADS.saturating_mul(4);
 
 fn subjects(dovecot: &Dovecot<'_>, mailbox: &str) -> Vec<String> {
     let mut subjects: Vec<String> = dovecot
@@ -41,7 +39,7 @@ pub(crate) fn draft_state(bench: &Bench, draft: DraftId) -> String {
 }
 
 fn create(subject: &str) -> Request {
-    Request::CreateDraft {
+    Request::Draft(DraftRequest::CreateDraft {
         account: id("travail"),
         conversation: None,
         reply_all: false,
@@ -50,7 +48,7 @@ fn create(subject: &str) -> Request {
         subject: Some(subject.to_owned()),
         text: "Bonjour Bob,".to_owned(),
         attachments: Vec::new(),
-    }
+    })
 }
 
 /// "d41" → 41.
@@ -78,14 +76,14 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
     let account = id("travail");
     let window = daemon.connect(Origin::Window, None).await;
     window
-        .call(Request::SetAgentsRights {
+        .call(Request::Settings(SettingsRequest::SetAgentsRights {
             account: "travail".to_owned(),
             read: AgentsRead::All,
-        })
+        }))
         .await
         .unwrap();
     window
-        .call(Request::SetAccount {
+        .call(Request::Settings(SettingsRequest::SetAccount {
             account: account.clone(),
             name: None,
             colour: None,
@@ -101,7 +99,7 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
             smtp_tls: None,
             user: None,
             addresses: None,
-        })
+        }))
         .await
         .unwrap();
     let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
@@ -146,7 +144,7 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
     let made = agent.agent_draft(create("La relance")).await.unwrap();
     let reminder = draft_id(&made.draft);
 
-    let off = Request::SetAgents { on: false };
+    let off = Request::Settings(SettingsRequest::SetAgents { on: false });
     let _: DoneAnswer = window.typed(off).await.unwrap();
 
     let edited = ["Le devis, relu".to_owned()];
@@ -163,8 +161,13 @@ async fn the_kill_switch_discards_an_agent_s_draft_the_user_did_not_edit() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    // The drafts' pass again: none of the agent's goes back.
-    tokio::time::sleep(A_PASS).await;
+    // The drafts' pass again, past the cut: none of the agent's goes back.
+    let recorded = |log: String| log.matches("a draft's upload recorded").count();
+    let before = recorded(daemon.log());
+    daemon
+        .passed("the uploads' pass", "travail", bench.seq("travail"))
+        .await;
+    assert_eq!(recorded(daemon.log()), before, "{}", daemon.log());
     assert_eq!(subjects(&dovecot, "Drafts"), edited);
     assert_eq!(draft_state(&bench, report), DraftState::Discarded.as_str());
     assert_eq!(

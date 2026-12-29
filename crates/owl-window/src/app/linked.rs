@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use iced::Task;
-use owl_link::{Event, Request, ShowSheet};
+use owl_link::{Event, Request, ShowSheet, WindowRequest};
 use owl_types::AccountId;
 
 use super::{Link, Message, Window, reader_cx};
@@ -62,7 +62,7 @@ impl Window {
                 tasks.push(self.caught_up());
                 // A background process started since knows nothing of it.
                 if let Some(errno) = self.reader_refused {
-                    tasks.push(self.ask(Request::ReaderRefused { errno }));
+                    tasks.push(self.ask(Request::Window(WindowRequest::ReaderRefused { errno })));
                 }
                 // Nor of the composer open: its draft is taken back.
                 tasks.push(self.on_composer(crate::composer::Msg::Relinked));

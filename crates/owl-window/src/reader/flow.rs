@@ -4,7 +4,10 @@
 
 use iced::Task;
 use iced::widget::scrollable::AbsoluteOffset;
-use owl_link::{CallError, FetchNowAnswer, Request as LinkRequest};
+use owl_link::{
+    AccountRequest, CallError, FetchNowAnswer, GestureRequest, Request as LinkRequest,
+    SettingsRequest,
+};
 use owl_reader::{Body as ReaderBody, ErrorCode, Event, History, Load, PointerKind, Request};
 use owl_types::LocalId;
 use owl_words::{Lang, reader as words};
@@ -656,7 +659,10 @@ impl Reader {
         Task::perform(
             async move {
                 client
-                    .typed::<FetchNowAnswer>(LinkRequest::FetchNow { account, message })
+                    .typed::<FetchNowAnswer>(LinkRequest::Account(AccountRequest::FetchNow {
+                        account,
+                        message,
+                    }))
                     .await
             },
             move |answer| Msg::FetchedNow {
@@ -828,11 +834,11 @@ impl Reader {
         match choice {
             Apart::Mail => ask(
                 client,
-                LinkRequest::SetApart {
+                LinkRequest::Gesture(GestureRequest::SetApart {
                     account,
                     conversation: shown.conversation.to_string(),
                     on,
-                },
+                }),
             ),
             Apart::Sender(sender) | Apart::Domain(sender) => {
                 let mut senders = cx
@@ -843,7 +849,10 @@ impl Reader {
                 if !senders.iter().any(|s| s.eq_ignore_ascii_case(&sender)) {
                     senders.push(sender);
                 }
-                ask(client, LinkRequest::SetApartSenders { account, senders })
+                ask(
+                    client,
+                    LinkRequest::Settings(SettingsRequest::SetApartSenders { account, senders }),
+                )
             }
         }
     }

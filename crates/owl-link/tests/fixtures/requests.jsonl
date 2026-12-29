@@ -1,0 +1,73 @@
+{"id":1,"req":"status"}
+{"account":"travail","gesture":{"kind":"archive","messages":[4512,4513]},"id":1,"req":"gesture"}
+{"account":"perso","id":1,"req":"undo"}
+{"account":"travail","after":1204,"id":1,"req":"subscribe"}
+{"address":"ada@example.net","app_password":"abcd efgh ijkl mnop","id":1,"name":"Perso","presence":"on-demand","req":"add_account","sign_in":"app-password"}
+{"account":"perso","id":1,"req":"start_copy"}
+{"account":"travail","action":"pause","id":1,"req":"copy"}
+{"account":"travail","conversation":"t2210","id":1,"on":true,"req":"set_apart"}
+{"account":"travail","cursor":"1790007200:2","id":1,"req":"set_apart_list"}
+{"address":"ada@example.net","app_password":"abcd efgh ijkl mnop","id":1,"req":"try_sign_in","server":"imap.example.net:993","sign_in":"app-password","smtp":"smtp.example.net:587","smtp_tls":"starttls","user":"ada"}
+{"attempt":3,"id":1,"req":"forget_attempt"}
+{"attempt":3,"colour":"#2f7d5b","id":1,"name":"Perso","presence":"window","req":"add_account"}
+{"account":"perso","id":1,"presence":"on-demand","req":"set_account","set_apart_secrets":false}
+{"account":"club","id":1,"imap":"imap.fastmail.com:993","req":"set_account","smtp":"","user":"tresorier@club.example"}
+{"account":"travail","gesture":{"conversations":["t1832","m4512"],"kind":"later","until":1796288400},"id":1,"req":"gesture"}
+{"account":"travail","gesture":{"conversations":["t7"],"kind":"add_label","label":"revue demandée"},"id":1,"req":"gesture"}
+{"account":"travail","conversation":"t1832","id":1,"req":"opened"}
+{"account":"travail","conversation":"t1833","id":1,"req":"opened","spam":true}
+{"account":"travail","id":1,"record":88,"req":"retry"}
+{"account":"travail","id":1,"record":88,"req":"drop"}
+{"account":"perso","agents_do":"tidy","archive_folder":"Archives","display_name":"Ada Lovelace","id":1,"req":"set_account","signature":"Ada\nLovelace Ltd"}
+{"account":"perso","id":1,"keep":true,"req":"remove_account"}
+{"account":"perso","id":1,"message":4512,"req":"fetch_now"}
+{"id":1,"req":"show_window"}
+{"account":"travail","focused":true,"id":1,"req":"window_state"}
+{"focused":false,"id":1,"req":"window_state"}
+{"id":1,"req":"report"}
+{"errno":1,"id":1,"req":"reader_refused"}
+{"account":"travail","conversation":"t1832","id":1,"message":4512,"mode":"reply_all","req":"draft_open"}
+{"account":"perso","id":1,"mailto":"mailto:ada@example.com?subject=Bonjour&bcc=x@example.com","mode":"new","req":"draft_open"}
+{"id":1,"mailto":"mailto:ada@example.com","req":"show_window"}
+{"account":"travail","bcc":[],"cc":[],"draft":12,"id":1,"req":"draft_save","subject":"Re: Compte rendu","text":"Merci, je regarde.","to":[{"address":"gerard@example.com","name":"Gérard Lenoir"}]}
+{"account":"travail","draft":12,"id":1,"path":"/run/user/1000/doc/4f2a/rapport.pdf","req":"draft_attach"}
+{"account":"travail","attachment":3,"draft":12,"id":1,"req":"draft_detach"}
+{"account":"travail","draft":12,"id":1,"req":"draft_close"}
+{"account":"travail","draft":12,"id":1,"req":"draft_discard"}
+{"account":"travail","draft":12,"id":1,"req":"send"}
+{"account":"travail","do":"keep_as_draft","entry":5,"id":1,"req":"outbox"}
+{"req":"check","account":"work","id":1}
+{"req":"accounts","id":1}
+{"req":"search","account":"work","query":"from:alice@example.com invoice","limit":20,"cursor":"c1","id":1}
+{"req":"search","account":"all","query":"meeting","id":1}
+{"req":"conversation","account":"work","conversation":"t1832","cursor":"c2","id":1}
+{"req":"attachments","account":"work","query":"has:attachment","conversation":"m4512","limit":10,"cursor":"c3","id":1}
+{"req":"attachment_text","account":"work","attachment":77,"offset":100000,"id":1}
+{"req":"changes","account":"work","cursor":"c4","id":1}
+{"req":"changes","id":1}
+{"req":"set_agents_rights","account":"work","read":"all-but-set-apart","id":1}
+{"req":"desktop_accounts","id":1}
+{"req":"find_server","address":"bob@mail.example","id":1}
+{"req":"set_apart_senders","account":"work","senders":["bank@example.com","doctor.example"],"id":1}
+{"req":"set_agents","on":true,"id":1}
+{"req":"set_appearance","appearance":"dark","id":1}
+{"req":"allow_images","account":"work","message":4512,"on":false,"id":1}
+{"req":"reconnect","account":"work","id":1}
+{"req":"reconnect","account":"work","app_password":"abcd efgh ijkl mnop","id":1}
+{"req":"erase_copy","account":"old","id":1}
+{"req":"catch_up","account":"work","id":1}
+{"req":"damaged","account":"work","message":4512,"id":1}
+{"req":"draft_from","account":"work","draft":12,"from":"me@example.org","id":1}
+{"req":"draft_choose","account":"work","draft":12,"choice":"keep_both","id":1}
+{"req":"draft_attach_bytes","account":"work","name":"plan.pdf","type":"application/pdf","staged":3,"piece":"JVBERi0=","last":true,"id":1}
+{"req":"draft_attach_bytes","account":"work","name":"notes.txt","piece":"aGVsbG8=","last":false,"id":1}
+{"req":"find_gmail_signature","account":"work","address":"_me@gmail.com","skip":1,"id":1}
+{"req":"signature_bytes","account":"work","staged":4,"piece":"PGI+","last":false,"id":1}
+{"req":"signature_bytes","account":"work","piece":"PGI+","last":true,"id":1}
+{"req":"set_signature","account":"work","address":"me@example.org","html":"<p>Me</p><img src=\"cid:logo\">","images":[{"src":"cid:logo","path":{"path":"/home/me/logo.png"}},{"src":"cid:mark","staged":{"staged":5}}],"id":1}
+{"req":"set_signature","account":"work","address":"me@example.org","html_staged":6,"id":1}
+{"req":"set_signature","account":"work","address":"me@example.org","id":1}
+{"req":"create_draft","account":"work","conversation":"t1832","reply_all":true,"to":[],"cc":[],"text":"Thanks, see you Monday.","attachments":[{"staged":2},{"attachment":77}],"id":1}
+{"req":"create_draft","account":"work","reply_all":false,"to":["carol@example.net"],"cc":["dan@example.net"],"subject":"Plans","text":"","attachments":[],"id":1}
+{"req":"update_draft","account":"work","draft":12,"to":["carol@example.net"],"cc":[],"subject":"Plans, again","text":"New text.","attachments":[{"staged":7}],"id":1}
+{"req":"update_draft","account":"work","draft":12,"id":1}

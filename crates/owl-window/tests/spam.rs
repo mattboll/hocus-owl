@@ -4,7 +4,7 @@
 //! Spam, each with its toast; in Spam, no Plus tard and no Corbeille. And
 //! the maintainer's screenshots of them.
 
-use owl_link::Request;
+use owl_link::{GestureRequest, Request};
 use owl_types::{ConversationId, GestureKind};
 use owl_window::clock::Clock;
 use owl_window::list::{self, Place, Spot};
@@ -21,7 +21,9 @@ fn gestures(fake: &FakeDaemon) -> Vec<(GestureKind, Vec<ConversationId>)> {
     fake.gestures()
         .into_iter()
         .filter_map(|r| match r {
-            Request::Gesture { gesture, .. } => Some((gesture.kind, gesture.conversations)),
+            Request::Gesture(GestureRequest::Gesture { gesture, .. }) => {
+                Some((gesture.kind, gesture.conversations))
+            }
             _ => None,
         })
         .collect()
@@ -352,7 +354,7 @@ async fn the_reader_from_spam_shows_its_mail_in_spam_and_no_importance() {
     assert!(
         fake.gestures().iter().any(|r| matches!(
             r,
-            Request::Opened { conversation, spam: true, .. } if *conversation == unread
+            Request::Gesture(GestureRequest::Opened { conversation, spam: true, .. }) if *conversation == unread
         )),
         "{:?}",
         fake.gestures()

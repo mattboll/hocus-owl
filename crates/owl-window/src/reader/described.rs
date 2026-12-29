@@ -456,7 +456,8 @@ impl Reader {
 
 /// The attachments: each a button that opens it (one that only saves,
 /// a program, saves it), named by its name, size and what became of its
-/// text.
+/// text; one that opens followed by its card's other button, that saves
+/// it.
 fn attachments_described(lang: Lang, mail: &Mail, acts: &mut Acts<Msg>) -> Vec<Node> {
     let kinds = match &mail.body {
         Body::Read { content, .. } => Some(&content.kinds),
@@ -467,23 +468,34 @@ fn attachments_described(lang: Lang, mail: &Mail, acts: &mut Acts<Msg>) -> Vec<N
         .attachments
         .iter()
         .enumerate()
-        .map(|(n, a)| {
+        .flat_map(|(n, a)| {
             let kind = kinds.and_then(|k| k.get(n));
             let name = files::display_name(a.name.as_deref().unwrap_or_default());
             let (status, _) = text_status(lang, a, kind);
+            let key = format!("attachment:{}:{n}", id.0);
             let node = Node::new(
-                format!("attachment:{}:{n}", id.0),
+                key.clone(),
                 Role::Button,
                 join(&[
-                    &said::attachment(lang, name),
+                    &said::attachment(lang, name.clone()),
                     &number::size(lang, a.size),
                     &status,
                 ]),
             );
             match kind {
-                Some(kind) if !kind.program => acts.click(node, Msg::OpenAttachment(id, n)),
-                Some(_) => acts.click(node, Msg::SaveAttachment(id, n)),
-                None => node.disabled(true),
+                Some(kind) if !kind.program => {
+                    let save = Node::new(
+                        format!("{key}:save"),
+                        Role::Button,
+                        join(&[words::SAVE.get(lang), &name]),
+                    );
+                    vec![
+                        acts.click(node, Msg::OpenAttachment(id, n)),
+                        acts.click(save, Msg::SaveAttachment(id, n)),
+                    ]
+                }
+                Some(_) => vec![acts.click(node, Msg::SaveAttachment(id, n))],
+                None => vec![node.disabled(true)],
             }
         })
         .collect()

@@ -13,11 +13,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Dovecot, FakeGoa, Gmail, GoaAccount, Locale, PrivateBus, Proxy};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, Event, Request, SyncState};
+use owl_link::{AccountRequest, Client, Event, Request, SettingsRequest, SyncState, WindowRequest};
 use owl_types::{AgentsDo, AgentsRead, ConversationId, Gesture, GestureKind, Origin};
 use rustix::process::Signal;
 
-use crate::common::{Bench, Daemon, LOOK, UNDO, crlf, id};
+use crate::common::{Bench, Daemon, UNDO, crlf, id};
 use crate::notifications::{Call, Notified, Server};
 
 pub(crate) const TRAVAIL: &str = "_ada.travail@gmail.com";
@@ -26,8 +26,6 @@ const ARCHIVES: &str = "_ada.archives@gmail.com";
 pub(crate) const INBOX: &str = "INBOX";
 /// A copy of a few mails, new mail through IDLE, under load.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
-/// A few looks (the bench's [`LOOK`]) after a catch-up's commit.
-const SETTLE: Duration = LOOK.saturating_mul(4);
 const DAY: i64 = 24 * 3600;
 /// What the log must never hold: the mails' subjects, senders, addresses.
 const PRIVATE: [&str; 8] = [
@@ -255,6 +253,30 @@ async fn until_whole(bench: &Bench, daemon: &Daemon, account: &str, n: i64) {
     }
 }
 
+/// A pass of the notifier past each account's last change: what it would
+/// tell of them, it has told.
+pub(crate) async fn looked(bench: &Bench, daemon: &Daemon, accounts: &[&str]) {
+    for account in accounts {
+        daemon
+            .passed("the notifier's pass", account, bench.seq(account))
+            .await;
+    }
+}
+
+/// The notifier heard the server change hands `n` times or more (the log
+/// says `words` as often): nothing else follows it until a pass.
+async fn heard(daemon: &Daemon, words: &str, n: usize) {
+    let deadline = Instant::now() + PATIENCE;
+    while daemon.log().matches(words).count() < n {
+        assert!(
+            Instant::now() < deadline,
+            "never said \"{words}\" {n} times:\n{}",
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Nothing of the mail in the daemon's log.
 fn private(daemon: &Daemon) {
     let log = daemon.log();
@@ -342,7 +364,7 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
     )
     .await;
     // The first copy's mail, written to each directly: none.
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail", "perso", "archives"]).await;
     assert_eq!(server.calls(), [], "the first copy's mail notifies");
 
     // In one catch-up: a list's, one in Cc, a suspect one, one over a day
@@ -378,14 +400,14 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
         }
     );
     // Archives, on demand, takes the mail when asked: never a notification.
-    user.call(Request::CatchUp {
+    user.call(Request::Account(AccountRequest::CatchUp {
         account: id("archives"),
-    })
+    }))
     .await
     .unwrap();
     until_whole(&bench, &daemon, "archives", 6).await;
     until_whole(&bench, &daemon, "perso", 6).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail", "perso", "archives"]).await;
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
 
     // Dismissed: nothing more, and nothing closed.
@@ -404,7 +426,7 @@ async fn a_person_s_mail_notifies_once_and_nothing_else_does() {
     let daemon = world.daemon(&bench, &[]).await;
     let user = daemon.connect(Origin::Cli, None).await;
     up_to_date(&daemon, &user, 3).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail", "perso", "archives"]).await;
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
     assert_eq!(
         server.closed(),
@@ -422,7 +444,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
     let server = Server::start(&bus, true).await;
     let daemon = world.daemon(&bench, &[]).await;
     let user = copied(&daemon, &[notify("Travail", TRAVAIL)]).await;
-    user.call(Request::SetAccount {
+    user.call(Request::Settings(SettingsRequest::SetAccount {
         account: id("travail"),
         name: None,
         colour: None,
@@ -438,7 +460,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
         smtp_tls: None,
         user: None,
         addresses: None,
-    })
+    }))
     .await
     .unwrap();
     user.set_agents_rights("travail", AgentsRead::All)
@@ -448,7 +470,7 @@ async fn the_mark_notifies_and_a_reply_replaces_it() {
     // In Cc: not important, no notification.
     let uid = world.arrives(&[mail(1, &["someone@example.com"], &[TRAVAIL], "")])[0];
     until_whole(&bench, &daemon, "travail", 2).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail"]).await;
     assert_eq!(server.calls(), []);
 
     // S7: the assistant marks it important.
@@ -503,7 +525,7 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     let perso = server.nth(&daemon, 0).await;
     assert_eq!(perso.summary, "Gérard Lenoir · Perso");
     until_whole(&bench, &daemon, "travail", 2).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail", "perso"]).await;
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
 
     // Behind other windows: both.
@@ -532,7 +554,13 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
         .await
         .unwrap();
     server.closes(&daemon, travail).await;
-    tokio::time::sleep(SETTLE).await;
+    // A pass that began after the look's closing ended: a list's mail,
+    // which notifies nothing and closes nothing, makes one. The pass
+    // already logged read the store as it still is, but before the look.
+    let before = whole(&bench, "travail");
+    world.arrives(&[newsletter(1, TRAVAIL)]);
+    until_whole(&bench, &daemon, "travail", before + 1).await;
+    looked(&bench, &daemon, &["travail"]).await;
     assert_eq!(server.closed(), [travail]);
     // Then Perso, in the same window: Perso's.
     window.window_state(true, Some(id("perso"))).await.unwrap();
@@ -545,10 +573,10 @@ async fn a_window_in_front_holds_back_and_looking_closes_its_account_s_only() {
     // An agent does not say where a window is.
     let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
     let refused = agent
-        .call(Request::WindowState {
+        .call(Request::Window(WindowRequest::WindowState {
             focused: true,
             account: Some(id("perso")),
-        })
+        }))
         .await;
     assert!(
         matches!(&refused, Err(owl_link::CallError::Answer(p)) if p.code == "not_allowed"),
@@ -592,7 +620,7 @@ async fn ranger_archives_what_it_showed_and_annuler_puts_it_back() {
     world.dovecot.phone().flag(INBOX, later, "\\Seen");
     world.proxy.thaw();
     until_whole(&bench, &daemon, "travail", 3).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail"]).await;
 
     server.action(sent.id, "archive").await;
     server.closes(&daemon, sent.id).await;
@@ -831,7 +859,7 @@ async fn five_at_once_make_one_without_buttons() {
     assert_eq!(grouped.summary, "Travail\u{202F}: 5 mails importants");
     assert_eq!(grouped.body, "Gérard Lenoir");
     assert_eq!(grouped.actions, ["default", ""]);
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail"]).await;
     assert_eq!(server.notified().len(), 1, "{:#?}", server.calls());
     private(&daemon);
 }
@@ -860,11 +888,11 @@ async fn without_a_server_nothing_waits_and_sigterm_closes_what_is_open() {
     );
     world.arrives(&[mail(1, &[TRAVAIL], &[], "")]);
     until_whole(&bench, &daemon, "travail", 2).await;
-    tokio::time::sleep(SETTLE).await;
+    looked(&bench, &daemon, &["travail"]).await;
 
     // A server without buttons appears: what came before is not queued.
     let server = Server::start(&bus, false).await;
-    tokio::time::sleep(SETTLE).await;
+    heard(&daemon, "a notification server", 1).await;
     assert_eq!(server.calls(), []);
     world.arrives(&[mail(2, &[TRAVAIL], &[], "")]);
     let sent = server.nth(&daemon, 0).await;
@@ -878,9 +906,9 @@ async fn without_a_server_nothing_waits_and_sigterm_closes_what_is_open() {
 
     // Gone, then back: the next mail goes to the new one.
     let (calls, next) = server.stop().await;
-    tokio::time::sleep(SETTLE).await;
+    heard(&daemon, "no notification server", 2).await;
     let server = Server::again(&bus, true, calls, next).await;
-    tokio::time::sleep(SETTLE).await;
+    heard(&daemon, "a notification server", 2).await;
     world.arrives(&[mail(3, &[TRAVAIL], &[], "")]);
     let third = server.nth(&daemon, 1).await;
     assert_eq!(third.body, "Le devis du portail 3");

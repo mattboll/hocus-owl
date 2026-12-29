@@ -13,7 +13,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use owl_bench::{Act, FakeGoa, Fate, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup, Step};
 use owl_config::{Presence, SignInMethod};
-use owl_link::{Client, DraftFieldsLine, Event, Person, Request, ShowAnswer, SyncState};
+use owl_link::{
+    Client, DraftFieldsLine, Event, GestureRequest, Person, Request, ShowAnswer, SyncState,
+    WindowRequest,
+};
 use owl_types::{DraftId, DraftMode, Gesture, GestureKind, LocalId, Origin, OutboxState};
 
 use crate::common::{Bench, Daemon, WAIT, account, crlf, id};
@@ -89,10 +92,10 @@ async fn the_same_pid_runs_the_new_version_and_finds_its_records() {
     window.subscribe(id("travail"), 0).await.unwrap();
     // A gesture that waits: the account has no server to send it to.
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: id("travail"),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![LocalId(1)]),
-        })
+        }))
         .await
         .unwrap();
     let status = window.status().await.unwrap();
@@ -159,10 +162,10 @@ async fn a_window_the_old_program_started_is_waited_for_by_the_new_one() {
     let mut daemon = old(&bench, &vars).await;
     let user = daemon.connect(Origin::Cli, None).await;
     let shown: ShowAnswer = user
-        .typed(Request::ShowWindow {
+        .typed(Request::Window(WindowRequest::ShowWindow {
             account: None,
             mailto: None,
-        })
+        }))
         .await
         .unwrap();
     assert_eq!(shown, ShowAnswer::Started);
@@ -418,11 +421,18 @@ async fn copied(bench: &Bench, vars: &[(&str, &str)]) -> Daemon {
     .await
     .unwrap_or_else(|e| panic!("not added: {e}\n{}", daemon.log()));
     user.start_copy(id("travail")).await.unwrap();
+    up_to_date(&daemon).await;
+    daemon
+}
+
+/// Once the first account is up to date.
+async fn up_to_date(daemon: &Daemon) {
+    let user = daemon.connect(Origin::Cli, None).await;
     let deadline = Instant::now() + PATIENCE;
     loop {
         let status = user.status().await.unwrap();
         if status.accounts[0].sync.as_ref().map(|s| s.state) == Some(SyncState::UpToDate) {
-            return daemon;
+            return;
         }
         assert!(
             Instant::now() < deadline,
@@ -551,10 +561,10 @@ async fn a_draft_a_send_held_one_in_flight_and_a_gesture_waiting_all_come_throug
     let held = window.send(account.clone(), waiting).await.unwrap().entry;
     // A gesture waiting: the server does not answer.
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: account.clone(),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![the_devis(&bench)]),
-        })
+        }))
         .await
         .unwrap();
     // The kept draft's upload is counted apart, at the end: its composer's
@@ -672,10 +682,10 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     window.subscribe(account.clone(), 0).await.unwrap();
     proxy.hold("UID STORE", "X-GM-LABELS");
     window
-        .call(Request::Gesture {
+        .call(Request::Gesture(GestureRequest::Gesture {
             account: account.clone(),
             gesture: Gesture::on_messages(GestureKind::Archive, vec![the_devis(&bench)]),
-        })
+        }))
         .await
         .unwrap();
     // Its step on its way to the server.
@@ -683,21 +693,19 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     assert!(step.line.contains("-X-GM-LABELS"), "{}", step.line);
 
     upgrade(&bench);
-    // The step held, nothing upgrades.
-    let early = tokio::time::timeout(Duration::from_millis(1500), async {
-        loop {
-            match window.next_event().await {
-                Some(Event::Upgrading { .. }) | None => return,
-                Some(_) => {}
-            }
-        }
-    })
-    .await;
-    assert!(
-        early.is_err(),
-        "upgraded with a step in flight\n{}",
-        daemon.log()
-    );
+    // The new program found, the drain waits on the step held: nothing
+    // upgrades. Its exec before the step's end would show below, as the
+    // step sent twice.
+    daemon
+        .logged("restarting into the new version: finishing what is in flight")
+        .await;
+    while let Ok(event) = tokio::time::timeout(Duration::ZERO, window.next_event()).await {
+        assert!(
+            !matches!(event, Some(Event::Upgrading { .. }) | None),
+            "upgraded with a step in flight\n{}",
+            daemon.log()
+        );
+    }
     proxy.release();
     assert_eq!(upgrading(&daemon, &window).await, owl_link::VERSION);
     assert!(
@@ -709,7 +717,8 @@ async fn a_gesture_step_in_flight_finishes_before_the_exec_and_goes_once() {
     );
     drop(window);
     daemon.upgraded().await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The new program's journal looked at, and its account caught up.
+    up_to_date(&daemon).await;
     assert_eq!(archived(&proxy), 1, "sent twice");
     daemon.stop().await;
 }

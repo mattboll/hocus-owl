@@ -6,6 +6,7 @@
 //! it; a send stuck or refused: never an address, nor the server's words.
 
 use chrono::{Local, TimeZone};
+use owl_sanitize::escape_text;
 use owl_store::{StuckSend, ToTell, Unsent};
 use owl_types::{OutboxState, Reason};
 use owl_words::Lang;
@@ -73,7 +74,7 @@ pub fn sign_in(name: &str, reason: Reason, gmail: bool, unsent: Unsent, lang: La
     };
     Note {
         summary: w::sign_in(lang, name),
-        body: escaped(&body),
+        body: escape_text(&body),
         buttons: vec![(key::RECONNECT, w::RECONNECT.get(lang).to_owned())],
         transient: false,
         category: category::SIGN_IN,
@@ -120,7 +121,7 @@ pub fn stuck(send: &StuckSend, account: Option<&str>, gmail: bool, lang: Lang) -
     };
     Note {
         summary,
-        body: escaped(&body),
+        body: escape_text(&body),
         buttons: Vec::new(),
         transient: false,
         category: category::STUCK,
@@ -198,7 +199,7 @@ pub fn grouped(account: &str, told: &[ToTell], lang: Lang) -> Note {
                 name: account,
             },
         ),
-        body: escaped(&body),
+        body: escape_text(&body),
         buttons: Vec::new(),
         transient: false,
         category: category::MAIL,
@@ -244,7 +245,7 @@ pub fn subject(told: &ToTell) -> String {
     if told.apart {
         return String::new();
     }
-    escaped(&cut(&told.subject))
+    escape_text(&cut(&told.subject))
 }
 
 /// A subject cut at [`BODY_CHARS`].
@@ -256,13 +257,6 @@ fn cut(subject: &str) -> String {
     } else {
         subject.to_owned()
     }
-}
-
-/// Text in a body the server may read as markup: said as written.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 /// "Dans 3 h": three hours from `now`, to the minute.

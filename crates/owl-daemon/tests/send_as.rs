@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use owl_bench::{FakeGoa, Gmail, GoaAccount, Locale, Proxy, Smtp, SmtpSetup};
 use owl_config::{AddressState, Presence, SendAddress, SignInMethod};
-use owl_link::{CallError, Client, DraftFieldsLine, Problem, Request, SyncState};
+use owl_link::{
+    CallError, Client, DraftFieldsLine, DraftRequest, Problem, Request, SettingsRequest, SyncState,
+};
 use owl_types::{DraftId, DraftMode, Origin, OutboxId, OutboxState};
 
 use crate::common::{Bench, id};
@@ -35,7 +37,7 @@ fn typed(address: &str) -> SendAddress {
 
 /// `set_account` with its `addresses` only.
 fn set_addresses(addresses: Vec<SendAddress>) -> Request {
-    Request::SetAccount {
+    Request::Settings(SettingsRequest::SetAccount {
         account: id("travail"),
         name: None,
         colour: None,
@@ -51,7 +53,7 @@ fn set_addresses(addresses: Vec<SendAddress>) -> Request {
         smtp_tls: None,
         user: None,
         addresses: Some(addresses),
-    }
+    })
 }
 
 async fn addresses(client: &Client) -> Vec<SendAddress> {
@@ -77,11 +79,11 @@ async fn send_from(window: &Client, from: &str, to: &str) -> OutboxId {
         .unwrap();
     let draft = DraftId(opened.draft);
     window
-        .call(Request::DraftFrom {
+        .call(Request::Draft(DraftRequest::DraftFrom {
             account: id("travail"),
             draft,
             from: from.to_owned(),
-        })
+        }))
         .await
         .unwrap();
     let fields = DraftFieldsLine {
@@ -217,11 +219,11 @@ async fn a_typed_alias_is_offered_when_its_copy_keeps_it_and_dropped_when_rewrit
     assert_eq!(opened.from.address, ADDRESS);
     assert!(
         window
-            .call(Request::DraftFrom {
+            .call(Request::Draft(DraftRequest::DraftFrom {
                 account: id("travail"),
                 draft: DraftId(opened.draft),
                 from: "_camille@gmail.com".to_owned(),
-            })
+            }))
             .await
             .is_err()
     );

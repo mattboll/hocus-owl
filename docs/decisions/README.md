@@ -12,3 +12,4 @@ an approved note changes only through a new note.
 | [0004](0004-storage-and-search.md) | Storage and search: raw messages as files, SQLite, FTS5 (search on Enter) | approved |
 | [0005](0005-mcp-server.md) | The MCP server: every gesture but sending and deleting, per account | approved |
 | [0006](0006-sign-in.md) | Signing in: GNOME's accounts first, app passwords as the fallback, our OAuth client before a public release | approved |
+| [0007](0007-async-imap.md) | async-imap's future: stay, our own client on `imap-proto` as the fallback | approved |
