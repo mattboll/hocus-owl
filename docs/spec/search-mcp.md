@@ -8,9 +8,11 @@ on Enter, Gmail-like operators) and
 11, Sprint 2's [foundations](foundations.md) and Sprint 3's
 [copy](copy.md), which it extends and does not redesign.
 
-**Amendment proposed** (2026-12-29, #266, [gmail-misses](gmail-misses.md)
-section 2, not approved yet): section 2's `OR`, `AND`, `{}` and
-parentheses, and section 12's row.
+**Amended** (2026-12-29, #266, [gmail-misses](gmail-misses.md) section
+2; approved by the maintainer, 2026-12-29: `a b OR c` read as Gmail
+reads it, measured first on the test account, the chips showing the
+grouping): section 2's `OR`, `AND`, `{}` and parentheses, and section
+12's row.
 
 ## In one page
 

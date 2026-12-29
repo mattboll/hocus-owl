@@ -1,9 +1,9 @@
 # Sprint 15: what a Gmail user misses
 
-Status: **proposed** (2026-12-29), not approved: nothing here is coded
-before the maintainer answers its "Choice:" lines and approves it, and
-the mockup's "Au Sprint 15" view (section 7) is approved for everything
-visible. Tickets: #265 (section 1), #266 (section 2), #267 (section 3),
+Status: **approved, pending the mockup for the visible parts** (the
+maintainer's choices of 2026-12-29, in each section's "Decided" and at
+the end): #266 may be coded; #265, #267, #268, #269 and #270 wait for
+the mockup's "Au Sprint 15" view (section 7). Tickets: #265 (section 1), #266 (section 2), #267 (section 3),
 #268 (section 4), #269 (section 5), #270 (section 6), milestone "Sprint
 15 — What a Gmail user misses". It extends
 [window-reading](window-reading.md) (sections 5, 6, 12, 14, 17),
@@ -28,21 +28,21 @@ in the ticket before its code (most on the Gmail test account).
 | #267 | Ctrl+F in the reader: a field, every hit marked, next and previous, the count | no |
 | #268 | "Imprimer" a conversation or one mail, through the desktop's print dialog | no (the desktop's portal) |
 | #269 | Misspelt words underlined in the composer, suggestions on a right click or Shift+F10, fr and en | no |
-| #270 | An invitation's facts above its mail, and its answer as the maintainer chooses | depends on the choice |
+| #270 | An invitation's facts above its mail; on Gmail accounts "Ouvrir dans Google Agenda" to answer | no (a page opened in the browser) |
 
-**Safety framing**: no ticket gives agents anything. Unsubscribing and
-answering an invitation are outward gestures: the user's own only (no
-MCP tool, no gesture kind an agent's record can hold, as the Trash and
-Spam), each a journal record written before anything leaves, held 10
-seconds with "Annuler" and `z` (writing.md section 6: the outbox's
-`held`), and said in the toast. Neither is undoable once it has left:
-the toast says so in plain words after the delay. Search, find, print
-and spell-check read only.
+**Safety framing**: no ticket gives agents anything. Unsubscribing is
+an outward gesture: the user's own only (no MCP tool, no gesture kind
+an agent's record can hold, as the Trash and Spam), a journal record
+written before anything leaves, held 10 seconds with "Annuler" and `z`
+(writing.md section 6: the outbox's `held`), and said in the toast. It
+is not undoable once it has left: the toast says so in plain words
+after the delay. Answering an invitation opens a page in the browser;
+nothing is sent by us. Search, find, print and spell-check read only.
 
-Order: #266 has no screen change worth a mockup and can start once
-approved; #265, #267, #268, #269 and #270 wait for the mockup. #265 and
-#270 may share the outbox's new record kinds; #267 and #268 both touch
-the reader process's protocol: not in parallel.
+Order: #266 has no screen change worth a mockup and can start now;
+#265, #267, #268, #269 and #270 wait for the mockup. #265 and #270 share
+migration 0023; #267 and #268 both touch the reader process's protocol:
+neither pair in parallel.
 
 ## 1. Unsubscribe from a fold (#265)
 
@@ -115,7 +115,7 @@ the reader process's protocol: not in parallel.
   3. **on the sender's page**: an `https` URI only: opened in the
      browser (OpenURI, as links are), nothing sent by us.
 - **The gesture**: one click (or the fold's key, the mockup decides).
-  Choice 1.2 below says whether a sheet asks first. Then a toast, 10
+  No sheet (1.2): a toast, 10
   seconds, "Annuler" and `z`:
   - one-click: "Désabonnement de <titre> dans 10 s" then "Désabonné de
     <titre> : il faut parfois quelques jours à l'expéditeur";
@@ -126,7 +126,9 @@ the reader process's protocol: not in parallel.
   A failure says so with the server's status in words ("L'expéditeur a
   refusé (erreur 410)"; "Pas de réseau : réessaie plus tard"); never
   retried by itself.
-- **After**: Choice 1.3.
+- **After** (1.3): the source and the day are kept; if its mail keeps
+  coming, the fold says "Désabonné le <jour>, N mails depuis". Nothing
+  moves by itself.
 
 ### 1.3 What the code reads and writes
 
@@ -140,7 +142,7 @@ the reader process's protocol: not in parallel.
   above as data and near misses as fixtures; the facts version goes
   up and older rows are rescanned (window-reading.md section 14's way).
 - **Migration 0023** (only adds): `messages.unsubscribe` (the enum, as
-  JSON), and, if Choice 1.3 keeps it, `unsubscribed(account, source,
+  JSON), and `unsubscribed(account, source,
   at, way)`. `HEADER_FIELDS` gains `List-Unsubscribe-Post` and
   `DKIM-Signature` (a few hundred bytes a message; CONT-30's budget
   unchanged in kind).
@@ -152,8 +154,9 @@ the reader process's protocol: not in parallel.
   states `held → sending → done | refused | failed | cancelled`, written
   before anything leaves; `held` is the outbox's 10 s. By mail, the
   record is an outbox record (writing.md section 6), built by
-  `owl-compose`, no gesture kind sends (unchanged). One-click: Choice
-  1.1 says who POSTs. Logs name the record and the status, never the URI
+  `owl-compose`, no gesture kind sends (unchanged). One-click: the
+  background process POSTs after the 10 s, from the record (1.1), with
+  web.rs's client moved to `owl-net`. Logs name the record and the status, never the URI
   (it holds a token naming the user).
 
 ### 1.4 Safety
@@ -181,34 +184,15 @@ the reader process's protocol: not in parallel.
 - The window: the button on a fold, on a row and in the reader, absent
   in Spam and on a failed authentication; the toast's words.
 
-### 1.6 Choices
+### 1.6 Decided
 
-**Choice 1.1 — who sends the one-click request:**
-(a) the background process, after the 10 s, from the journal record,
-with web.rs's client moved to `owl-net` and given a POST (one HTTP
-client, the journal holds what was asked and answered);
-(b) the window's worker, the daemon only journalling (no HTTP in the
-daemon, but the record and the request in two processes);
-(c) never POST: a one-click mail is opened on its page like way 3.
-**Recommended: (a)**: the journal rule (written before it is sent, the
-answer kept) holds in one process; the code exists and only moves.
-
-**Choice 1.2 — ask first?**
-(a) no sheet: the toast with "Annuler" for 10 s, as Corbeille and Spam;
-(b) a sheet only for the mail way, naming the address the mail goes to;
-(c) a sheet every time, naming the way.
-**Recommended: (a)**: the same pattern as every gesture; the toast
-already says the way and the address, and the delay is the undo.
-
-**Choice 1.3 — after unsubscribing:**
-(a) nothing more;
-(b) remember the source and the day, and if its mail keeps coming,
-say it on the fold: "Désabonné le 3 janv., 4 mails depuis" (a fact,
-no guess);
-(c) (b), and also "Ranger" the fold's mails at once (undoable).
-**Recommended: (b)**: a real fact the user cannot get otherwise; Gmail
-files the sender's later mail in Spam, which we will not do by
-ourselves.
+- 1.1: Decided (maintainer, 2026-12-29): the background process sends the one-click request after
+  the 10 s, from its journal record; web.rs's client moves to `owl-net`
+  and gains a POST.
+- 1.2: Decided (maintainer, 2026-12-29): no sheet; a toast with "Annuler" for 10 s.
+- 1.3: Decided (maintainer, 2026-12-29): remember the source and the day; the fold shows "Désabonné
+  le <jour>, N mails depuis" when its mail keeps coming; nothing moves
+  by itself.
 
 ## 2. Search: OR, AND, braces and parentheses (#266)
 
@@ -313,16 +297,10 @@ since set apart applies after the tree (as today, after the parts).
 - The window: chips and "ou"; ✕ on a leaf inside a group.
 - MCP: an OR query through the tool.
 
-### 2.6 Choices
+### 2.6 Decided
 
-**Choice 2.1 — a mix of space and OR without parentheses
-(`a b OR c`):**
-(a) read it as the measure says Gmail does, silently, the chips showing
-the grouping;
-(b) refuse it in plain words, asking for parentheses ("Ajoute des
-parenthèses : (a b) OR c ou a (b OR c)").
-**Recommended: (a)**: the ticket says "as Gmail reads them", and the
-chips make the reading visible.
+- 2.1: Decided (maintainer, 2026-12-29): `a b OR c` is read as Gmail reads it, measured first on the
+  test account; the chips show the grouping.
 
 ## 3. Find in the open mail (#267)
 
@@ -354,7 +332,7 @@ chips make the reading visible.
 - **Matching**: a substring, case and accents folded as the index folds
   (`owl_store::fold`: `ecole` finds "École"), across inline elements
   (`fac<b>ture</b>`), not across blocks; whitespace runs equal one space.
-- **Where**: Choice 3.1. Every message of the conversation is searched,
+- **Where** (3.1): the bodies and their quoted history. Every message of the conversation is searched,
   folded ones too: a folded message or quoted history holding a hit
   **opens**, and folds back when the field closes if the user did not
   open it themselves. A message not yet copied (header only) is skipped
@@ -393,15 +371,9 @@ Local and read-only: no journal, nothing for agents, no network.
   Shift+Enter wrapping, a folded message opening and folding back,
   Escape, `t` keeping the field.
 
-### 3.6 Choices
+### 3.6 Decided
 
-**Choice 3.1 — what the find covers:**
-(a) the bodies only (each message's text, its quoted history);
-(b) the bodies, and the window-drawn heads (sender, recipients, date)
-and the subject.
-**Recommended: (a)**: the bodies are where long text is; names are found
-by the eye in the heads, and (b) means a second marking path in iced
-widgets for little.
+- 3.1: Decided (maintainer, 2026-12-29): the find covers the mails' bodies and their quoted history.
 
 ## 4. Print (#268)
 
@@ -445,8 +417,8 @@ widgets for little.
 
 ### 4.2 What the user sees and does
 
-- "Imprimer" (Ctrl+P) in the reader's toolbar prints the conversation:
-  Choice 4.2 says which of its messages. "Imprimer ce mail" in a
+- "Imprimer" (Ctrl+P) in the reader's toolbar prints the conversation,
+  every message, folded ones too (4.2). "Imprimer ce mail" in a
   message's head prints that one.
 - The desktop's dialog (printer, pages, copies, paper, "Imprimer dans un
   fichier"), then the pages: at the top the account's address, the
@@ -468,7 +440,7 @@ widgets for little.
 - **Pages**: cut at a gap between line boxes, never through a line of
   text or an image smaller than a page (Blitz gives the boxes); a taller
   image or table is cut where it must.
-- The PDF is made by Choice 4.1's way inside the reader process (no
+- The PDF is made as a vector PDF through `krilla` (4.1) inside the reader process (no
   file, no network, as today), its bytes back over the pipe (one
   conversation: a few MB at most; a limit of 64 MB, else the error), the
   window writes them to a sealed memfd and passes the fd to `Print` with
@@ -493,30 +465,12 @@ shown (needs §6.6).
   printed, no toast left.
 - Once by hand on the maintainer's GNOME, printing to a file.
 
-### 4.6 Choices
+### 4.6 Decided
 
-**Choice 4.1 — how the pages are made:**
-(a) **raster**: each page drawn by `anyrender_vello_cpu` (already ours)
-at 300 dpi and wrapped in a PDF of images (krilla or a small writer of
-ours): least code, but the PDF holds no text (a "print to file" of an
-invoice cannot be searched or copied), larger files;
-(b) **vector**: a `PaintScene` of ours writing PDF through `krilla`:
-text as text, small files, sharp at any size; more work (fonts,
-gradients, clips mapped), one new permissive crate;
-(c) **the browser**: our print page written as a self-contained HTML
-file (images inlined, a `Content-Security-Policy` meta allowing nothing
-remote) opened through OpenURI, printed by the browser: real
-pagination for free, but the user leaves the window, and the browser
-adds its own headers and footers.
-**Recommended: (b)**: a printed or saved mail stays text, the reader
-stays the one renderer, nothing leaves the window; it is the costlier
-way (an L more than an M).
-
-**Choice 4.2 — what "Imprimer" prints of a conversation:**
-(a) every message, folded ones too, as Gmail's "Print all";
-(b) the messages open in the reader only.
-**Recommended: (a)**: as Gmail; "Imprimer ce mail" covers the single
-one.
+- 4.1: Decided (maintainer, 2026-12-29): a vector PDF, written through `krilla` by a `PaintScene` of
+  ours, handed to the desktop's print dialog.
+- 4.2: Decided (maintainer, 2026-12-29): every message of the conversation; "Imprimer ce mail" prints
+  one.
 
 ## 5. Spell-check in the composer (#269)
 
@@ -567,7 +521,7 @@ one.
 - **Suggestions**: a right click on the word, or Shift+F10 / the Menu
   key with the cursor in it, opens a small menu: up to five
   suggestions (Enter or a click replaces the word, one undo step),
-  then Choice 5.3's entries. Escape closes.
+  then "Ajouter au dictionnaire" (5.3). Escape closes.
 - **Not checked**: quoted lines (`> ` and the reply's history),
   the signature, addresses, links, words with digits or `@`, a word of
   one letter, a word being typed (checked when the cursor leaves it or
@@ -578,7 +532,9 @@ one.
   account settings say "Dictionnaire français absent". The package
   gains `Recommends: hunspell-fr, hunspell-en-us` (`packaging/deb/
   build.sh`'s list), so a normal install has both.
-- The language: Choice 5.2.
+- The language (5.2): a word is right if the fr or the en dictionary
+  accepts it; the paragraph's guessed language (which dictionary
+  accepts more of its words) only orders the suggestions.
 
 ### 5.3 What the code reads and writes
 
@@ -598,7 +554,7 @@ one.
   word under the pointer or the cursor.
 - The draft's bytes never hold a mark: spelling is the window's, not the
   message's.
-- Writes: the switch, and Choice 5.3's words if kept, through the daemon
+- Writes: the switch, and the user's words (5.3), through the daemon
   (one writer of the configuration), `[account] spell = true` and a
   global `[spelling] words = []`.
 
@@ -619,37 +575,14 @@ are not checked (no window); MCP gets nothing.
   line and after an edit; a right click's menu, a replacement undone by
   Ctrl+Z; the budget test above.
 
-### 5.6 Choices
+### 5.6 Decided
 
-**Choice 5.1 — the checker:**
-(a) `spellbook` (MPL-2.0, named in `deny.toml` per decision 0003,
-unmodified): pure Rust, check and suggest, maintained;
-(b) `zspell` (Apache-2.0): permissive, but its suggestions are not
-finished and it has not moved since 2024;
-(c) the system's libhunspell through `hunspell-sys` (LGPL-2.1 taken
-from its tri-licence, a decision too): the reference checker, but FFI,
-`unsafe`, a C library at run time.
-**Recommended: (a)**: the only pure-Rust one with suggestions; MPL is
-already accepted for unmodified crates.
-
-**Choice 5.2 — which language checks a word:**
-(a) a word is right if **either** dictionary accepts it; the
-suggestions come from the paragraph's language, guessed by which
-dictionary accepts more of its words;
-(b) each paragraph's language guessed the same way, and its words
-checked in that language only;
-(c) one language a message, from the reply's or the account's, changed
-in the composer.
-**Recommended: (a)**: nothing to choose or guess for checking, mixed
-fr/en mail (names, English terms in French text) stays quiet; the guess
-only orders suggestions.
-
-**Choice 5.3 — the user's own words:**
-(a) "Ajouter au dictionnaire" in the menu (one list for all accounts,
-kept by the daemon, removable in the settings);
-(b) suggestions only.
-**Recommended: (a)**: without it, names and client words stay
-underlined forever, and the underline stops meaning anything.
+- 5.1: Decided (maintainer, 2026-12-29): `spellbook`, named in `deny.toml` (MPL-2.0, unmodified,
+  decision 0003).
+- 5.2: Decided (maintainer, 2026-12-29): a word is right if the fr or the en dictionary accepts it;
+  the paragraph's guessed language only orders the suggestions.
+- 5.3: Decided (maintainer, 2026-12-29): "Ajouter au dictionnaire", one list for all accounts, kept
+  by the daemon.
 
 ## 6. Calendar invitations (#270)
 
@@ -723,7 +656,11 @@ underlined forever, and the underline stops meaning anything.
 - The unnamed calendar part and a duplicate `.ics` leave the
   attachments list (the `.ics` stays downloadable from the card's
   menu: "Enregistrer le fichier .ics").
-- **The answer**: Choice 6.1.
+- **The answer** (6.1): on a Gmail account, "Ouvrir dans Google Agenda"
+  on the card opens the event's day in the browser (the account chosen
+  in the address; the exact URL [?] checked on the test account), where
+  Google records the answer and tells the organiser. A plain server's
+  card shows the facts only.
 
 ### 6.3 What the code reads and writes
 
@@ -746,13 +683,9 @@ underlined forever, and the underline stops meaning anything.
 ### 6.4 Safety
 
 - Showing is read-only.
-- Answering, if it sends (Choice 6.1 (b) or (c)): the user's own
-  gesture, through the outbox (held 10 s, "Annuler", `z`, in Envoyés),
-  to the ORGANIZER's address only, from the address the invitation
-  named as attendee (the account's or an alias); never an agent's (no
-  MCP tool, no gesture kind). An invitation whose authentication failed
-  gets no answer buttons ("Vérifie l'expéditeur d'abord").
-- Opening a calendar page is an OpenURI, nothing sent by us.
+- Answering opens a calendar page: an OpenURI, nothing sent by us, no
+  journal; no MCP tool. An invitation whose authentication failed gets
+  no "Ouvrir dans Google Agenda" ("Vérifie l'expéditeur d'abord").
 
 ### 6.5 Tests
 
@@ -765,36 +698,23 @@ underlined forever, and the underline stops meaning anything.
 - Worker: each fixture's summary; the limits.
 - Store: the stale marks across two messages of one UID.
 - The window: each card's words, local and foreign zones.
-- If an answer sends: the iMIP REPLY's exact bytes (RFC 5546's required
-  properties only, the attendee's PARTSTAT), on the bench's SMTP, in
-  Envoyés; refused from MCP.
+- "Ouvrir dans Google Agenda": the URL asked of OpenURI (a fake
+  desktop), on a Gmail account only.
 
-### 6.6 Choices
+### 6.6 Decided
 
-**Choice 6.1 — the answer:**
-(a) **open the calendar's page**: for a Gmail account, "Ouvrir dans
-Google Agenda" at the event's day (the account chosen in the address;
-the exact URL [?] checked on the test account), where Google records
-the answer and tells the organiser; plain servers: facts only;
-(b) **send the iTIP REPLY ourselves**: "Oui", "Peut-être", "Non" on the
-card, an iMIP mail through the outbox, every account;
-(c) **(a) for Gmail accounts, (b) for plain servers**;
-(d) **facts only**: no answer of ours (Google's invitations carry their
-own answer links in the body already).
-**Recommended: (a)**: on Gmail the answer lands where the phone sees it
-and no new send path is built; (b)'s reply likely leaves the user's own
-Google Calendar unanswered [?], and plain servers can get (b) later
-when asked.
+- 6.1: Decided (maintainer, 2026-12-29): "Ouvrir dans Google Agenda" for Gmail accounts; facts only on
+  plain servers.
 
 ## 7. The mockup: what its "Au Sprint 15" view adds
 
-After the choices, one view, one scenario a ticket, in the mockup's own
+One view, one scenario a ticket, in the mockup's own
 components (no hand-drawn one-offs), bolder than Gmail side by side:
 
 - **#265**: a fold with "Se désabonner" (hover and focus), the opened
   fold's head, the reader's head next to the sender; the toast's two
-  steps for one-click and for mail; Choice 1.3's line on a fold if
-  kept.
+  steps for one-click and for mail; "Désabonné le…, N mails depuis"
+  on a fold.
 - **#267**: the find field under the reader's toolbar, its count and
   arrows, marks in two mails (one opened by the find), "Aucun
   résultat".
@@ -803,8 +723,8 @@ components (no hand-drawn one-offs), bolder than Gmail side by side:
   image's placeholder.
 - **#269**: a composer with two wavy underlines (one French, one
   English word) and the suggestions' menu.
-- **#270**: four cards above their mails: an invitation (with Choice
-  6.1's answer), an update, a cancellation, a reply; a stale card.
+- **#270**: four cards above their mails: an invitation (with "Ouvrir
+  dans Google Agenda"), an update, a cancellation, a reply; a stale card.
 - **#266**: none, unless asked: the chips' "ou" uses the existing chip.
 
 ## 8. Left for later
@@ -814,11 +734,15 @@ components (no hand-drawn one-offs), bolder than Gmail side by side:
 | "Manage subscriptions": a list of every source with a way to unsubscribe | when asked |
 | Filing a source's later mail in Spam after unsubscribing (Gmail's way) | not planned: hocus-owl does not move mail by itself |
 | Grammar checking, autocorrect | not planned (needs §3: no AI, no network) |
-| Find in the window-drawn heads (if Choice 3.1 is (a)) | when asked |
+| Find in the window-drawn heads | when asked |
 | Printing several conversations at once | when asked |
 | Creating events, a calendar view, answering from MCP | not planned |
+| Answering an invitation by an iTIP REPLY of ours (plain servers) | when asked |
 
-## Choices to confirm
+## Choices, confirmed
 
-1.1, 1.2, 1.3 (section 1.6), 2.1 (2.6), 3.1 (3.6), 4.1, 4.2 (4.6), 5.1,
-5.2, 5.3 (5.6), 6.1 (6.6).
+The maintainer's answers of 2026-12-29, each the recommended one: 1.1,
+1.2, 1.3 (section 1.6), 2.1 (2.6), 3.1 (3.6), 4.1, 4.2 (4.6), 5.1,
+5.2, 5.3 (5.6), 6.1 (6.6). The [?] measurements stay the tickets'
+first steps; a measure that contradicts a decision goes back to the
+maintainer before code.
