@@ -13,6 +13,7 @@ use owl_window::theme::Scheme;
 use owl_words::Lang;
 
 use crate::common::{Bench, id, run, simulator, travail_window};
+use crate::described::same_controls;
 use crate::reader::scene;
 
 const FR: Lang = Lang::French;
@@ -37,6 +38,7 @@ async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
     bench.configure_world();
     bench.seed_world("travail", TRAVAIL);
     let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     // The name, in French too; the desktop's title bar says it alone.
     assert_eq!(tree.name, "Hocus Owl, Travail");
@@ -99,6 +101,7 @@ async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
     // j: the first row selected, the screen reader's focus on it.
     let task = window.update(Message::List(list::Message::Key(list::Key::Next)));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     // After "Tout cocher", the list's first row.
     let first = find(&tree, "list")
@@ -114,6 +117,7 @@ async fn the_inbox_and_a_fold_say_their_rows_and_positions() {
         source.clone(),
     ))));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let fold = find(&tree, &format!("fold:{source}"));
     assert_eq!(fold.expanded, Some(true));
@@ -139,6 +143,7 @@ async fn the_phishing_mail_says_both_checks_and_its_links_real_targets() {
     let mut s = scene(false).await;
     let phishing = s.mail("inbox-02-colibri.eml");
     s.open("inbox-02-colibri.eml").await;
+    same_controls(&mut s.w.window).await;
     let (tree, _) = s.w.window.accessible();
 
     // Its row says it is suspect.
@@ -206,6 +211,7 @@ async fn the_phishing_mail_says_both_checks_and_its_links_real_targets() {
     s.w.update(Message::Reader(Msg::Key(Key::Next)));
     s.w.until("a link focused", |w| w.reader().link_focused())
         .await;
+    same_controls(&mut s.w.window).await;
     let (tree, _) = s.w.window.accessible();
     assert_eq!(tree.focus.as_deref(), Some(body.key.as_str()));
     let subtree = tree.subtrees.iter().find(|t| t.tree_id == graft).unwrap();
@@ -231,6 +237,7 @@ async fn each_room_is_followed_by_its_settings_button() {
     bench.seed_world("travail", TRAVAIL);
     bench.seed_world("perso", "alex.martin@example.com");
     let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let side = find(&tree, "sidebar");
     let keys: Vec<&str> = side.children.iter().map(|n| n.key.as_str()).collect();
@@ -257,6 +264,7 @@ async fn each_room_is_followed_by_its_settings_button() {
     let sheet = window.sheets().settings().expect("Perso's settings");
     assert_eq!(sheet.account(), &id("perso"));
     assert_eq!(window.current(), Some(&id("travail")));
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     assert_eq!(find(&tree, "room:travail").selected, Some(true));
 }
@@ -284,6 +292,7 @@ async fn the_settings_parts_are_tabs_and_the_one_shown_is_selected() {
     ];
     for (shown, (title, holds)) in parts.into_iter().enumerate() {
         clicked(&mut window, &format!("settings:part:{shown}")).await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         let tabs = find(&tree, "settings:parts");
         assert_eq!(tabs.role, Role::TabList);
@@ -344,6 +353,7 @@ async fn the_settings_parts_are_tabs_and_the_one_shown_is_selected() {
         Err(owl_link::Problem::new("bad_setting", "x")),
     ));
     send(&mut window, Message::Sheet(refused)).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let panel = find(&tree, "settings:part");
     assert_eq!(panel.name, "Les agents");
@@ -360,6 +370,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     // `?`: the keyboard sheet, its groups and lines.
     let task = window.update(Message::Sheet(sheets::Msg::OpenKeys));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, acts) = window.accessible();
     let keys = find(&tree, "keys");
     assert_eq!(
@@ -420,6 +431,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
     // mail server's pressed through the tree, the next step's fields.
     let task = window.update(Message::Sheet(sheets::Msg::OpenAdd));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, acts) = window.accessible();
     let add = find(&tree, "add");
     assert_eq!(add.role, Role::Dialog);
@@ -433,6 +445,7 @@ async fn sheets_are_modal_dialogs_and_a_screen_reader_presses_their_buttons() {
         .expect("the mail server's choice");
     let task = window.update(mail_server);
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let add = find(&tree, "add");
     assert_eq!(add.name, "Un serveur de courrier");
@@ -463,6 +476,7 @@ async fn triage_s_controls_have_names() {
         vec![(crate::common::id("travail"), crate::common::up_to_date())],
     )
     .await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let all = find(&tree, "list:check-all");
     assert_eq!(
@@ -499,6 +513,7 @@ async fn triage_s_controls_have_names() {
         .unwrap();
     let task = window.update(toggle);
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let bar = find(&tree, "list:batch");
     assert_eq!((bar.role, bar.name.as_str()), (Role::Toolbar, "1 cochée"));
@@ -523,6 +538,7 @@ async fn triage_s_controls_have_names() {
         first,
     ))));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let tools: Vec<&str> = find(&tree, "reader:tools")
         .children
@@ -550,6 +566,7 @@ async fn triage_s_controls_have_names() {
     assert_eq!(writing.last(), Some(&"Transférer"), "{writing:?}");
     let task = window.update(Message::Triage(Triage::Key(owl_window::triage::Key::Undo)));
     run(&mut window, task).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let toast = find(&tree, "toast");
     assert_eq!(toast.role, Role::Status);
@@ -647,6 +664,7 @@ async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
             Message::Triage(Triage::Key(owl_window::triage::Key::Later)),
         )
         .await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         let dialog = find(&tree, "later");
         assert_eq!(
@@ -669,6 +687,7 @@ async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
 
         // `4` by a screen reader's click: the chooser, its field focused.
         clicked(&mut window, "later:4").await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         assert_eq!(tree.focus.as_deref(), Some("later:hour"));
         let grid = find(&tree, "later:days");
@@ -703,6 +722,7 @@ async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
         // Friday chosen by a screen reader's click; an hour that is not
         // one greys the button and says what an hour is.
         clicked(&mut window, "later:day:27").await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         assert_eq!(find(&tree, "later:day:27").selected, Some(true));
         assert_eq!(find(&tree, "later:go").name, words.tomorrow_nine);
@@ -711,6 +731,7 @@ async fn the_plus_tard_chooser_is_a_grid_of_named_days() {
             Message::Triage(Triage::Later(Later::Hour("25".to_owned()))),
         )
         .await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         let go = find(&tree, "later:go");
         assert_eq!((go.name.as_str(), go.disabled), (words.no_hour, true));
@@ -862,6 +883,7 @@ async fn every_control_has_a_name_and_says_its_key() {
         Message::List(list::Message::Press(Spot::Conversation(first))),
     )
     .await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     every_control_is_named(&tree);
     for (key, shortcut) in [
@@ -883,6 +905,7 @@ async fn every_control_has_a_name_and_says_its_key() {
         Message::Composer(Composer::Open(Open::new(crate::common::id("travail")))),
     )
     .await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     every_control_is_named(&tree);
     says_key(&tree, "composer:close", "Échap");
@@ -954,6 +977,7 @@ async fn writing_s_places_say_their_bars_and_rows() {
         ],
     )
     .await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     every_control_is_named(&tree);
     let travail = crate::common::id("travail");
@@ -993,6 +1017,7 @@ async fn writing_s_places_say_their_bars_and_rows() {
     // Brouillons, in the list's place: Nouveau message, then each draft
     // with its place among them.
     apply(&mut pump, &mut window, vec![Message::Show(Place::Drafts)]).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     every_control_is_named(&tree);
     assert!(tree.find("list").is_none(), "{}", tree.dump());
@@ -1035,6 +1060,7 @@ async fn writing_s_places_say_their_bars_and_rows() {
 
     // Boîte d'envoi: each entry that waits, its state said.
     apply(&mut pump, &mut window, vec![Message::Show(Place::Outbox)]).await;
+    same_controls(&mut window).await;
     let (tree, _) = window.accessible();
     let outbox = find(&tree, "outbox");
     assert_eq!(outbox.role, Role::ListBox);
@@ -1064,6 +1090,7 @@ async fn an_empty_inbox_s_drawing_is_an_image_named_by_the_catalogue() {
     drop(bench.writer("travail"));
     for (lang, name) in [(FR, "Boîte vide"), (Lang::English, "Inbox empty")] {
         let mut window = travail_window(&bench, lang, Scheme::Light).await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         let drawing = find(&tree, "list:asleep");
         assert_eq!((drawing.role, drawing.name.as_str()), (Role::Image, name));
@@ -1092,6 +1119,7 @@ async fn an_empty_inbox_s_drawing_is_an_image_named_by_the_catalogue() {
             },
         ))));
         run(&mut window, task).await;
+        same_controls(&mut window).await;
         let (tree, _) = window.accessible();
         assert!(tree.find("list:asleep").is_none(), "{}", tree.dump());
     }

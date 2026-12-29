@@ -8,6 +8,7 @@ mod budget;
 mod common;
 mod composer;
 mod copy;
+mod described;
 mod driven;
 mod go;
 mod grown;
