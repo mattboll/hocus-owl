@@ -28,6 +28,9 @@ pub struct Authentication {
     pub spf: Option<String>,
     pub dkim: Option<String>,
     pub dmarc: Option<String>,
+    /// The domain of each `dkim=pass` result (its `header.d`, else its
+    /// `header.i`'s domain), lower case: whose signature the server checked.
+    pub dkim_passed: Vec<String>,
 }
 
 /// The kept links of `found` (text, href), and how many others were
@@ -190,8 +193,12 @@ pub fn authentication_where(
             spf: None,
             dkim: None,
             dmarc: None,
+            dkim_passed: Vec::new(),
         };
         for part in parts {
+            if let Some(domain) = dkim_passed(part) {
+                found.dkim_passed.push(domain);
+            }
             let Some((method, result)) = part
                 .split_whitespace()
                 .next()
@@ -212,6 +219,33 @@ pub fn authentication_where(
         }
         Some(found)
     })
+}
+
+/// The signing domain of a `dkim=pass` result.
+fn dkim_passed(part: &str) -> Option<String> {
+    let mut tokens = part.split_whitespace();
+    let (method, result) = tokens.next()?.split_once('=')?;
+    if !method.eq_ignore_ascii_case("dkim") || !result.eq_ignore_ascii_case("pass") {
+        return None;
+    }
+    let mut by_i = None;
+    for token in tokens {
+        let Some((name, value)) = token.split_once('=') else {
+            continue;
+        };
+        let value = value.trim_matches('"').to_ascii_lowercase();
+        match name.to_ascii_lowercase().as_str() {
+            "header.d" if !value.is_empty() => return Some(value),
+            "header.i" => {
+                by_i = value
+                    .rsplit_once('@')
+                    .map(|(_, d)| d.to_owned())
+                    .or(Some(value));
+            }
+            _ => {}
+        }
+    }
+    by_i.filter(|d| !d.is_empty())
 }
 
 /// A field's value on one line.

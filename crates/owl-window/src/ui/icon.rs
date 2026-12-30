@@ -77,9 +77,11 @@ pub enum Icon {
     Spam,
     /// A bin with its lid: Corbeille, the place.
     Trash,
+    /// An envelope crossed out (the mockup's `unsub`): "Se désabonner".
+    Unsubscribe,
 }
 
-const ICONS: usize = 40;
+const ICONS: usize = 41;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -123,6 +125,7 @@ impl Icon {
         Icon::Quote,
         Icon::Spam,
         Icon::Trash,
+        Icon::Unsubscribe,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -149,6 +152,10 @@ impl Icon {
             ),
             Icon::Trash => (
                 r#"<path d="M4.5 6.5h15M9.5 6.5V4.9a1.4 1.4 0 0 1 1.4-1.4h2.2a1.4 1.4 0 0 1 1.4 1.4v1.6"/><path d="M6.3 6.5l.9 12.1a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.9-12.1M10 10.5v6M14 10.5v6"/>"#,
+                1.7,
+            ),
+            Icon::Unsubscribe => (
+                r#"<rect x="3" y="5.5" width="14" height="11" rx="2"/><path d="M3.5 7l6.5 4.5L16.5 7"/><circle cx="18" cy="17" r="4"/><path d="M15.8 19.2l4.4-4.4"/>"#,
                 1.7,
             ),
             Icon::Shield => (

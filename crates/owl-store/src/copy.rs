@@ -298,14 +298,22 @@ impl Store {
             .transaction()
             .map_err(err("starting a message's transaction"))?;
         let facts = Columns::of(m.facts.as_ref());
-        let [automated, direct, source, title, auth, deceptive] = facts.values();
+        let [
+            automated,
+            direct,
+            source,
+            title,
+            auth,
+            deceptive,
+            unsubscribe,
+        ] = facts.values();
         tx.execute(
             "UPDATE messages SET blob = ?2, size = ?3, content = 'full', date = ?4,
                 date_source = ?5, message_id = ?6, subject = ?7, sender = ?8, in_reply_to = ?9,
                 damage = ?10, charset_guess = ?11, hidden_chars = ?12, parsed = ?13,
                 snippet = ?14, apart = ?15, apart_version = ?16, automated = ?17, direct = ?18,
                 fold_source = ?19, fold_title = ?20, auth = ?21, deceptive_links = ?22,
-                facts_version = ?23
+                facts_version = ?23, unsubscribe = ?24
              WHERE id = ?1",
             params![
                 id.0,
@@ -331,6 +339,7 @@ impl Store {
                 auth,
                 deceptive,
                 facts.version,
+                unsubscribe,
             ],
         )
         .map_err(err("completing a message"))?;

@@ -229,6 +229,11 @@ impl Writer {
                 // left open is a run's that ended, closed as its composer
                 // would have (writing.md, section 4). Not closed, it stays
                 // in Brouillons: nothing is lost.
+                // An unsubscribing held when the last run stopped is taken
+                // back: no one saw its toast end (gmail-misses.md 1.4).
+                if let Err(e) = store.unsubscribes_at_start() {
+                    tracing::error!(error = %e, "settling the unsubscribings left");
+                }
                 match store.close_open_drafts() {
                     Ok(0) => {}
                     Ok(drafts) => tracing::info!(drafts, "drafts left open: closed"),

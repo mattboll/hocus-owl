@@ -130,6 +130,12 @@ pub fn short(lang: Lang, at: Moment, today: Day) -> String {
     }
 }
 
+/// A day without its weekday, short: `14 nov.`, and its year when it is
+/// not this one.
+pub fn date(lang: Lang, day: Day, today: Day) -> String {
+    day_month(lang, day, today, date::SHORT_MONTHS.get(lang))
+}
+
 /// A day with its weekday, short: `jeu. 26 nov.`, and its year when it is
 /// not this one.
 pub fn day(lang: Lang, day: Day, today: Day) -> String {

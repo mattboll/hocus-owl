@@ -232,6 +232,8 @@ pub struct Offers {
     pub later: bool,
     pub trash: bool,
     pub spam: bool,
+    /// "Se désabonner": the account writes (gmail-misses.md section 1.2).
+    pub unsubscribe: bool,
 }
 
 impl Offers {
@@ -241,6 +243,7 @@ impl Offers {
         later: true,
         trash: true,
         spam: true,
+        unsubscribe: true,
     };
 
     /// What `moves` (UIDPLUS), `trash` (a `\Trash` mailbox) and `junk` (a
@@ -251,6 +254,7 @@ impl Offers {
             later: moves,
             trash: moves && trash,
             spam: moves && junk,
+            unsubscribe: true,
         }
     }
 
@@ -271,6 +275,7 @@ impl Offers {
             later: self.later && other.later,
             trash: self.trash && other.trash,
             spam: self.spam && other.spam,
+            unsubscribe: self.unsubscribe && other.unsubscribe,
         }
     }
 }
@@ -408,6 +413,9 @@ pub struct Toast {
     pub undo: Vec<AccountId>,
     /// "Ouvrir": the draft an agent prepared (writing.md, section 10).
     pub open: Option<Prepared>,
+    /// An unsubscribing held (gmail-misses.md section 1.2): Annuler takes
+    /// its record back, and says it undid `.2`.
+    pub unsubscribe: Option<(AccountId, i64, String)>,
     shown: Instant,
     pub left: f32,
     /// As it comes (opening.md, section 6.1).
@@ -428,11 +436,17 @@ impl Toast {
             line,
             undo,
             open: None,
+            unsubscribe: None,
             shown: Instant::now(),
             left: 1.0,
             rise: None,
             stamped: false,
         }
+    }
+
+    /// It has an Annuler.
+    pub fn undoes(&self) -> bool {
+        !self.undo.is_empty() || self.unsubscribe.is_some()
     }
 
     /// Just made: the window has not shown it yet.

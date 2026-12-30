@@ -150,6 +150,7 @@ impl Window {
                     self.offers(&account.id),
                     self.sending.kept(&account.id),
                     self.filling(&account.id),
+                    self.unsubscribing.held_of(&account.id),
                     &mut listed,
                 ));
                 acts.extend(listed.map(Message::List));
@@ -226,7 +227,7 @@ impl Window {
                     }),
                 ));
             }
-            if !toast.undo.is_empty() {
+            if toast.undoes() {
                 let undo = Node::new("toast:undo", Role::Button, owl_words::toast::UNDO.get(lang));
                 node = node.child(acts.click(undo, Message::Triage(Msg::Undo)));
             }

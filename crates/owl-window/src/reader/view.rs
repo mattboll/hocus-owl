@@ -47,6 +47,8 @@ pub struct Cx<'a> {
     /// The window opened the conversation by itself after a gesture, and
     /// it is not his yet: his first press or scroll in it is said.
     pub unasked: bool,
+    /// The mails whose unsubscribing is held: their heads offer none.
+    pub unsubscribing: &'a std::collections::HashSet<owl_types::LocalId>,
 }
 
 impl Cx<'_> {
@@ -557,6 +559,28 @@ impl Reader {
         }
         if !last {
             head = head.on_press(Msg::Toggle(m.id));
+        }
+        if let Some((newest, shown)) = self
+            .shown()
+            .and_then(|s| s.read.as_ref())
+            .map(|r| &r.unsubscribe)
+            && *newest == m.id
+        {
+            if let Some(left) = shown.left {
+                head = head.left(
+                    crate::list::left_words(cx.lang, &cx.clock, left),
+                    left.since > 0,
+                );
+            }
+            if let Some(way) = &shown.way
+                && cx.writes
+                && !cx.unsubscribing.contains(&m.id)
+            {
+                head = head.unsubscribe(
+                    owl_words::unsubscribe::BUTTON.get(cx.lang),
+                    Msg::Unsubscribe(m.id, way.clone()),
+                );
+            }
         }
         let mut inside = column![].spacing(8);
         for line in self.lines(cx, mail) {

@@ -31,6 +31,7 @@ pub mod schema;
 mod signatures;
 mod store;
 mod threads;
+mod unsubscribe;
 
 pub use apart::{Apart, ByHand};
 pub use apart_list::{ApartCounts, ApartCursor, ApartList, ApartListed, ApartReason};
@@ -87,3 +88,4 @@ pub use store::{
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
+pub use unsubscribe::{Held, NotOffered, UnsubscribeShown, UnsubscribeState, Unsubscribed};

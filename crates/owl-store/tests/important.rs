@@ -93,6 +93,7 @@ fn put(store: &mut Store, n: u64, kind: Kind<'_>) -> LocalId {
         } else {
             Vec::new()
         },
+        unsubscribe: Default::default(),
     });
     store.put(&message).unwrap().id()
 }
@@ -492,6 +493,7 @@ fn a_spam_is_never_important() {
             fold: None,
             auth: None,
             deceptive_links: Vec::new(),
+            unsubscribe: Default::default(),
         });
         message.locations = vec![Uid {
             mailbox: "[Gmail]/Spam".to_owned(),

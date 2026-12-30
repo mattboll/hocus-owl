@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use owl_facts::{Account, Auth, Deception, Facts, Fold, Server};
+use owl_facts::{Account, Auth, Deception, Facts, Fold, Server, Unsubscribe};
 use owl_mime::Parsed;
 
 /// Ada's account, on her own domain's IMAP server.
@@ -88,10 +88,15 @@ fn cases() -> Vec<(&'static str, Account, Facts)> {
         (
             "automated-newsletter.fr.eml",
             imap(),
-            automated(fold(
-                "lettre.colibri-livraisons.example",
-                "Lettre de Colibri",
-            )),
+            Facts {
+                unsubscribe: Unsubscribe::Page {
+                    uri: "https://colibri-livraisons.example/desinscription?u=42".to_owned(),
+                },
+                ..automated(fold(
+                    "lettre.colibri-livraisons.example",
+                    "Lettre de Colibri",
+                ))
+            },
         ),
         (
             "fold-list-sender.en.eml",

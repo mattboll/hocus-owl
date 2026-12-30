@@ -121,6 +121,9 @@ pub struct Read {
     /// Opened on a mail in Spam: `messages` are the conversation's in
     /// Spam; else its others (spam.md, section 3).
     pub spam: bool,
+    /// Its newest mail's way to unsubscribe and its source left
+    /// (gmail-misses.md section 1.2): shown in that mail's head.
+    pub unsubscribe: (LocalId, owl_store::UnsubscribeShown),
 }
 
 /// A mail's text as the reader is given it, and its attachments' kinds.
@@ -382,6 +385,9 @@ pub enum Msg {
     Act(crate::triage::Act),
     /// The Plus tard picker, from the toolbar: the window keeps it.
     Later(crate::later::Msg),
+    /// "Se désabonner" in a mail's head: the window asks, or opens the
+    /// sender's page.
+    Unsubscribe(LocalId, owl_facts::Unsubscribe),
     /// "Réessayer" (`retry`) or "Laisser" on the refused record the
     /// conversation shows: the window sends it.
     Refused {
@@ -742,6 +748,10 @@ impl Reader {
                             .pop()
                             .is_some_and(|row| row.apart.contains(&ApartReason::ByHand));
                         let gm_thrid = r.gm_thrid(newest).map_err(|e| e.to_string())?;
+                        let unsubscribe = (
+                            newest,
+                            r.unsubscribe_shown(newest).map_err(|e| e.to_string())?,
+                        );
                         let important = r.important(id).map_err(|e| e.to_string())?;
                         let each: Vec<_> =
                             conversation.messages.iter().map(|m| (id, m.id)).collect();
@@ -765,6 +775,7 @@ impl Reader {
                             important,
                             snippets,
                             spam,
+                            unsubscribe,
                         })
                     })
                     .await
@@ -1013,9 +1024,12 @@ impl Reader {
             }
             Msg::Done => Task::none(),
             // The window's.
-            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } | Msg::Compose(_) | Msg::Touched => {
-                Task::none()
-            }
+            Msg::Act(_)
+            | Msg::Later(_)
+            | Msg::Unsubscribe(..)
+            | Msg::Refused { .. }
+            | Msg::Compose(_)
+            | Msg::Touched => Task::none(),
         }
     }
 

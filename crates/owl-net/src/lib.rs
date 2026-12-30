@@ -3,6 +3,8 @@
 //! once), what a failed handshake was, when bytes last moved, and the
 //! XOAUTH2 string both sign in with.
 
+pub mod http;
+
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
