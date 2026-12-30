@@ -1,0 +1,22 @@
+[package]
+name = "owl-spell"
+description = "The composer's spell-check, no I/O but reading the system's hunspell dictionaries: which words of a text are misspelt, and suggestions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# One test program, each file of tests/ a module of it.
+autotests = false
+
+[dependencies]
+# Nuspell's checker in pure Rust (gmail-misses.md 5.1): MPL-2.0, unmodified,
+# named in deny.toml (decision 0003).
+spellbook.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[lints]
+workspace = true

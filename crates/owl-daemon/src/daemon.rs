@@ -789,6 +789,11 @@ impl Daemon {
         read(&self.config).window.appearance
     }
 
+    /// The spell-check's own words (gmail-misses.md 5.3).
+    pub(crate) fn spelling_words(&self) -> Vec<String> {
+        read(&self.config).spelling.words.clone()
+    }
+
     /// The account's last `sync` object: how complete its copy is.
     pub(crate) fn last_sync(&self, id: &AccountId) -> Option<SyncStatus> {
         self.reports_of(id).borrow().clone()

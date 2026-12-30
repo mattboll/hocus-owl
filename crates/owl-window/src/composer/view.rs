@@ -327,7 +327,7 @@ impl Draft {
     }
 
     fn editor<'a>(&'a self, cx: Cx<'a>) -> Element<'a, Msg> {
-        editor(self.content(), &self.rich, cx.look, cx.lang)
+        editor(self.content(), &self.rich, &self.spell, cx.look, cx.lang)
     }
 
     /// The formatting bar (richer-writing.md 4.3), under Objet, above the
@@ -420,6 +420,13 @@ impl Draft {
                 "Ctrl+Maj+9",
                 shown(kind == Kind::Quote),
                 Msg::Format(Format::Quote),
+            )
+            .rule()
+            .spell(
+                !self.spell.off,
+                words::SPELL_CHECK.get(lang).to_owned(),
+                wavy(look),
+                Msg::SpellSwitch,
             )
             .modes(
                 words::FORMATTING.get(lang).to_owned(),
@@ -697,6 +704,14 @@ pub(super) fn changed_elsewhere(lang: Lang, dropped: owl_compose::rich::Dropped)
 fn keys(press: KeyPress) -> Option<Binding<Msg>> {
     use iced::keyboard::key::{Code, Physical};
     use iced::keyboard::{Key, key::Named};
+    // The suggestions for the misspelt word at the caret (gmail-misses.md
+    // 5.2).
+    if matches!(press.status, Status::Focused { .. })
+        && (matches!(press.key.as_ref(), Key::Named(Named::ContextMenu))
+            || (matches!(press.key.as_ref(), Key::Named(Named::F10)) && press.modifiers.shift()))
+    {
+        return Some(Binding::Custom(Msg::SpellKey));
+    }
     if matches!(press.status, Status::Focused { .. }) && press.modifiers.command() {
         // Gmail's keys, which his fingers know (richer-writing.md 4.1).
         let format = match (&press.physical_key, press.modifiers.shift()) {
@@ -740,12 +755,13 @@ fn keys(press: KeyPress) -> Option<Binding<Msg>> {
 pub fn editor<'a>(
     content: &'a Content,
     rich: &'a Rich,
+    spell: &'a super::spell::Spell,
     look: Look,
     lang: Lang,
 ) -> Element<'a, Msg> {
     let t = look.t;
     let selection = look.accent.bg;
-    let line_height = LineHeight::Relative(1.65).to_absolute(SIZE.into()).0;
+    let line_height = line_height();
     let editor = iced::widget::text_editor(content)
         .id(text_id())
         .placeholder(words::TEXT.get(lang))
@@ -780,12 +796,52 @@ pub fn editor<'a>(
         content,
         formats: &rich.formats,
         plain: rich.plain,
+        spelt: spell.spelt(),
         text: t.text,
+        wavy: wavy(look),
         pad: PAD,
         size: SIZE,
         line_height,
+        on_right: (!spell.off).then(|| Box::new(Msg::SpellAt) as Box<dyn Fn(iced::Point) -> Msg>),
     })
     .width(Length::Fill)
     .height(Length::Fill);
-    stack![grown(editor), over].into()
+    // The suggestions' menu hangs under its word: an anchor the word's
+    // size, where the word is.
+    let menu: Element<'a, Msg> = match &spell.menu {
+        Some(m) => {
+            let card = crate::ui::spell_menu::spell_menu(
+                look,
+                m.suggestions.as_deref().unwrap_or_default(),
+                owl_words::a11y::ENTER.get(lang),
+                words::SPELL_ADD.get(lang),
+                m.row,
+                Msg::SpellPick,
+            );
+            let anchor = Space::new().width(m.at.width).height(m.at.height);
+            container(crate::ui::anchored(anchor, Some(card), Msg::SpellClose))
+                .padding(Padding {
+                    top: PAD.1 + m.at.y,
+                    left: PAD.0 + m.at.x,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into()
+        }
+        None => Space::new().into(),
+    };
+    stack![grown(editor), over, menu].into()
+}
+
+/// The editor's line height, in pixels.
+pub fn line_height() -> f32 {
+    LineHeight::Relative(1.65).to_absolute(SIZE.into()).0
+}
+
+/// The spell-check's red (the mockup's `.sp15`), lighter on dark.
+pub fn wavy(look: Look) -> Color {
+    match look.scheme {
+        crate::theme::Scheme::Dark => Color::from_rgb8(0xFF, 0x6B, 0x72),
+        _ => Color::from_rgb8(0xE0, 0x31, 0x3B),
+    }
 }

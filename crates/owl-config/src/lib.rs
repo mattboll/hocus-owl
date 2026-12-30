@@ -10,7 +10,7 @@ pub mod program;
 
 pub use config::{
     Account, AddressState, Agents, Appearance, Colour, Config, InvalidColour, Presence, Provider,
-    SendAddress, SendingAs, SignInMethod, SmtpTls, WindowSettings,
+    SendAddress, SendingAs, SignInMethod, SmtpTls, Spelling, WindowSettings,
 };
 pub use file::{ConfigError, ConfigFile};
 pub use paths::{Paths, PathsError};

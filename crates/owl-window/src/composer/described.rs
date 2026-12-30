@@ -369,6 +369,30 @@ impl Draft {
                 }
             }
         }
+        // "Vérifier l'orthographe", for this mail (gmail-misses.md 5.2);
+        // plain text keeps it. Its menu, open on a misspelt word.
+        let spell = Node::new(
+            "composer:format:spell",
+            Role::ToggleButton,
+            words::SPELL_CHECK.get(lang),
+        )
+        .checked(!self.spell.off);
+        bar = bar.child(acts.click(spell, Msg::SpellSwitch));
+        if let Some(m) = &self.spell.menu {
+            let mut menu = Node::new("composer:spell:menu", Role::ListBox, m.word.clone());
+            let suggestions = m.suggestions.clone().unwrap_or_default();
+            let rows = suggestions.len() + 1;
+            let names = suggestions
+                .into_iter()
+                .chain([words::SPELL_ADD.get(lang).to_owned()]);
+            for (i, name) in names.enumerate() {
+                let row = Node::new(format!("composer:spell:{i}"), Role::Row, name)
+                    .selected(i == m.row)
+                    .set(i + 1, rows);
+                menu = menu.child(acts.click(row, Msg::SpellPick(i)));
+            }
+            bar = bar.child(menu);
+        }
         // "Mise en forme" and "Texte brut", the one on chosen, as the bar
         // shows them.
         let modes = [

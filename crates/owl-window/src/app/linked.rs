@@ -26,6 +26,7 @@ impl Window {
                 self.accounts = connection.accounts.accounts.clone();
                 self.agents_on = connection.accounts.agents_on;
                 self.told_appearance(connection.accounts.appearance);
+                crate::composer::spell::set_own(&connection.accounts.spelling);
                 for account in &connection.status.accounts {
                     if let Some(sync) = &account.sync {
                         self.states.insert(account.id.clone(), sync.clone());
@@ -196,6 +197,12 @@ impl Window {
                 self.accounts = answer.accounts;
                 self.agents_on = answer.agents_on;
                 self.told_appearance(answer.appearance);
+                // The spell-check's own words: the text open checked again.
+                let spelled = if crate::composer::spell::set_own(&answer.spelling) {
+                    self.on_composer(crate::composer::Msg::SpellAgain)
+                } else {
+                    Task::none()
+                };
                 let known: Vec<AccountId> = self.accounts.iter().map(|a| a.id.clone()).collect();
                 self.stores.retain(|id, _| known.contains(id));
                 self.sidebar.keep_only(&known);
@@ -255,7 +262,7 @@ impl Window {
                     opened
                         .into_iter()
                         .chain(counted)
-                        .chain([shown, first, sheet, started]),
+                        .chain([shown, first, sheet, started, spelled]),
                 )
             }
             Event::Changed { account, kinds, .. } => {

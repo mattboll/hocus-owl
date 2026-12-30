@@ -47,6 +47,7 @@ pub mod room;
 pub mod row;
 pub mod seg;
 pub mod sheet;
+pub mod spell_menu;
 pub mod spinner;
 pub mod status_line;
 pub mod strip;
