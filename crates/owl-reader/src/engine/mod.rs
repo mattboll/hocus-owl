@@ -12,6 +12,7 @@ mod fold;
 mod font_files;
 mod fonts;
 mod inspect;
+mod marks;
 mod normal;
 mod plain;
 mod quirks;
@@ -156,7 +157,8 @@ fn doc_of(request: &Request) -> u64 {
         Request::Paint { doc, .. }
         | Request::Pointer { doc, .. }
         | Request::FocusLink { doc, .. }
-        | Request::Drop { doc } => *doc,
+        | Request::Drop { doc }
+        | Request::FindIn { doc, .. } => *doc,
     }
 }
 
@@ -192,6 +194,15 @@ fn handle(docs: &mut HashMap<u64, Doc>, fonts: &FontContext, request: Request) -
             docs.remove(&doc);
             Vec::new()
         }
+        Request::FindIn {
+            doc,
+            generation,
+            text,
+            current,
+        } => match docs.get_mut(&doc) {
+            Some(d) => d.find_in(generation, &text, current),
+            None => unknown(doc),
+        },
     }
 }
 

@@ -4,6 +4,7 @@
 mod colours;
 mod common;
 mod confinement;
+mod finding;
 mod network;
 mod process;
 mod quotes;
