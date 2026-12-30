@@ -36,6 +36,7 @@ mod status;
 mod sync;
 mod tasks;
 mod tray;
+mod unsubscribe;
 mod upgrade;
 mod user_requests;
 mod window;

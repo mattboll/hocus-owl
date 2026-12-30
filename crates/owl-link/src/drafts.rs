@@ -132,6 +132,23 @@ pub struct SendAnswer {
     pub hold_ms: u64,
 }
 
+/// `unsubscribe`'s answer: the record, held `hold_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsubscribeAnswer {
+    pub record: i64,
+    /// `one_click` or `mail`.
+    pub way: String,
+    /// The fold's title, else the sender: what the toast names.
+    pub title: String,
+    /// By mail: the address it goes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// By mail: the outbox's entry, which Annuler cancels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<i64>,
+    pub hold_ms: u64,
+}
+
 /// What the outbox's bar asks of an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

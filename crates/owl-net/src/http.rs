@@ -231,7 +231,7 @@ async fn exchange(
         if n == 0 {
             break;
         }
-        bytes.extend_from_slice(&chunk[..n]);
+        bytes.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if bytes.len() > MOST_BYTES + MOST_HEAD {
             return Err(HttpError::TooLarge);
         }
@@ -266,7 +266,8 @@ fn head(bytes: &[u8]) -> Result<Option<Head>, HttpError> {
     if end > MOST_HEAD {
         return Err(HttpError::Response);
     }
-    let head = std::str::from_utf8(&bytes[..end]).map_err(|_| HttpError::Response)?;
+    let head = std::str::from_utf8(bytes.get(..end).ok_or(HttpError::Response)?)
+        .map_err(|_| HttpError::Response)?;
     let mut lines = head.split("\r\n");
     let status: u16 = lines
         .next()
@@ -306,7 +307,7 @@ fn whole(bytes: &[u8]) -> Result<bool, HttpError> {
     let Some(head) = head(bytes)? else {
         return Ok(false);
     };
-    let body = &bytes[head.body..];
+    let body = bytes.get(head.body..).ok_or(HttpError::Response)?;
     Ok(if head.chunked {
         body.ends_with(b"0\r\n\r\n") && unchunk(body).is_ok()
     } else if let Some(length) = head.length {
@@ -325,7 +326,7 @@ fn answer(bytes: &[u8]) -> Result<Answer, HttpError> {
         location,
         body,
     } = head(bytes)?.ok_or(HttpError::Response)?;
-    let body = &bytes[body..];
+    let body = bytes.get(body..).ok_or(HttpError::Response)?;
     match status {
         200 => {}
         301 | 302 | 303 | 307 | 308 => {
@@ -356,10 +357,11 @@ fn unchunk(mut body: &[u8]) -> Result<Vec<u8>, HttpError> {
             .windows(2)
             .position(|w| w == b"\r\n")
             .ok_or(HttpError::Response)?;
-        let line = std::str::from_utf8(&body[..line_end]).map_err(|_| HttpError::Response)?;
+        let line = std::str::from_utf8(body.get(..line_end).ok_or(HttpError::Response)?)
+            .map_err(|_| HttpError::Response)?;
         let size = line.split(';').next().unwrap_or_default().trim();
         let size = usize::from_str_radix(size, 16).map_err(|_| HttpError::Response)?;
-        body = &body[line_end + 2..];
+        body = body.get(line_end + 2..).ok_or(HttpError::Response)?;
         if size == 0 {
             return Ok(out);
         }

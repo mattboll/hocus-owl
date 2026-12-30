@@ -121,6 +121,46 @@ impl Store {
         self.unsubscribe_move(record, "held", "cancelled", None)
     }
 
+    /// Annuler: whether it was held, and by mail, its outbox entry
+    /// (`Some(None)` for one-click); `None` when it was no longer held.
+    pub fn unsubscribe_cancel_entry(
+        &mut self,
+        record: i64,
+    ) -> Result<Option<Option<i64>>, StoreError> {
+        let entry: Option<Option<i64>> = self
+            .db
+            .query_row(
+                "SELECT outbox FROM unsubscribes WHERE id = ?1 AND state = 'held'",
+                [record],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(StoreError::sqlite("reading an unsubscribing"))?;
+        Ok(match entry {
+            Some(entry) if self.unsubscribe_cancel(record)? => Some(entry),
+            _ => None,
+        })
+    }
+
+    /// By mail, its hold is over: `sending` while its outbox entry is not
+    /// cancelled (the outbox sends it); whether it is.
+    pub fn unsubscribe_sending_mail(&mut self, record: i64) -> Result<bool, StoreError> {
+        let cancelled: bool = self
+            .db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM unsubscribes u JOIN outbox o ON o.id = u.outbox
+                                WHERE u.id = ?1 AND o.state = 'cancelled')",
+                [record],
+                |r| r.get(0),
+            )
+            .map_err(StoreError::sqlite("reading an unsubscribing's mail"))?;
+        if cancelled {
+            self.unsubscribe_move(record, "held", "cancelled", None)?;
+            return Ok(false);
+        }
+        self.unsubscribe_move(record, "held", "sending", None)
+    }
+
     /// Its hold is over: `sending`, with the URI read again from its
     /// message's fact; `None` when it is no longer held (taken back) or
     /// its message no longer offers one-click.
@@ -280,20 +320,24 @@ impl Reader {
     }
 }
 
+/// A way offered, its fold's source and the title the toast names.
+type Offered = (Unsubscribe, Option<String>, String);
+
+/// `offered`'s row: the fact, headers only, in Spam, the fold's source and
+/// title, the sender.
+type OfferRow = (
+    Option<String>,
+    bool,
+    bool,
+    Option<String>,
+    Option<String>,
+    String,
+);
+
 /// The way `message` offers, its fold's source and the title the toast
 /// names; or why none is offered here.
-fn offered(
-    db: &Connection,
-    message: LocalId,
-) -> Result<Result<(Unsubscribe, Option<String>, String), NotOffered>, StoreError> {
-    let row: Option<(
-        Option<String>,
-        bool,
-        bool,
-        Option<String>,
-        Option<String>,
-        String,
-    )> = db
+fn offered(db: &Connection, message: LocalId) -> Result<Result<Offered, NotOffered>, StoreError> {
+    let row: Option<OfferRow> = db
         .query_row(
             "SELECT m.unsubscribe, m.content = 'headers',
                     EXISTS (SELECT 1 FROM locations sl JOIN mailboxes sb ON sb.id = sl.mailbox

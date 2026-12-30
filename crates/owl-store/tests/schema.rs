@@ -65,7 +65,9 @@ fn a_fresh_store_has_every_table() {
             "refs",
             "sync_state",
             "threads",
-            "transfers"
+            "transfers",
+            "unsubscribed",
+            "unsubscribes"
         ]
     );
     let version: i64 = sql

@@ -34,5 +34,11 @@ pub(in crate::daemon) async fn handle(
             conversation,
             on,
         } => answer(daemon.set_apart(peer, &account, &conversation, on).await?),
+        GestureRequest::Unsubscribe { account, message } => {
+            crate::unsubscribe::unsubscribe(daemon, peer, &account, message).await
+        }
+        GestureRequest::UnsubscribeCancel { account, record } => {
+            crate::unsubscribe::cancel(daemon, peer, &account, record).await
+        }
     }
 }
