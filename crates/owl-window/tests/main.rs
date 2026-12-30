@@ -33,5 +33,6 @@ mod theme;
 mod trash;
 mod triage;
 mod typing;
+mod unsubscribe;
 mod upgrade;
 mod writing;

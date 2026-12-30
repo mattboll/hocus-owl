@@ -1182,3 +1182,18 @@ short_unsure = "uncertain, looking in Sent"
 short_not_found = "not found in Sent"
 short_rejected = "not sent"
 short_unsure_asks = "uncertain send"
+
+# Unsubscribing (gmail-misses.md, section 1): the button of a fold, a row
+# and a mail's head, the chip of a source left, the toasts.
+[unsubscribe]
+button = "Unsubscribe"
+left = "Unsubscribed on {day}"
+left_since = { one = "Unsubscribed on {day}, {n} mail since", other = "Unsubscribed on {day}, {n} mails since" }
+one_click_held = "Unsubscribing from {title} in {s} s"
+mail_held = "Unsubscribe mail to {to} in {s} s"
+one_click_what = "Unsubscribing from {title}"
+mail_what = "Unsubscribe mail to {to}"
+done = "Unsubscribed from {title}: the sender sometimes takes a few days"
+refused = "Not unsubscribed from {title}: the sender refused (error {status})"
+failed = "No network: try again later"
+page = "Unsubscribe page opened in the browser"

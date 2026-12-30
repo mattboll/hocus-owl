@@ -88,4 +88,4 @@ pub use store::{
     SNIPPET_CHARS, Store, StoreState, TextStatus, snippet,
 };
 pub use threads::{Decision, Lookup, Member, SameSubject, Unthreaded};
-pub use unsubscribe::{Held, NotOffered, UnsubscribeState, Unsubscribed};
+pub use unsubscribe::{Held, NotOffered, UnsubscribeShown, UnsubscribeState, Unsubscribed};

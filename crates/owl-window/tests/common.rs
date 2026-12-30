@@ -1163,9 +1163,14 @@ impl owl_link::Handler for Fake {
                 })
             }
             Request::Gesture(GestureRequest::Retry { .. })
-            | Request::Gesture(GestureRequest::Drop { .. }) => {
+            | Request::Gesture(GestureRequest::Drop { .. })
+            | Request::Gesture(GestureRequest::UnsubscribeCancel { .. }) => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
+            // Held a fifth of a second: the tests wait that long.
+            Request::Gesture(GestureRequest::Unsubscribe { .. }) => Ok(serde_json::json!({
+                "record": 7, "way": "one_click", "title": "GitLab", "hold_ms": 200
+            })),
             Request::Window(WindowRequest::WindowState { .. }) => {
                 Ok(serde_json::json!({ "words": "Noted." }))
             }
@@ -1240,7 +1245,7 @@ impl FakeDaemon {
     }
 
     /// The gestures' requests asked, in order: gestures, openings,
-    /// Annuler, "Réessayer" and "Laisser".
+    /// Annuler, "Réessayer" and "Laisser", "Se désabonner" and its Annuler.
     pub fn gestures(&self) -> Vec<Request> {
         self.asked
             .lock()
@@ -1254,6 +1259,8 @@ impl FakeDaemon {
                         | Request::Gesture(GestureRequest::Undo { .. })
                         | Request::Gesture(GestureRequest::Retry { .. })
                         | Request::Gesture(GestureRequest::Drop { .. })
+                        | Request::Gesture(GestureRequest::Unsubscribe { .. })
+                        | Request::Gesture(GestureRequest::UnsubscribeCancel { .. })
                 )
             })
             .cloned()

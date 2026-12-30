@@ -1124,3 +1124,18 @@ short_unsure = "envoi incertain, vérification dans Envoyés"
 short_not_found = "pas trouvé dans Envoyés"
 short_rejected = "pas parti"
 short_unsure_asks = "envoi incertain"
+
+# Se désabonner (gmail-misses.md, section 1) : le bouton d’un pli, d’une
+# ligne et de la tête d’un mail, la puce d’une source quittée, les toasts.
+[unsubscribe]
+button = "Se désabonner"
+left = "Désabonné le {day}"
+left_since = { one = "Désabonné le {day}, {n} mail depuis", other = "Désabonné le {day}, {n} mails depuis" }
+one_click_held = "Désabonnement de {title} dans {s} s"
+mail_held = "Mail de désabonnement à {to} dans {s} s"
+one_click_what = "Désabonnement de {title}"
+mail_what = "Mail de désabonnement à {to}"
+done = "Désabonné de {title} : il faut parfois quelques jours à l’expéditeur"
+refused = "Pas désabonné de {title} : l’expéditeur a refusé (erreur {status})"
+failed = "Pas de réseau : réessaie plus tard"
+page = "Page de désabonnement ouverte dans le navigateur"

@@ -109,6 +109,9 @@ pub struct Fold {
     /// One of its conversations has unread mail in the inbox: its head
     /// is lit as an unread row (opening.md, section 6.4.2).
     pub unread: bool,
+    /// Its newest mail's way to unsubscribe, and when its source was left
+    /// (gmail-misses.md section 1.2).
+    pub unsubscribe: crate::UnsubscribeShown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +188,9 @@ pub struct RowRead {
     /// spam" (spam.md, section 3). A conversation half in Spam says so in
     /// Spam and `in:spam` only, as one half in the Trash does.
     pub spam: bool,
+    /// A plain row of automated mail: its way to unsubscribe, when offered
+    /// (gmail-misses.md section 1.2).
+    pub unsubscribe: Option<owl_facts::Unsubscribe>,
 }
 
 /// A conversation back in the inbox, as its row says it (triage.md,
@@ -411,6 +417,7 @@ pub(crate) fn listing(
                     mails: Vec::new(),
                     labels: Vec::new(),
                     unread: false,
+                    unsubscribe: crate::UnsubscribeShown::default(),
                 });
                 listing.entries.push(Entry {
                     date: g.date,
@@ -439,6 +446,7 @@ pub(crate) fn listing(
             let (title, subject) = title_of(db, newest.message)?;
             fold.title = title.unwrap_or_else(|| fold.source.clone());
             fold.subject = subject;
+            fold.unsubscribe = crate::unsubscribe::shown(db, newest.message)?;
         }
     }
     Ok(listing)
@@ -1005,6 +1013,11 @@ pub(crate) fn rows(
             back: back.get(&conversation.key()).and_then(Back::of),
             trashed,
             spam,
+            unsubscribe: if automated && !spam && !headers_only {
+                crate::unsubscribe::shown(db, *message)?.way
+            } else {
+                None
+            },
         });
     }
     Ok(out)

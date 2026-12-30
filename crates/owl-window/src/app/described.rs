@@ -226,7 +226,7 @@ impl Window {
                     }),
                 ));
             }
-            if !toast.undo.is_empty() {
+            if toast.undoes() {
                 let undo = Node::new("toast:undo", Role::Button, owl_words::toast::UNDO.get(lang));
                 node = node.child(acts.click(undo, Message::Triage(Msg::Undo)));
             }

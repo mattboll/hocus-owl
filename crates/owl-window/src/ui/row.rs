@@ -67,6 +67,9 @@ pub struct Row<Message> {
     check: Option<Check<Message>>,
     waiting: bool,
     actions: Vec<(Icon, Hint, Message)>,
+    /// A button with its words before the actions (`.hov .btn`): "Se
+    /// désabonner" on a row of automated mail.
+    worded: Option<(String, Icon, Message)>,
 }
 
 /// A row's checkbox.
@@ -110,6 +113,7 @@ pub fn conversation_row<Message>(
         check: None,
         waiting: false,
         actions: Vec::new(),
+        worded: None,
     }
 }
 
@@ -266,6 +270,17 @@ impl<Message> Row<Message> {
     /// in a tip, and what it does.
     pub fn action(mut self, glyph: Icon, hint: Hint, message: Message) -> Self {
         self.actions.push((glyph, hint, message));
+        self
+    }
+
+    /// A button with its words before the actions, on hover.
+    pub fn worded_action(
+        mut self,
+        words: impl Into<String>,
+        glyph: Icon,
+        message: Message,
+    ) -> Self {
+        self.worded = Some((words.into(), glyph, message));
         self
     }
 
@@ -500,6 +515,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         };
         let cursor = r.cursor;
         let actions = r.actions;
+        let worded = r.worded;
         let mut body = button(content)
             .padding(Padding {
                 top: 7.0,
@@ -518,7 +534,7 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
         }
         // Over the row on hover: its box, when it does not show, and its
         // actions at its top right.
-        let any_over = floating.is_some() || !actions.is_empty();
+        let any_over = floating.is_some() || !actions.is_empty() || worded.is_some();
         let mut over = stack![].width(Length::Fill).height(Length::Fill);
         if let Some(toggle) = floating {
             over = over.push(
@@ -528,9 +544,9 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
                     .align_y(Alignment::Center),
             );
         }
-        if !actions.is_empty() {
+        if !actions.is_empty() || worded.is_some() {
             over = over.push(
-                container(hover_actions(look, actions))
+                container(hover_actions(look, worded, actions))
                     .width(Length::Fill)
                     .padding(Padding::default().top(6.0).right(6.0))
                     .align_x(Alignment::End),
@@ -550,13 +566,24 @@ impl<'a, Message: Clone + 'a> From<Row<Message>> for Element<'a, Message> {
 /// A row's actions on hover (`.hov`): 28 px tools on the menu's ground.
 fn hover_actions<'a, Message: Clone + 'a>(
     look: Look,
+    worded: Option<(String, Icon, Message)>,
     actions: Vec<(Icon, Hint, Message)>,
 ) -> Element<'a, Message> {
     let t = look.t;
-    let tools = actions
-        .into_iter()
-        .map(|(glyph, hint, message)| crate::ui::button::tool(look, glyph, 28.0, hint, message));
-    container(row(tools).spacing(2))
+    let worded = worded.map(|(words, glyph, message)| -> Element<'a, Message> {
+        crate::ui::button(look, words)
+            .small()
+            .icon(glyph)
+            .on_press(message)
+            .into()
+    });
+    let tools =
+        worded
+            .into_iter()
+            .chain(actions.into_iter().map(|(glyph, hint, message)| {
+                crate::ui::button::tool(look, glyph, 28.0, hint, message)
+            }));
+    container(row(tools).spacing(2).align_y(Alignment::Center))
         .padding(2)
         .style(move |_| container::Style {
             background: Some(t.menu.into()),

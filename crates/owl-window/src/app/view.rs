@@ -115,7 +115,7 @@ impl Window {
                     }),
                 );
             }
-            if !toast.undo.is_empty() {
+            if toast.undoes() {
                 card = card.undo(
                     owl_words::toast::UNDO.get(self.lang),
                     Message::Triage(Msg::Undo),
@@ -356,6 +356,9 @@ impl Window {
                 offers: self.offers(&account.id),
                 drafts: self.sending.kept(&account.id),
                 filling: self.filling(&account.id),
+                unsubscribe: self
+                    .writes(&account.id)
+                    .then(|| self.unsubscribing.held_of(&account.id)),
             };
             self.list.view(cx).map(Message::List)
         };

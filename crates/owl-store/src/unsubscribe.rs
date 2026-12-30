@@ -43,6 +43,18 @@ pub enum NotOffered {
     Pending,
 }
 
+/// What the window shows of unsubscribing on a fold, a row or a
+/// message's head: "Se désabonner" while `way` is some, "Désabonné le…"
+/// while `left` is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnsubscribeShown {
+    /// The way offered; `None` when it is not (no way, Spam, a header-only
+    /// copy), or when its source was left and nothing came since: nothing
+    /// to leave again.
+    pub way: Option<Unsubscribe>,
+    pub left: Option<Unsubscribed>,
+}
+
 /// A record just written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
@@ -293,21 +305,13 @@ impl Reader {
     /// When the user left `source`, and how many of its mails came since;
     /// `None` when they never did.
     pub fn unsubscribed(&self, source: &str) -> Result<Option<Unsubscribed>, StoreError> {
-        self.db
-            .query_row(
-                "SELECT u.at, (SELECT count(*) FROM messages m
-                               WHERE m.fold_source = u.source AND m.internal_date > u.at)
-                 FROM unsubscribed u WHERE u.source = ?1",
-                [source],
-                |r| {
-                    Ok(Unsubscribed {
-                        at: r.get(0)?,
-                        since: r.get::<_, i64>(1)?.max(0) as u64,
-                    })
-                },
-            )
-            .optional()
-            .map_err(StoreError::sqlite("reading a source left"))
+        left(&self.db, source)
+    }
+
+    /// What a message's head shows of unsubscribing (gmail-misses.md
+    /// section 1.2): its way, and when its source was left.
+    pub fn unsubscribe_shown(&self, message: LocalId) -> Result<UnsubscribeShown, StoreError> {
+        shown(&self.db, message)
     }
 
     /// How `message` offers to unsubscribe, as the window shows it: its
@@ -318,6 +322,44 @@ impl Reader {
     ) -> Result<Result<Unsubscribe, NotOffered>, StoreError> {
         Ok(offered(&self.db, message)?.map(|(way, ..)| way))
     }
+}
+
+/// When the user left `source`, and how many of its mails came since.
+pub(crate) fn left(db: &Connection, source: &str) -> Result<Option<Unsubscribed>, StoreError> {
+    db.prepare_cached(
+        "SELECT u.at, (SELECT count(*) FROM messages m
+                       WHERE m.fold_source = u.source AND m.internal_date > u.at)
+         FROM unsubscribed u WHERE u.source = ?1",
+    )
+    .and_then(|mut s| {
+        s.query_row([source], |r| {
+            Ok(Unsubscribed {
+                at: r.get(0)?,
+                since: r.get::<_, i64>(1)?.max(0) as u64,
+            })
+        })
+        .optional()
+    })
+    .map_err(StoreError::sqlite("reading a source left"))
+}
+
+/// What `message` shows of unsubscribing: its way, offered again once its
+/// source's mail keeps coming after it was left (1.3).
+pub(crate) fn shown(db: &Connection, message: LocalId) -> Result<UnsubscribeShown, StoreError> {
+    let source: Option<String> = db
+        .prepare_cached("SELECT fold_source FROM messages WHERE id = ?1")
+        .and_then(|mut s| s.query_row([message.0], |r| r.get(0)).optional())
+        .map_err(StoreError::sqlite("reading a mail's source"))?
+        .flatten();
+    let left = match &source {
+        Some(source) => left(db, source)?,
+        None => None,
+    };
+    let way = offered(db, message)?
+        .ok()
+        .map(|(way, ..)| way)
+        .filter(|_| left.is_none_or(|l| l.since > 0));
+    Ok(UnsubscribeShown { way, left })
 }
 
 /// A way offered, its fold's source and the title the toast names.

@@ -69,6 +69,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
         inbox: true,
         pending: None,
         refused: None,
+        unsubscribe: None,
         later: None,
         back: None,
         trashed: false,
@@ -97,6 +98,7 @@ fn listing() -> (Listing, Vec<RowRead>) {
                 mails,
                 labels: Vec::new(),
                 unread: n % 2 == 0,
+                unsubscribe: owl_store::UnsubscribeShown::default(),
             });
             listing.entries.push(Entry {
                 date,
@@ -130,6 +132,7 @@ fn frame<'a>(list: &'a List, look: Look) -> Element<'a, Message> {
         offers: owl_window::triage::Offers::ALL,
         drafts: None,
         filling: false,
+        unsubscribe: None,
     };
     let paper = look.t.paper;
     row![
