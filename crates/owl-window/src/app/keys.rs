@@ -774,9 +774,10 @@ mod tests {
             Map::Alone.read(Us.holding(Modifiers::ALT, "i")),
             Some(Message::Key(Go::Other, None))
         ));
+        // Ctrl+G is not `g`: the find's next place.
         assert!(matches!(
             Map::Alone.read(Us.holding(Modifiers::CTRL, "g")),
-            Some(Message::Key(Go::Other, None))
+            Some(Message::Key(Go::Other, Some(_)))
         ));
     }
 
