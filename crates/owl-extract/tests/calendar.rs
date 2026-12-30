@@ -118,10 +118,7 @@ fn a_weekly_rule_with_an_instance_moved_and_an_all_day_event() {
     assert_eq!(rule.freq, Freq::Weekly);
     assert_eq!(rule.days, vec![1, 3]);
     assert!(rule.plain && rule.until.is_some() && rule.count.is_none());
-    assert_eq!(
-        events[1].recurrence_id.as_deref(),
-        Some("20261210T091500")
-    );
+    assert_eq!(events[1].recurrence_id.as_deref(), Some("20261210T091500"));
     let day = only("inbox-inv-08-all-day.eml").when.unwrap();
     assert!(day.all_day && day.zone.is_none());
     assert_eq!(day.end.unwrap() - day.start, 2 * 86_400);

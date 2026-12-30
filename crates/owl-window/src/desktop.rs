@@ -646,6 +646,17 @@ pub mod google {
         with_account("https://mail.google.com/mail/", address, Some(fragment))
     }
 
+    /// A day of the account's Google Calendar, where an invitation is
+    /// answered (gmail-misses.md section 6.2): the account chosen by
+    /// `authuser`, as Gmail's pages are.
+    pub fn calendar_day(address: &str, year: i32, month: u8, day: u8) -> String {
+        with_account(
+            &format!("https://calendar.google.com/calendar/r/day/{year}/{month}/{day}"),
+            address,
+            None,
+        )
+    }
+
     /// A conversation in Gmail, by its `X-GM-THRID`.
     pub fn conversation(address: &str, thrid: u64) -> String {
         with_account(

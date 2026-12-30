@@ -60,7 +60,9 @@ pub fn read(part: &[u8]) -> Option<(Vec<Invitation>, String)> {
     let text = String::from_utf8_lossy(part);
     let root = parse(&text)?;
     let calendar = root.children.iter().find(|c| c.name == "VCALENDAR")?;
-    let method = calendar.value("METHOD").map_or(Method::Other, Method::parse);
+    let method = calendar
+        .value("METHOD")
+        .map_or(Method::Other, Method::parse);
     let zones: Vec<&Component> = calendar
         .children
         .iter()
@@ -171,7 +173,9 @@ fn line(raw: &str) -> Option<Line> {
     if name.is_empty() {
         return None;
     }
-    let params = parts[1..]
+    let params = parts
+        .get(1..)
+        .unwrap_or_default()
         .iter()
         .filter_map(|p| {
             let (n, v) = p.split_once('=')?;
@@ -288,9 +292,17 @@ fn person(l: &Line) -> Option<Person> {
 /// zone it named.
 fn time(l: &Line, zones: &[&Component]) -> Option<(i64, bool, bool, Option<Zone>)> {
     let v = l.value.trim();
-    if l.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE")) || v.len() == 8 {
+    if l.param("VALUE")
+        .is_some_and(|v| v.eq_ignore_ascii_case("DATE"))
+        || v.len() == 8
+    {
         let day = NaiveDate::parse_from_str(v.get(..8)?, "%Y%m%d").ok()?;
-        return Some((day.and_time(NaiveTime::MIN).and_utc().timestamp(), true, false, None));
+        return Some((
+            day.and_time(NaiveTime::MIN).and_utc().timestamp(),
+            true,
+            false,
+            None,
+        ));
     }
     let (wall, utc) = match v.strip_suffix(['Z', 'z']) {
         Some(w) => (w, true),
@@ -321,7 +333,8 @@ fn zone(tzid: &str, wall: NaiveDateTime, zones: &[&Component]) -> Option<(i64, Z
     if let Some(tz) = iana {
         let local = tz.from_local_datetime(&wall).earliest().or_else(|| {
             // In a spring gap: the hour after.
-            tz.from_local_datetime(&(wall + Duration::hours(1))).earliest()
+            tz.from_local_datetime(&(wall + Duration::hours(1)))
+                .earliest()
         })?;
         let offset = local.naive_local().signed_duration_since(local.naive_utc());
         return Some((
@@ -556,8 +569,14 @@ mod tests {
         assert_eq!(duration("PT1H30M"), Some(5400));
         assert_eq!(duration("P1W"), Some(604_800));
         let onset = yearly_onset("FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10", 2026, NaiveTime::MIN);
-        assert_eq!(onset.map(|o| o.date().to_string()).as_deref(), Some("2026-10-25"));
+        assert_eq!(
+            onset.map(|o| o.date().to_string()).as_deref(),
+            Some("2026-10-25")
+        );
         let onset = yearly_onset("FREQ=YEARLY;BYDAY=2SU;BYMONTH=3", 2026, NaiveTime::MIN);
-        assert_eq!(onset.map(|o| o.date().to_string()).as_deref(), Some("2026-03-08"));
+        assert_eq!(
+            onset.map(|o| o.date().to_string()).as_deref(),
+            Some("2026-03-08")
+        );
     }
 }

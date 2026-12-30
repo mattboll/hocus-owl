@@ -65,11 +65,10 @@ pub(crate) fn set(
     )
     .map_err(err())?;
     for e in events {
-        let summary = serde_json::to_string(e)
-            .map_err(|e| StoreError::Corrupt {
-                doing: "keeping an invitation",
-                what: e.to_string(),
-            })?;
+        let summary = serde_json::to_string(e).map_err(|e| StoreError::Corrupt {
+            doing: "keeping an invitation",
+            what: e.to_string(),
+        })?;
         tx.execute(
             "INSERT INTO invitations (message, attachment, uid, sequence, recurrence_id, method, summary)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

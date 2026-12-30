@@ -17,7 +17,6 @@
 //! rather than by path, the kind told by the parent and checked against
 //! the bytes, and the worker answers one status word the parent parses.
 
-
 // A calendar part's events: run by the worker, never in the parent.
 pub mod calendar;
 use std::io;

@@ -1141,3 +1141,43 @@ done = "Désabonné de {title} : il faut parfois quelques jours à l’expédite
 refused = "Pas désabonné de {title} : l’expéditeur a refusé (erreur {status})"
 failed = "Pas de réseau : réessaie plus tard"
 page = "Page de désabonnement ouverte dans le navigateur"
+
+# A calendar invitation's card above its mail (gmail-misses.md section 6.2).
+[invitation]
+request = "Invitation"
+update = "Mise à jour"
+cancel = "Annulé"
+publish = "Événement"
+reply_yes = "Réponse : {who} accepte"
+reply_no = "Réponse : {who} refuse"
+reply_maybe = "Réponse : {who} répond peut-être"
+reply_other = "Réponse de {who}"
+hours = "{from} – {to}"
+in_zone = "{hours} à {city}"
+all_day = "toute la journée"
+until_day = "jusqu’au {day}"
+organizes = "{who} organise"
+you_and = { one = "toi et {n} autre", other = "toi et {n} autres" }
+guests = { one = "{n} invité", other = "{n} invités" }
+you = "toi"
+answer_yes = "oui"
+answer_no = "non"
+answer_maybe = "peut-être"
+answer_none = "pas de réponse"
+answer_delegated = "délégué"
+you_answered = "Tu as répondu {answer}"
+you_had_answered = "Tu avais répondu {answer}"
+replaced = "Remplacée le {day}"
+cancelled_on = "Annulé le {day}"
+see_update = "Voir la mise à jour"
+see_cancel = "Voir l’annulation"
+open_calendar = "Ouvrir dans Google Agenda"
+check_sender = "Vérifie l’expéditeur d’abord"
+save_ics = "Enregistrer le fichier .ics"
+daily = { one = "Chaque jour", other = "Tous les {n} jours" }
+weekly = { one = "Chaque semaine", other = "Toutes les {n} semaines" }
+monthly = { one = "Chaque mois", other = "Tous les {n} mois" }
+yearly = { one = "Chaque année", other = "Tous les {n} ans" }
+on_days = "le {days}"
+times = { one = "{n} fois", other = "{n} fois" }
+repeats = "Se répète"
