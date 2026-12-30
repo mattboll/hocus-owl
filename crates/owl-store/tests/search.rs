@@ -371,7 +371,7 @@ fn budget() {
         senders: Vec::new(),
     };
     let rare = corpus.fr_word(100_000).to_owned();
-    let searches: [(&str, &str, &Audience); 8] = [
+    let searches: [(&str, &str, &Audience); 10] = [
         ("one word, common", "facture", &Audience::User),
         ("one word, rare", &rare, &Audience::User),
         ("a prefix", "fact*", &Audience::User),
@@ -383,6 +383,12 @@ fn budget() {
         ),
         ("is:unread and a word", "is:unread facture", &Audience::User),
         ("no word, a year", "after:2025 before:2026", &Audience::User),
+        ("two words, either", "facture OR devis", &Audience::User),
+        (
+            "a word, then unread or a prefix",
+            "devis (is:unread OR fact*)",
+            &Audience::User,
+        ),
         ("one word, common, an agent", "facture", &agent),
     ];
     let mut common = Duration::ZERO;

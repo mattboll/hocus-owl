@@ -24,8 +24,8 @@ fn chips(lang: Lang, query: &str) -> Vec<String> {
     let clock = Clock::new(Day::new(2026, 11, 26).unwrap());
     let query = owl_query::parse(query, clock).unwrap();
     query
-        .parts
-        .iter()
+        .parts()
+        .into_iter()
         .map(|part| {
             let chip = search::chip(lang, part);
             match chip.label {
@@ -215,7 +215,7 @@ async fn removing_a_chip_runs_the_query_without_it_and_the_last_clears_it() {
     let s = shown(&window);
     // The quote, the review and the invoice: the PDFs of 2016–2018.
     assert_eq!(s.hits().len(), 4);
-    let span = s.query.as_ref().unwrap().parts[1].span.clone();
+    let span = s.query.as_ref().unwrap().parts()[1].span.clone();
     assert_eq!(&s.text[span.clone()], "has:attachment");
 
     send(&mut window, Msg::Remove(span)).await;
@@ -224,10 +224,19 @@ async fn removing_a_chip_runs_the_query_without_it_and_the_last_clears_it() {
     assert_eq!(window.search().draft(), "vauquois -from:ritter");
     assert_eq!(s.hits().len(), 8, "all but Paul Ritter's");
 
-    let parts = s.query.as_ref().unwrap().parts.clone();
+    let parts: Vec<owl_query::Part> = s
+        .query
+        .as_ref()
+        .unwrap()
+        .parts()
+        .into_iter()
+        .cloned()
+        .collect();
     send(&mut window, Msg::Remove(parts[1].span.clone())).await;
     assert_eq!(shown(&window).text, "vauquois");
-    let span = shown(&window).query.as_ref().unwrap().parts[0].span.clone();
+    let span = shown(&window).query.as_ref().unwrap().parts()[0]
+        .span
+        .clone();
     send(&mut window, Msg::Remove(span)).await;
     assert!(!window.search().is_shown(), "the last chip clears it");
     assert_eq!(window.search().draft(), "");
@@ -279,22 +288,85 @@ async fn all_accounts_merge_newest_first_and_name_their_account() {
     assert_eq!(shown(&window).hits().len(), 1);
 }
 
+/// The conversations `text` finds, by their newest message.
+async fn found(window: &mut Window, text: &str) -> std::collections::BTreeSet<i64> {
+    search(window, text).await;
+    let s = shown(window);
+    assert!(s.done(), "{text}");
+    s.hits().iter().map(|h| h.newest.0).collect()
+}
+
+/// OR finds what either finds (gmail-misses.md section 2): the chips say
+/// "ou" between its parts, a group between brackets; a chip's ✕ inside
+/// the group takes the OR it leaves dangling.
 #[tokio::test]
-async fn or_and_an_impossible_date_give_their_words_and_spans() {
+async fn or_finds_either_and_its_chips_say_ou() {
+    let bench = Bench::new();
+    bench.seed_search_world();
+    let mut window = travail_window(&bench, FR, Scheme::Light).await;
+    let devis = found(&mut window, "devis").await;
+    let facture = found(&mut window, "facture").await;
+    assert!(!devis.is_empty() && !facture.is_empty() && devis != facture);
+    let either = found(&mut window, "devis OR facture").await;
+    assert_eq!(either, &devis | &facture);
+    assert_eq!(found(&mut window, "{devis facture}").await, either);
+    let vauquois = found(&mut window, "vauquois").await;
+    let grouped = found(&mut window, "vauquois (devis OR facture)").await;
+    assert_eq!(grouped, &vauquois & &either);
+    assert!(shows(&window, "ou"));
+
+    let s = shown(&window);
+    let span = s.query.as_ref().unwrap().parts()[1].span.clone();
+    assert_eq!(&s.text[span.clone()], "devis");
+    send(&mut window, Msg::Remove(span)).await;
+    assert_eq!(shown(&window).text, "vauquois (facture)");
+    let without_devis: std::collections::BTreeSet<_> =
+        shown(&window).hits().iter().map(|h| h.newest.0).collect();
+    assert_eq!(without_devis, &vauquois & &facture);
+}
+
+#[test]
+fn a_group_s_chips_sit_between_brackets_with_ou_between_choices() {
+    let clock = Clock::new(Day::new(2026, 11, 26).unwrap());
+    let said = |query: &str| -> Vec<String> {
+        let query = owl_query::parse(query, clock).unwrap();
+        search::pieces(FR, &query)
+            .into_iter()
+            .map(|piece| match piece {
+                search::Piece::Chip(chip) => match chip.label {
+                    Some(label) => format!("{label} {}", chip.value),
+                    None => chip.value,
+                },
+                search::Piece::Or => "ou".to_owned(),
+                search::Piece::Except => "sauf".to_owned(),
+                search::Piece::Open => "(".to_owned(),
+                search::Piece::Close => ")".to_owned(),
+            })
+            .collect()
+    };
+    assert_eq!(said("a b OR c"), ["a", "(", "b", "ou", "c", ")"]);
+    assert_eq!(said("(a b) OR c"), ["(", "a", "b", ")", "ou", "c"]);
+    assert_eq!(said("from:{amy david}"), ["de amy", "ou", "de david"]);
+    assert_eq!(said("a -(b OR c)"), ["a", "sauf", "(", "b", "ou", "c", ")"]);
+    assert_eq!(said("-x y"), ["sauf x", "y"]);
+}
+
+#[tokio::test]
+async fn an_unclosed_parenthesis_and_an_impossible_date_give_their_words_and_spans() {
     let bench = Bench::new();
     bench.seed_search_world();
     let mut window = travail_window(&bench, FR, Scheme::Light).await;
 
-    search(&mut window, "devis OR facture").await;
+    search(&mut window, "devis (facture").await;
     let error = shown(&window).query.clone().unwrap_err();
-    assert_eq!(error.span, 6..8);
-    assert_eq!(error.problem, owl_query::Problem::Or);
+    assert_eq!(error.span, 6..14);
+    assert_eq!(
+        error.problem,
+        owl_query::Problem::Unclosed(owl_query::Bracket::Parenthesis)
+    );
     assert!(shows(&window, "Pas lancée"));
     let words = error.problem.words(FR);
-    assert!(
-        words.starts_with("OR n’est pas encore pris en charge"),
-        "{words}"
-    );
+    assert_eq!(words, "Une parenthèse n’est pas fermée.");
     assert!(shows(&window, &words));
     // The operators' list, under the error.
     assert!(shows(&window, "has:attachment filename:pdf"));

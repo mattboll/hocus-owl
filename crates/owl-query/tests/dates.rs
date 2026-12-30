@@ -7,7 +7,7 @@ use crate::clock;
 fn after(value: &str, clock: Clock) -> String {
     let input = format!("after:{value}");
     match owl_query::parse(&input, clock) {
-        Ok(query) => match &query.parts[..] {
+        Ok(query) => match &query.parts()[..] {
             [part] => match part.term {
                 Term::After(day) => day.to_string(),
                 ref other => panic!("{input:?}: {other:?}"),

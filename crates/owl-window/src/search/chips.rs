@@ -1,11 +1,12 @@
 //! A query's parts in the mockup's words (window-reading.md, section 7):
 //! "de thermia", "avec pièce jointe", "avant 2024", "sauf de ritter",
 //! "« revue de sprint »", "fact…"; a date as it was typed, an age in its
-//! unit.
+//! unit; "ou" between the parts ORed, and a group's chips between thin
+//! brackets (gmail-misses.md section 2.3).
 
 use std::ops::Range;
 
-use owl_query::{AgeUnit, Operator, Part, Place, State, Term, Text, TypedDate};
+use owl_query::{AgeUnit, Node, Operator, Part, Place, Query, State, Term, Text, TypedDate};
 use owl_words::Lang;
 use owl_words::date;
 use owl_words::search::chip as words;
@@ -118,16 +119,53 @@ fn age(lang: Lang, typed: &str) -> String {
     }
 }
 
-/// The query without `span`, its spaces closed up: what runs once a
-/// chip's ✕ is pressed.
-pub fn without(text: &str, span: &Range<usize>) -> String {
-    let start = span.start.min(text.len());
-    let end = span.end.clamp(start, text.len());
-    let (Some(before), Some(after)) = (text.get(..start), text.get(end..)) else {
-        return text.to_owned();
-    };
-    format!("{before} {after}")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+/// What the chips' row shows, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    Chip(Chip),
+    /// "ou", between two choices.
+    Or,
+    /// "sauf", before a negated group.
+    Except,
+    /// A group's brackets.
+    Open,
+    Close,
+}
+
+/// The row of `query`'s chips in `lang`: a chip a leaf; a group inside a
+/// group of the other kind between brackets (`a (b ou c)`, `(a b) ou c`),
+/// a negated one after "sauf".
+pub fn pieces(lang: Lang, query: &Query) -> Vec<Piece> {
+    fn walk(lang: Lang, node: &Node, inside: Option<&Node>, out: &mut Vec<Piece>) {
+        let bracketed = matches!(
+            (node, inside),
+            (Node::All(_), Some(Node::Any(_) | Node::Not(_)))
+                | (Node::Any(_), Some(Node::All(_) | Node::Not(_)))
+        );
+        if bracketed {
+            out.push(Piece::Open);
+        }
+        match node {
+            Node::Part(part) => out.push(Piece::Chip(chip(lang, part))),
+            Node::All(nodes) => nodes.iter().for_each(|n| walk(lang, n, Some(node), out)),
+            Node::Any(nodes) => {
+                for (i, n) in nodes.iter().enumerate() {
+                    if i > 0 {
+                        out.push(Piece::Or);
+                    }
+                    walk(lang, n, Some(node), out);
+                }
+            }
+            Node::Not(inner) => {
+                out.push(Piece::Except);
+                walk(lang, inner, Some(node), out);
+            }
+        }
+        if bracketed {
+            out.push(Piece::Close);
+        }
+    }
+    let mut out = Vec::new();
+    walk(lang, &query.root, None, &mut out);
+    out
 }

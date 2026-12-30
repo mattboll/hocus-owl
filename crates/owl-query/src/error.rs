@@ -7,7 +7,7 @@ use std::ops::Range;
 use owl_words::number::grouped;
 use owl_words::{Lang, query};
 
-use crate::{MAX_CHARS, MAX_PARTS, Operator};
+use crate::{MAX_CHARS, MAX_DEPTH, MAX_PARTS, Operator};
 
 /// Why a query was refused, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,16 +25,48 @@ pub enum Problem {
     TooLong,
     /// More than [`MAX_PARTS`] parts.
     TooManyParts,
-    /// `OR`, which would otherwise be searched as a word.
-    Or,
-    /// `(` or `)` outside quotes.
-    Parentheses,
-    /// `{` or `}` outside quotes.
-    Braces,
+    /// A `(` or `{` that is not closed.
+    Unclosed(Bracket),
+    /// A `)` or `}` that closes nothing open.
+    Unopened(Bracket),
+    /// `OR` or `AND` at an end, doubled, or next to a bracket.
+    Alone(Joiner),
+    /// `()`, `{}`, or a group of what holds nothing to search.
+    EmptyGroup,
+    /// Groups nested deeper than [`MAX_DEPTH`].
+    TooDeep,
+    /// A bracket inside a word (`foo(bar`): never guessed.
+    InWord,
+    /// An operator inside an operator's group (`from:(to:x)`).
+    OperatorInGroup,
+    /// `AND` between braces, where every member is one choice.
+    AndInBraces,
     /// An operator's value it cannot take (empty included).
     Value { operator: Operator, value: String },
     /// A date with a two-digit year, never guessed.
     TwoDigitYear { operator: Operator, value: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bracket {
+    Parenthesis,
+    Brace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joiner {
+    Or,
+    And,
+}
+
+impl Joiner {
+    /// As typed: in capitals, as Gmail reads it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Joiner::Or => "OR",
+            Joiner::And => "AND",
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -53,9 +85,20 @@ impl Problem {
             Problem::Empty => query::EMPTY.get(lang).to_owned(),
             Problem::TooLong => query::too_long(lang, grouped(lang, MAX_CHARS as u64)),
             Problem::TooManyParts => query::too_many_parts(lang, MAX_PARTS),
-            Problem::Or => query::OR.get(lang).to_owned(),
-            Problem::Parentheses => query::PARENTHESES.get(lang).to_owned(),
-            Problem::Braces => query::BRACES.get(lang).to_owned(),
+            Problem::Unclosed(Bracket::Parenthesis) => {
+                query::UNCLOSED_PARENTHESIS.get(lang).to_owned()
+            }
+            Problem::Unclosed(Bracket::Brace) => query::UNCLOSED_BRACE.get(lang).to_owned(),
+            Problem::Unopened(Bracket::Parenthesis) => {
+                query::UNOPENED_PARENTHESIS.get(lang).to_owned()
+            }
+            Problem::Unopened(Bracket::Brace) => query::UNOPENED_BRACE.get(lang).to_owned(),
+            Problem::Alone(joiner) => query::alone(lang, joiner.word()),
+            Problem::EmptyGroup => query::EMPTY_GROUP.get(lang).to_owned(),
+            Problem::TooDeep => query::too_deep(lang, MAX_DEPTH),
+            Problem::InWord => query::IN_WORD.get(lang).to_owned(),
+            Problem::OperatorInGroup => query::OPERATOR_IN_GROUP.get(lang).to_owned(),
+            Problem::AndInBraces => query::AND_IN_BRACES.get(lang).to_owned(),
             Problem::Value { operator, value } => {
                 let name = operator.name();
                 match operator {

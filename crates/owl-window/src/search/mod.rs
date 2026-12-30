@@ -14,7 +14,8 @@ mod described;
 pub mod excerpt;
 mod view;
 
-pub use chips::{Chip, chip, without};
+pub use chips::{Chip, Piece, chip, pieces};
+pub use owl_query::without;
 pub use view::Context;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

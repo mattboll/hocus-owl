@@ -18,25 +18,55 @@ fn every_problem_says_what_to_do_and_where() {
         ("", 0..0, empty),
         ("   ", 0..3, empty),
         ("- & *", 0..5, empty),
+        ("devis OR", 6..8, "OR needs a word on each side."),
+        ("OR devis", 0..2, "OR needs a word on each side."),
+        ("a OR OR b", 2..4, "OR needs a word on each side."),
+        ("(a OR) b", 3..5, "OR needs a word on each side."),
+        ("AND devis", 0..3, "AND needs a word on each side."),
+        ("a AND", 2..5, "AND needs a word on each side."),
+        ("(devis", 0..6, "A parenthesis is not closed."),
+        ("a (b (c) d", 2..10, "A parenthesis is not closed."),
+        ("from:(a", 0..7, "A parenthesis is not closed."),
+        ("{a b", 0..4, "A brace is not closed."),
         (
-            "devis OR facture",
-            6..8,
-            "OR is not supported yet: every word must match.",
+            "devis)",
+            5..6,
+            "This parenthesis closes one that was never opened.",
         ),
         (
-            "(devis",
-            0..6,
-            "Parentheses are not supported yet: every word must match.",
+            "(a b}",
+            4..5,
+            "This brace closes one that was never opened.",
         ),
         (
-            "from:(a",
-            0..7,
-            "Parentheses are not supported yet: every word must match.",
+            "a () b",
+            2..4,
+            "An empty group searches nothing: put a word in it or remove it.",
         ),
         (
-            "devis {a b}",
-            6..8,
-            "Braces { } are not supported yet: every word must match.",
+            "{& -}",
+            0..5,
+            "An empty group searches nothing: put a word in it or remove it.",
+        ),
+        (
+            "devis foo(bar",
+            6..13,
+            "A parenthesis or a brace inside a word: put the word in quotes, such as \"f(x)\".",
+        ),
+        (
+            "-a}b",
+            0..4,
+            "A parenthesis or a brace inside a word: put the word in quotes, such as \"f(x)\".",
+        ),
+        (
+            "from:(amy to:x)",
+            10..14,
+            "Inside a filter's group, only words, such as from:(helene OR camille).",
+        ),
+        (
+            "{a AND b}",
+            3..6,
+            "Between braces, each word is one choice: AND has no place there.",
         ),
         (
             "from:",
@@ -192,8 +222,15 @@ fn every_problem_has_its_french_words() {
         "before: veut une date comme 2024-03-05, 05/03/2024, mars 2024 ou 2024\u{202F}; \
          31/02/2024 n’est pas une date."
     );
+    assert_eq!(french("devis OR"), "OR attend un mot de chaque côté.");
+    assert_eq!(french("(devis"), "Une parenthèse n’est pas fermée.");
+    assert_eq!(french("{devis"), "Une accolade n’est pas fermée.");
     assert_eq!(
-        french("devis OR facture"),
-        "OR n’est pas encore pris en charge\u{202F}: chaque mot doit correspondre."
+        french("devis)"),
+        "Cette parenthèse ferme sans avoir été ouverte."
+    );
+    assert_eq!(
+        french(&format!("{}a{}", "(".repeat(9), ")".repeat(9))),
+        "Les groupes s’emboîtent sur 8 niveaux au plus."
     );
 }

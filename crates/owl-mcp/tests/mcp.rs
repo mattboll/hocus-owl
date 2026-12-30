@@ -175,6 +175,10 @@ async fn the_tools_are_eighteen_none_that_sends_deletes_or_trashes() {
         "-word",
         "\"a phrase\"",
         "word*",
+        "a OR b",
+        "{a b}",
+        "-(a b)",
+        "from:{amy david}",
     ] {
         assert!(query.contains(operator), "{operator} not in: {query}");
     }
@@ -256,6 +260,26 @@ async fn each_tool_answers_in_its_shape_and_refuses_in_words() {
         .await;
     let stub = &ines["conversations"][0];
     assert_eq!(stub["set_apart"], true, "{ines}");
+    // OR finds either (gmail-misses.md section 2); a word in one branch
+    // still never finds what is set apart.
+    let either = mcp
+        .answer(
+            "search",
+            json!({"account": "travail", "query": "devis OR planning"}),
+        )
+        .await;
+    assert_eq!(either["count"]["conversations"], 2, "{either}");
+    let either = mcp
+        .answer(
+            "search",
+            json!({"account": "travail", "query": "{pivoine planning}"}),
+        )
+        .await;
+    assert_eq!(either["count"]["conversations"], 1, "{either}");
+    assert_eq!(
+        either["conversations"][0]["subject"],
+        "Planning du chantier"
+    );
     assert_eq!(stub["from"]["address"], "ines@example.com");
     assert!(stub.get("subject").is_none() && stub.get("snippet").is_none());
 
@@ -343,10 +367,10 @@ async fn each_tool_answers_in_its_shape_and_refuses_in_words() {
     assert_eq!(
         mcp.refused(
             "search",
-            json!({"account": "travail", "query": "devis OR facture"})
+            json!({"account": "travail", "query": "devis (facture"})
         )
         .await,
-        "OR is not supported yet: every word must match."
+        "A parenthesis is not closed."
     );
     assert_eq!(
         mcp.refused(

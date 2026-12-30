@@ -36,7 +36,7 @@ impl Search {
         if let Ok(query) = &shown.query {
             // Each word of the query a chip, its ✕ taking it out; then
             // where it searches, as the view shows them.
-            for (n, part) in query.parts.iter().enumerate() {
+            for (n, part) in query.parts().into_iter().enumerate() {
                 let chip = super::chip(lang, part);
                 let remove = Node::new(
                     format!("search:chip:{n}"),

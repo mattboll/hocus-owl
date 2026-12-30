@@ -6,6 +6,7 @@
 //! a mail archived while hocus-owl marks it read. Nothing here prints
 //! Gmail's words that name the address, nor a token.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -214,6 +215,43 @@ impl GmailPhone {
         let uid = self.uid_of(message_id).await;
         let (_, done) = self.raw.command(&format!("UID STORE {uid} {change}")).await;
         assert!(done.starts_with("OK"), "STORE: {done}");
+        let (_, done) = self.raw.command("UNSELECT").await;
+        assert!(done.starts_with("OK"), "UNSELECT: {done}");
+    }
+
+    /// A probe, read-only: the UIDs Gmail's own search (`X-GM-RAW`) finds
+    /// for `query` in `mailbox` (its name on the wire), which `EXAMINE`
+    /// opens; `query` holds no `"` nor `\`.
+    pub async fn search(&mut self, mailbox: &str, query: &str) -> BTreeSet<u32> {
+        assert!(!query.contains(['"', '\\']), "a query the probe can quote");
+        self.examine(mailbox).await;
+        let (found, done) = self
+            .raw
+            .command(&format!("UID SEARCH X-GM-RAW \"{query}\""))
+            .await;
+        assert!(done.starts_with("OK"), "X-GM-RAW: {done}");
+        self.unselect().await;
+        found
+            .iter()
+            .filter_map(|l| l.strip_prefix("* SEARCH"))
+            .flat_map(|uids| uids.split_whitespace().map(|u| u.parse().unwrap()))
+            .collect()
+    }
+
+    /// The UID of the message `message_id` in `mailbox`, read-only.
+    pub async fn uid_in(&mut self, mailbox: &str, message_id: &str) -> u32 {
+        self.examine(mailbox).await;
+        let uid = self.uid_of(message_id).await.parse().unwrap();
+        self.unselect().await;
+        uid
+    }
+
+    async fn examine(&mut self, mailbox: &str) {
+        let (_, done) = self.raw.command(&format!("EXAMINE \"{mailbox}\"")).await;
+        assert!(done.starts_with("OK"), "EXAMINE: {done}");
+    }
+
+    async fn unselect(&mut self) {
         let (_, done) = self.raw.command("UNSELECT").await;
         assert!(done.starts_with("OK"), "UNSELECT: {done}");
     }

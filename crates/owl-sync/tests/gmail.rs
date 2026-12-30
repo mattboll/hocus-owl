@@ -39,6 +39,7 @@ use crate::bench::{DAY, T0, account, assert_windows_under, count, db, eventually
 mod daily;
 mod drafts;
 mod gestures;
+mod search;
 mod sending;
 
 const HOST: &str = "imap.gmail.com";

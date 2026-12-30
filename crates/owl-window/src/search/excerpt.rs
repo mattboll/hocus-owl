@@ -140,7 +140,7 @@ impl Wanted {
             whole: Vec::new(),
             prefixes: Vec::new(),
         };
-        for part in query.parts.iter().filter(|p| !p.negated) {
+        for part in query.wanted() {
             match &part.term {
                 Term::Text(Text::Word(w) | Text::Phrase(w)) => {
                     wanted
