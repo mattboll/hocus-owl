@@ -17,6 +17,9 @@
 //! rather than by path, the kind told by the parent and checked against
 //! the bytes, and the worker answers one status word the parent parses.
 
+
+// A calendar part's events: run by the worker, never in the parent.
+pub mod calendar;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -92,11 +95,21 @@ impl Hint {
     }
 }
 
+/// What the worker reads of a calendar part (gmail-misses.md section
+/// 6.3): its events, and the words of them to index.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Calendar {
+    pub text: String,
+    pub events: Vec<owl_types::invitation::Invitation>,
+}
+
 /// What became of an attachment's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// Its text, at most [`MAX_OUT`] bytes; it may be empty.
     Text(String),
+    /// A calendar part: its events, and its words to index.
+    Calendar(Calendar),
     /// A kind with no text here: an image (never decoded), a legacy or
     /// encrypted file, a kind the worker does not read, or a file it could
     /// not make sense of.
@@ -119,6 +132,8 @@ pub const CONFINED: &str = "confined";
 /// (never a word of the file); after `text`, the text follows.
 pub mod status {
     pub const TEXT: &str = "text";
+    /// Then a [`super::Calendar`] as JSON.
+    pub const CALENDAR: &str = "calendar";
     pub const NONE: &str = "none";
     pub const TOO_LARGE: &str = "too_large";
     pub const BOMB: &str = "bomb";
@@ -372,6 +387,7 @@ async fn answer(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option<Outcom
         status::TEXT => Some(Outcome::Text(capped(
             String::from_utf8_lossy(&text).into_owned(),
         ))),
+        status::CALENDAR => serde_json::from_slice(&text).ok().map(Outcome::Calendar),
         status::NONE => Some(Outcome::NoText),
         status::TOO_LARGE => Some(Outcome::TooLarge),
         status::BOMB => Some(Outcome::Bomb),
@@ -484,6 +500,9 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
     }
     match word {
         status::TEXT => Outcome::Text(capped(String::from_utf8_lossy(rest).into_owned())),
+        status::CALENDAR => serde_json::from_slice(rest)
+            .map(Outcome::Calendar)
+            .unwrap_or(Outcome::WorkerDied),
         status::NONE => Outcome::NoText,
         status::TOO_LARGE => Outcome::TooLarge,
         status::BOMB => Outcome::Bomb,
@@ -498,9 +517,14 @@ fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// At most [`MAX_OUT`] bytes, cut at a character's edge.
-pub fn capped(mut text: String) -> String {
-    if text.len() > MAX_OUT {
-        let mut end = MAX_OUT;
+pub fn capped(text: String) -> String {
+    capped_to(text, MAX_OUT)
+}
+
+/// `text` cut to at most `max` bytes, on a character's boundary.
+pub fn capped_to(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut end = max;
         while !text.is_char_boundary(end) {
             end -= 1;
         }

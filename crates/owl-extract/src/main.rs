@@ -94,6 +94,14 @@ fn say_confined(layer: owl_confine::Layer) -> std::io::Result<()> {
 fn read_part(part: &[u8], hint: &Hint) -> (&'static str, String, Option<String>) {
     match worker::extract(part, hint) {
         Found::Text(text) => (status::TEXT, String::new(), Some(owl_extract::capped(text))),
+        Found::Calendar(mut calendar) => {
+            // The events first: the words are what gives way to the cap.
+            calendar.text = owl_extract::capped_to(calendar.text, owl_extract::MAX_OUT / 2);
+            match serde_json::to_string(&calendar) {
+                Ok(json) if json.len() <= owl_extract::MAX_OUT => (status::CALENDAR, String::new(), Some(json)),
+                _ => (status::TEXT, "events too large".to_owned(), Some(calendar.text)),
+            }
+        }
         Found::NoText(why) => (status::NONE, why, None),
         Found::Bomb(why) => (status::BOMB, why, None),
     }

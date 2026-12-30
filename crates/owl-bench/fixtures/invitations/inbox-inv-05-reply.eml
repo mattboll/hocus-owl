@@ -1,0 +1,54 @@
+From: Gérard Lenoir <gerard.lenoir@verrieres-lenoir.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Accepté : Validation des maquettes, lun. 7 déc. 10:00
+Date: Thu, 26 Nov 2026 08:12:00 +0100
+Message-ID: <inv-05@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Gérard Lenoir a accepté cette invitation.
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>Gérard Lenoir a accepté cette invitation.</p>
+--alt
+Content-Type: text/calendar; charset=UTF-8; method=REPLY
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:REPLY
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:maquettes@ondine.example
+SEQUENCE:0
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=Europe/Paris:20261207T100000
+DTEND;TZID=Europe/Paris:20261207T113000
+SUMMARY:Validation des maquettes
+LOCATION:Chez Verrières Lenoir\, Villeurbanne
+ORGANIZER;CN=Alex Martin:mailto:alex.martin@ondine.example
+ATTENDEE;CN=Gérard Lenoir;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:gerard.lenoir@verrieres-lenoir.example
+END:VEVENT
+END:VCALENDAR
+--alt--

@@ -1,0 +1,38 @@
+From: Événements <events@events.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Webinaire : l'export en 2027
+Date: Wed, 25 Nov 2026 10:00:00 +0100
+Message-ID: <inv-06@events.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Inscrivez-vous en un clic.
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>Inscrivez-vous en un clic.</p>
+--alt
+Content-Type: text/calendar; charset=UTF-8; method=PUBLISH
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:webinaire@events.example
+SEQUENCE:0
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=America/New_York:20261208T090000
+DTEND;TZID=America/New_York:20261208T100000
+SUMMARY:Webinaire : l'export en 2027
+LOCATION:En ligne
+ORGANIZER;CN=Événements:mailto:events@events.example
+END:VEVENT
+END:VCALENDAR
+--alt--
