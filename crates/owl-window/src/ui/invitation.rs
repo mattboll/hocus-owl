@@ -8,6 +8,7 @@ use iced::widget::text::Span;
 use iced::widget::{Space, button, column, container, rich_text, row, span};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
 
+use crate::a11y::{Node, Role, join};
 use crate::fonts;
 use crate::theme::{Look, mix_oklab};
 use crate::ui::avatar::avatar;
@@ -47,7 +48,8 @@ pub struct Invitation<'a, Message> {
     tile: (String, String, String),
     title: String,
     when: String,
-    was: Option<String>,
+    /// The time before an update: shown struck, and said in words.
+    was: Option<(String, String)>,
     rule: Option<String>,
     place: Option<(String, Option<(String, Message)>)>,
     who: Option<(String, Guests<Message>)>,
@@ -90,9 +92,10 @@ pub fn invitation<'a, Message>(
 }
 
 impl<'a, Message> Invitation<'a, Message> {
-    /// The time it had before an update: struck through.
-    pub fn was(mut self, was: impl Into<String>) -> Self {
-        self.was = Some(was.into());
+    /// The time it had before an update: struck through on screen,
+    /// `said` to screen readers ("avant : 9:30 – 10:15").
+    pub fn was(mut self, was: impl Into<String>, said: impl Into<String>) -> Self {
+        self.was = Some((was.into(), said.into()));
         self
     }
     pub fn rule(mut self, rule: impl Into<String>) -> Self {
@@ -137,6 +140,64 @@ impl<'a, Message> Invitation<'a, Message> {
     }
 }
 
+impl<'a, Message: Clone + 'a> Invitation<'a, Message> {
+    /// The card for screen readers: a group named by its kind and title,
+    /// its facts as labels, its links and buttons pressed through `click`
+    /// (the day's tile repeats the time: left out, as the mockup hides it).
+    pub fn described(self, key: &str, mut click: impl FnMut(Node, Message) -> Node) -> Node {
+        let mut card = Node::new(key, Role::Group, join(&[&self.badge, &self.title]));
+        let was = self.was.as_ref().map(|(_, said)| said.as_str());
+        card = card.child(Node::new(
+            format!("{key}:when"),
+            Role::Label,
+            join(&[&self.when, was.unwrap_or_default()]),
+        ));
+        if let Some(rule) = self.rule {
+            card = card.child(Node::new(format!("{key}:rule"), Role::Label, rule));
+        }
+        if let Some((place, link)) = self.place {
+            card = card.child(Node::new(format!("{key}:place"), Role::Label, place));
+            if let Some((shown, on)) = link {
+                let node = Node::new(format!("{key}:place:link"), Role::Link, shown);
+                card = card.child(click(node, on));
+            }
+        }
+        if let Some((line, list)) = self.who {
+            card = card.child(Node::new(format!("{key}:who"), Role::Label, line));
+            if let Some((label, open, on)) = list {
+                let node = Node::new(format!("{key}:guests"), Role::Button, label).expanded(open);
+                card = card.child(click(node, on));
+            }
+        }
+        for (i, (name, _, answer, _)) in self.guests.iter().enumerate() {
+            card = card.child(Node::new(
+                format!("{key}:guest:{i}"),
+                Role::Label,
+                join(&[name, answer]),
+            ));
+        }
+        if let Some(answer) = self.answer {
+            card = card.child(Node::new(format!("{key}:answer"), Role::Label, answer));
+        }
+        if let Some((words, label, on)) = self.stale {
+            card = card.child(Node::new(format!("{key}:stale"), Role::Label, words));
+            let node = Node::new(format!("{key}:stale:open"), Role::Button, label);
+            card = card.child(click(node, on));
+        }
+        if let Some((words, on)) = self.action {
+            let node = Node::new(format!("{key}:action"), Role::Button, words);
+            card = card.child(click(node, on));
+        } else if let Some(note) = self.note {
+            card = card.child(Node::new(format!("{key}:note"), Role::Label, note));
+        }
+        if let Some((words, on)) = self.save {
+            let node = Node::new(format!("{key}:save"), Role::Button, words);
+            card = card.child(click(node, on));
+        }
+        card
+    }
+}
+
 /// The kind's colour, its text's and its wash.
 fn inks(look: Look, kind: Kind) -> (Color, Color, Color) {
     let t = look.t;
@@ -149,12 +210,10 @@ fn inks(look: Look, kind: Kind) -> (Color, Color, Color) {
 }
 
 fn link_button<'a, Message: Clone + 'a>(
-    look: Look,
     words: String,
     color: Color,
     on: Message,
 ) -> Element<'a, Message> {
-    let _ = look;
     button(
         text(words)
             .size(13.5)
@@ -181,7 +240,8 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
                     text(month)
                         .size(11.0)
                         .font(fonts::MANROPE_EXTRABOLD)
-                        .color(t.on_acc)
+                        // On grey, the window's ink reads in both themes.
+                        .color(if grey { t.win } else { t.on_acc })
                 )
                 .center_x(Length::Fill)
                 .padding(Padding::from([3.0, 0.0]))
@@ -260,7 +320,7 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
                 .font(fonts::MANROPE_BOLD)
                 .color(if grey { t.dim } else { t.text }),
         ];
-        if let Some(was) = c.was {
+        if let Some((was, _)) = c.was {
             when.push(span("  ").size(13.5));
             when.push(span(was).size(13.5).color(t.faint).strikethrough(true));
         }
@@ -281,7 +341,7 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
             .align_y(Alignment::Center);
             if let Some((words, on)) = link {
                 line = line.push(text("·").size(13.5).color(t.faint));
-                line = line.push(link_button(look, words, look.accent.text, on));
+                line = line.push(link_button(words, look.accent.text, on));
             }
             main = main.push(fact(Icon::Pin, line.into()));
         }
@@ -295,14 +355,14 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
             .align_y(Alignment::Center);
             if let Some((label, _open, on)) = list {
                 words = words.push(text("·").size(13.5).color(t.faint));
-                words = words.push(link_button(look, label, look.accent.text, on));
+                words = words.push(link_button(label, look.accent.text, on));
             }
             main = main.push(fact(Icon::People, words.into()));
         }
         if !c.guests.is_empty() {
             let mut grid = column![].spacing(4);
             for pair in c.guests.chunks(2) {
-                let mut line = row![].spacing(14);
+                let mut line = row![].spacing(14).width(Length::Fill);
                 for (name, face, answer, tone) in pair {
                     let ink = match tone {
                         Tone::Yes => t.back_t,
@@ -325,12 +385,17 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
                         ]
                         .spacing(7)
                         .align_y(Alignment::Center)
-                        .width(Length::Fixed(200.0)),
+                        .width(Length::Fill),
                     );
+                }
+                // Two columns sharing the card's width (the mockup's grid),
+                // a last guest alone keeping its column's.
+                if pair.len() == 1 {
+                    line = line.push(Space::new().width(Length::Fill));
                 }
                 grid = grid.push(line);
             }
-            main = main.push(row![Space::new().width(23.0), grid]);
+            main = main.push(row![Space::new().width(23.0), grid.width(Length::Fill)]);
         }
         if let Some(answer) = c.answer {
             main = main.push(
@@ -410,7 +475,8 @@ impl<'a, Message: Clone + 'a> From<Invitation<'a, Message>> for Element<'a, Mess
                 on,
             ));
         }
-        let wash = mix_oklab(t.paper, ik, 0.07);
+        // The mockup's `color-mix(in oklch, var(--ik) 7%, var(--paper))`.
+        let wash = mix_oklab(ik, t.paper, 0.07);
         let rim = Color { a: 0.5, ..ik };
         container(
             row![tile, main.width(Length::Fill), corner]

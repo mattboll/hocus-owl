@@ -295,6 +295,7 @@ impl Reader {
                 });
             }
         }
+        message = message.children(self.invitations_described(cx, mail, acts));
         message = message.child(self.body_described(cx, mail, acts, subtrees, focus));
         if !mail.read.attachments.is_empty() && !mail.read.headers_only {
             message = message.children(attachments_described(lang, mail, acts));

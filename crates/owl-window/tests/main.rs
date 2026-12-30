@@ -12,6 +12,7 @@ mod described;
 mod driven;
 mod go;
 mod grown;
+mod invitations;
 mod keyboard;
 mod keys;
 mod later;

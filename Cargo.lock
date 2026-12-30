@@ -4728,6 +4728,7 @@ dependencies = [
  "owl-bench",
  "owl-compose",
  "owl-config",
+ "owl-extract",
  "owl-facts",
  "owl-link",
  "owl-mime",

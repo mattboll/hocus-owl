@@ -12,7 +12,8 @@ use owl_words::{Lang, date, invitation as words};
 
 use super::view::Cx;
 use super::{Mail, Msg, Reader};
-use crate::ui::invitation::{Kind, Tone, invitation};
+use crate::a11y::{Acts, Node};
+use crate::ui::invitation::{Invitation, Kind, Tone, invitation};
 
 /// A calendar part, by its type or its name.
 pub(super) fn calendar_part(a: &owl_store::AttachmentRead) -> bool {
@@ -168,6 +169,28 @@ fn when_words(cx: &Cx<'_>, w: &When) -> Option<(Moment, String)> {
     Some((start, said))
 }
 
+/// A timed event's hours in the user's zone, without its day.
+fn hours_of(cx: &Cx<'_>, w: &When) -> Option<String> {
+    let at = |s: i64| {
+        if w.floating {
+            wall(s)
+        } else {
+            Some(cx.clock.local(s))
+        }
+    };
+    let start = at(w.start)?;
+    Some(match w.end.and_then(at) {
+        Some(end) => words::hours(
+            cx.lang,
+            words::Hours {
+                from: when::time(cx.lang, start),
+                to: when::time(cx.lang, end),
+            },
+        ),
+        None => when::time(cx.lang, start),
+    })
+}
+
 /// A recurrence in words, for the common rules; else "Se répète".
 fn rule_words(cx: &Cx<'_>, rule: &owl_types::invitation::Rule) -> String {
     let lang = cx.lang;
@@ -183,13 +206,12 @@ fn rule_words(cx: &Cx<'_>, rule: &owl_types::invitation::Rule) -> String {
         Freq::Other => return words::REPEATS.get(lang).to_owned(),
     };
     if !rule.days.is_empty() {
-        // Our days count from Sunday (`Day::weekday`), the rule's from
-        // Monday.
+        // Both count from Monday, as `Day::weekday` does.
         let names = date::WEEKDAYS.get(lang);
         let days: Vec<&str> = rule
             .days
             .iter()
-            .filter_map(|d| names.get((usize::from(*d) + 1) % 7).copied())
+            .filter_map(|d| names.get(usize::from(*d)).copied())
             .collect();
         said = format!("{said}, {}", words::on_days(lang, days.join(", ")));
     }
@@ -226,6 +248,30 @@ impl Reader {
             .iter()
             .filter(|c| c.message == mail.read.id)
             .filter_map(|c| self.card(cx, mail, c))
+            .map(Element::from)
+            .collect()
+    }
+
+    /// `mail`'s cards for screen readers, keyed by the mail and their order.
+    pub(super) fn invitations_described(
+        &self,
+        cx: Cx<'_>,
+        mail: &Mail,
+        acts: &mut Acts<Msg>,
+    ) -> Vec<Node> {
+        let Some(read) = self.shown().and_then(|s| s.read.as_ref()) else {
+            return Vec::new();
+        };
+        read.invitations
+            .iter()
+            .filter(|c| c.message == mail.read.id)
+            .filter_map(|c| self.card(cx, mail, c))
+            .enumerate()
+            .map(|(i, card)| {
+                card.described(&format!("invitation:{}:{i}", mail.read.id.0), |node, on| {
+                    acts.click(node, on)
+                })
+            })
             .collect()
     }
 
@@ -234,7 +280,7 @@ impl Reader {
         cx: Cx<'a>,
         mail: &'a Mail,
         c: &'a InvitationShown,
-    ) -> Option<Element<'a, Msg>> {
+    ) -> Option<Invitation<'a, Msg>> {
         let lang = cx.lang;
         let today = cx.clock.today();
         let me = cx.address().map(str::to_ascii_lowercase);
@@ -300,8 +346,18 @@ impl Reader {
             title,
             when,
         );
-        if let Some((_, was)) = c.was.as_ref().and_then(|w| when_words(&cx, w)) {
-            card = card.was(was);
+        if let Some(w) = &c.was
+            && let Some((was_start, full)) = when_words(&cx, w)
+        {
+            // Moved within its day: its old hours alone (the mockup's
+            // "9:30 – 10:15"), the day said once.
+            let was = if was_start.day == start.day && !w.all_day {
+                hours_of(&cx, w).unwrap_or(full)
+            } else {
+                full
+            };
+            let said = words::was_at(lang, was.clone());
+            card = card.was(was, said);
         }
         if let Some(rule) = &e.rule {
             card = card.rule(rule_words(&cx, rule));
@@ -332,14 +388,11 @@ impl Reader {
         {
             let line = words::organizes(lang, name_of(organizer));
             let mine = e.attendees.iter().any(|a| is_me(&a.address));
-            let others = e
-                .attendees
-                .iter()
-                .filter(|a| !is_me(&a.address) && a.address != organizer.address)
-                .count() as u64
+            let others = e.attendees.iter().filter(|a| !is_me(&a.address)).count() as u64
                 + u64::from(e.more_attendees);
             let open = self.guests.contains(&mail.read.id);
-            let list = (!e.attendees.is_empty()).then(|| {
+            // The user alone invited: no list to open.
+            let list = (others > 0).then(|| {
                 let label = if mine {
                     words::you_and(lang, others)
                 } else {
@@ -409,6 +462,6 @@ impl Reader {
                 Msg::SaveAttachment(mail.read.id, n),
             );
         }
-        Some(card.into())
+        Some(card)
     }
 }
