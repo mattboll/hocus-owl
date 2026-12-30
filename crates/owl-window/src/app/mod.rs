@@ -1421,9 +1421,13 @@ impl Window {
     pub fn offers(&self, account: &AccountId) -> crate::triage::Offers {
         use crate::triage::Offers;
         let gmail = self.is_gmail(account);
-        match self.sidebar.counts(account) {
+        let offers = match self.sidebar.counts(account) {
             Some(counts) => Offers::of(counts.moves, gmail || counts.trash, counts.junk),
             None => Offers::ALL,
+        };
+        Offers {
+            unsubscribe: self.writes(account),
+            ..offers
         }
     }
 

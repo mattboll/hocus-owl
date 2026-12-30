@@ -232,6 +232,8 @@ pub struct Offers {
     pub later: bool,
     pub trash: bool,
     pub spam: bool,
+    /// "Se désabonner": the account writes (gmail-misses.md section 1.2).
+    pub unsubscribe: bool,
 }
 
 impl Offers {
@@ -241,6 +243,7 @@ impl Offers {
         later: true,
         trash: true,
         spam: true,
+        unsubscribe: true,
     };
 
     /// What `moves` (UIDPLUS), `trash` (a `\Trash` mailbox) and `junk` (a
@@ -251,6 +254,7 @@ impl Offers {
             later: moves,
             trash: moves && trash,
             spam: moves && junk,
+            unsubscribe: true,
         }
     }
 
@@ -271,6 +275,7 @@ impl Offers {
             later: self.later && other.later,
             trash: self.trash && other.trash,
             spam: self.spam && other.spam,
+            unsubscribe: self.unsubscribe && other.unsubscribe,
         }
     }
 }

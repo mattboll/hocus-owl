@@ -168,6 +168,18 @@ impl List {
                 acts,
             ));
         }
+        // "Se désabonner", among its tools on hover.
+        if let Some(row) = self.rows.get(&newest)
+            && let Some(way) = &row.unsubscribe
+            && offers.unsubscribe
+        {
+            let button = Node::new(
+                format!("row:{id}:unsubscribe"),
+                Role::Button,
+                owl_words::unsubscribe::BUTTON.get(lang),
+            );
+            node = node.child(acts.click(button, Message::Unsubscribe(row.message, way.clone())));
+        }
         // The draft written in it, its chip opening it.
         if let Some(draft) = drafts.and_then(|k| k.draft_in(id)) {
             let words = match draft.agent {
@@ -207,10 +219,23 @@ impl List {
             triage::ARCHIVE.get(lang),
         );
         let archive = acts.click(archive, Message::ArchiveFold(fold.source.clone()));
-        let mut node = Node::new(key, Role::Row, name)
+        let mut node = Node::new(key.clone(), Role::Row, name)
             .expanded(self.open_folds.contains(&fold.source))
             .selected(self.cursor.as_ref() == Some(&spot))
             .set(at + 1, entries);
+        if let (true, Some(way), Some(newest)) = (
+            offers.unsubscribe,
+            &fold.unsubscribe.way,
+            fold.mails.first(),
+        ) {
+            let button = Node::new(
+                format!("{key}:unsubscribe"),
+                Role::Button,
+                owl_words::unsubscribe::BUTTON.get(lang),
+            );
+            node =
+                node.child(acts.click(button, Message::Unsubscribe(newest.message, way.clone())));
+        }
         if offers.archive {
             node = node.child(archive);
         }
