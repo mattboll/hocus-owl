@@ -97,8 +97,13 @@ async fn read(
         }
         None => Outcome::NoText,
     };
+    let mut events = Vec::new();
     let (status, text) = match outcome {
         Outcome::Text(text) => (TextStatus::Text, Some(text)),
+        Outcome::Calendar(calendar) => {
+            events = calendar.events;
+            (TextStatus::Text, Some(calendar.text))
+        }
         Outcome::NoText => (TextStatus::NoText, None),
         Outcome::TooLarge => (TextStatus::TooLarge, None),
         Outcome::Bomb => (TextStatus::Bomb, None),
@@ -132,7 +137,7 @@ async fn read(
     };
     matches!(
         writer
-            .attachment_text(attachment.id, status, text, apart)
+            .attachment_text(attachment.id, status, text, apart, events)
             .await,
         Ok(Ok(()))
     )

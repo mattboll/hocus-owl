@@ -122,6 +122,8 @@ enum Job {
         text: Option<String>,
         /// The text's verdict, which joins its message's.
         apart: Apart,
+        /// A calendar part's events (gmail-misses.md section 6.3).
+        events: Vec<owl_types::invitation::Invitation>,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     /// The sync's work on the store (owl-sync's [`Storage`]).
@@ -424,12 +426,14 @@ impl Writer {
         status: TextStatus,
         text: Option<String>,
         apart: Apart,
+        events: Vec<owl_types::invitation::Invitation>,
     ) -> Result<Result<(), StoreError>, Stopped> {
         self.ask(|reply| Job::AttachmentText {
             id,
             status,
             text,
             apart,
+            events,
             reply,
         })
         .await
@@ -597,9 +601,10 @@ fn serve(mut store: Store, jobs: &mpsc::Receiver<Job>, changed: &Changed<'_>, pa
                 status,
                 text,
                 apart,
+                events,
                 reply,
             } => {
-                let set = store.set_attachment_text(id, status, text.as_deref(), apart);
+                let set = store.set_attachment_read(id, status, text.as_deref(), apart, &events);
                 changed.publish(&store);
                 if let Err(e) = &set {
                     tracing::error!(error = %e, "keeping an attachment's text");

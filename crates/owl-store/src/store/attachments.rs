@@ -79,6 +79,20 @@ impl Store {
         text: Option<&str>,
         apart: Apart,
     ) -> Result<(), StoreError> {
+        self.set_attachment_read(id, status, text, apart, &[])
+    }
+
+    /// As [`Store::set_attachment_text`], with the events read of a
+    /// calendar part (gmail-misses.md section 6.3), in the same
+    /// transaction: they replace any read of it before.
+    pub fn set_attachment_read(
+        &mut self,
+        id: AttachmentId,
+        status: TextStatus,
+        text: Option<&str>,
+        apart: Apart,
+        events: &[owl_types::invitation::Invitation],
+    ) -> Result<(), StoreError> {
         let tx = self
             .db
             .transaction()
@@ -111,6 +125,7 @@ impl Store {
             )
             .map_err(StoreError::sqlite("setting an attachment's message apart"))?;
         }
+        crate::invitations::set(&tx, id, message, events)?;
         tx.execute(
             "INSERT INTO changes (what, message) VALUES ('attachment', ?1)",
             params![message],

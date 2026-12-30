@@ -126,7 +126,14 @@ impl Store {
             params![message.0],
         )
         .map_err(err())?;
-        for table in ["attachments", "addresses", "labels", "locations", "refs"] {
+        for table in [
+            "invitations",
+            "attachments",
+            "addresses",
+            "labels",
+            "locations",
+            "refs",
+        ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE message = ?1"),
                 params![message.0],
