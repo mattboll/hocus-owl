@@ -189,6 +189,48 @@ impl<'a, Message: Clone + 'a> FormatBar<'a, Message> {
             .into()
     }
 
+    /// "Vérifier l'orthographe" (gmail-misses.md section 5, the mockup's
+    /// `.sp15t`), for this mail: "abc" over the spell-check's red wavy
+    /// line when on, dim and struck through when off. Plain text keeps it:
+    /// its words are checked too.
+    pub fn spell(mut self, on: bool, words: String, wavy: Color, on_press: Message) -> Self {
+        let t = self.look.t;
+        let ink = if on { t.text } else { t.faint };
+        let abc = text("abc")
+            .size(13)
+            .font(fonts::MANROPE_EXTRABOLD)
+            .color(ink);
+        let content: Element<'a, Message> = if on {
+            column![abc, svg(wavy_line(wavy)).width(24).height(4)]
+                .spacing(1)
+                .align_x(Alignment::Center)
+                .into()
+        } else {
+            iced::widget::stack![
+                abc,
+                container(container(Space::new()).width(26).height(2).style(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(ink)),
+                        ..container::Style::default()
+                    }
+                }))
+                .center_y(Length::Fill)
+            ]
+            .into()
+        };
+        let b = button(container(content).center_x(42).center_y(32))
+            .padding(0)
+            .on_press(on_press)
+            .style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then_some(Background::Color(t.hover)),
+                border: Border::default().rounded(8),
+                ..button::Style::default()
+            });
+        self.parts.push(hinted(self.look, b, hint(words)));
+        self
+    }
+
     /// The bar, "Mise en forme" and "Texte brut" on its right.
     pub fn modes(
         self,
@@ -300,6 +342,28 @@ fn palette_menu<'a, Message: Clone + 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// The spell-check's wavy line under "abc", in its red (light or dark).
+fn wavy_line(colour: Color) -> svg::Handle {
+    static HANDLES: std::sync::Mutex<Vec<([u8; 4], svg::Handle)>> =
+        std::sync::Mutex::new(Vec::new());
+    let rgba = colour.into_rgba8();
+    let Ok(mut handles) = HANDLES.lock() else {
+        return svg::Handle::from_memory(wavy_svg(rgba).into_bytes());
+    };
+    if let Some((_, h)) = handles.iter().find(|(c, _)| *c == rgba) {
+        return h.clone();
+    }
+    let h = svg::Handle::from_memory(wavy_svg(rgba).into_bytes());
+    handles.push((rgba, h.clone()));
+    h
+}
+
+fn wavy_svg([r, g, b, _]: [u8; 4]) -> String {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="4" viewBox="0 0 24 4"><path d="M0 3L2 1L4 3L6 1L8 3L10 1L12 3L14 1L16 3L18 1L20 3L22 1L24 3" fill="none" stroke="rgb({r},{g},{b})" stroke-width="1.5" stroke-linejoin="round"/></svg>"#
+    )
 }
 
 /// "Automatique"'s swatch: Gmail's white page and the dark reader's paper,

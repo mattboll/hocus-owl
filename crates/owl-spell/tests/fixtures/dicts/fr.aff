@@ -1,0 +1,7 @@
+SET UTF-8
+TRY esantiruloécdpmqvgfbhjàxyèêzçôâîûù'
+ICONV 1
+ICONV ’ '
+
+SFX S Y 1
+SFX S 0 s [^sxz]

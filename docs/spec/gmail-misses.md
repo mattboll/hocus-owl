@@ -509,9 +509,11 @@ shown (needs §6.6).
   the composer's budget test types at line 1990). iced 0.14's editor has
   no context menu and no glyph positions of its own: the second layout
   gives both.
-- **Unmeasured** [?], in the ticket's first half-day: a dictionary's
-  load time and memory (fr and en), the time to check a word and to
-  suggest for one, with the chosen crate, release build, CPUs 0-3.
+- **Measured** [V, `spellbook` 0.4.2, release build, CPUs 0-3, this
+  machine's dictionaries; `owl-spell`'s `examples/measure.rs`]: French
+  loads in 14 ms and holds 5 MB, English 10 ms and 4 MB; a check costs
+  2.3 µs a word in French, 0.16 µs in English; a suggestion 50 ms on
+  average in French (80 ms at worst), 13 ms in English (19 ms).
 
 ### 5.2 What the user sees and does
 
@@ -525,8 +527,9 @@ shown (needs §6.6).
   the signature, addresses, links, words with digits or `@`, a word of
   one letter, a word being typed (checked when the cursor leaves it or
   after 400 ms idle).
-- **Off and on**: on by default; a switch "Vérifier l'orthographe" in
-  the composer's menu, kept per account by the daemon. When a dictionary
+- **Off and on**: on by default; "Vérifier l'orthographe", an « abc »
+  button at the end of the formatting bar, struck through when off, for
+  the mail being written (maintainer, 2026-12-29, S60). When a dictionary
   is not installed, that language is silently not checked, and the
   account settings say "Dictionnaire français absent". The package
   gains `Recommends: hunspell-fr, hunspell-en-us` (`packaging/deb/
@@ -553,9 +556,9 @@ shown (needs §6.6).
   word under the pointer or the cursor.
 - The draft's bytes never hold a mark: spelling is the window's, not the
   message's.
-- Writes: the switch, and the user's words (5.3), through the daemon
-  (one writer of the configuration), `[account] spell = true` and a
-  global `[spelling] words = []`.
+- Writes: the user's words (5.3), through the daemon (one writer of the
+  configuration), a global `[spelling] words = []`; the switch is the
+  mail's, not written.
 
 ### 5.4 Safety
 

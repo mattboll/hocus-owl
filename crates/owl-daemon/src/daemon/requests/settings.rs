@@ -59,6 +59,9 @@ pub(in crate::daemon) async fn handle(
         SettingsRequest::SetAppearance { appearance } => {
             settings::set_appearance(daemon, peer, appearance).await
         }
+        SettingsRequest::AddSpellingWord { word } => {
+            settings::add_spelling_word(daemon, peer, &word).await
+        }
         SettingsRequest::AllowImages {
             account,
             message,

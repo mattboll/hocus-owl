@@ -220,6 +220,44 @@ pub(crate) async fn set_appearance(
     })
 }
 
+/// `add_spelling_word`: "Ajouter au dictionnaire" (gmail-misses.md 5.3),
+/// one list for every account, written to the configuration; every
+/// window follows the `accounts` event that taking it sends.
+pub(crate) async fn add_spelling_word(
+    daemon: &Arc<Daemon>,
+    peer: &Peer,
+    word: &str,
+) -> Result<Value, Problem> {
+    only_the_user(peer, AGENTS_NO)?;
+    let word = word.trim();
+    // A word: letters, an apostrophe or a hyphen inside; nothing a line
+    // of the file or the checker would read otherwise.
+    let one_word = !word.is_empty()
+        && word.chars().count() <= 64
+        && word
+            .chars()
+            .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’' | '-'));
+    if !one_word {
+        return Err(Problem::new(
+            code::BAD_REQUEST,
+            "The dictionary takes one word, letters only.",
+        ));
+    }
+    daemon
+        .configure(|config| {
+            let words = &mut config.spelling.words;
+            if !words.iter().any(|w| w == word) {
+                words.push(word.to_owned());
+                words.sort();
+            }
+            Ok(())
+        })
+        .await?;
+    answer(DoneAnswer {
+        words: "The word is in the dictionary.".to_owned(),
+    })
+}
+
 async fn cut_off_agents(writer: &crate::writer::Writer, who: &Who) {
     let who = who.clone();
     match writer.run(move |store| store.cut_off_agents(&who)).await {

@@ -1,0 +1,3 @@
+Written for hocus-owl's tests, by us: two tiny hunspell dictionaries, a few
+French and English words each and one suffix rule, so that the checker's
+tests never depend on the dictionaries a machine has installed.

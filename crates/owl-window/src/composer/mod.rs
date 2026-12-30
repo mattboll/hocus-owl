@@ -17,6 +17,7 @@ mod elsewhere;
 mod people;
 pub mod rich;
 mod sender;
+pub mod spell;
 mod update;
 mod view;
 
@@ -415,6 +416,40 @@ pub enum Msg {
     },
     /// "La proposer": the draft's From offered from now on.
     Propose,
+    /// The dictionaries are loaded (gmail-misses.md 5.3).
+    SpellReady,
+    /// The user's words changed: the text checked again.
+    SpellAgain,
+    /// The idle time after an edit: checked if none came since.
+    SpellDue {
+        draft: i64,
+        edits: u64,
+    },
+    /// A check's verdicts, made with the user's words of version `own`.
+    Spelt {
+        draft: i64,
+        own: u64,
+        verdicts: Option<Arc<std::collections::HashMap<String, bool>>>,
+    },
+    /// "abc": the spell-check off or on, for this mail.
+    SpellSwitch,
+    /// A right click in the text, where it fell.
+    SpellAt(iced::Point),
+    /// Shift+F10 or the Menu key in the text.
+    SpellKey,
+    Suggested {
+        draft: i64,
+        word: String,
+        suggestions: Vec<String>,
+    },
+    /// ↑ ↓ in the suggestions' menu.
+    SpellStep {
+        down: bool,
+    },
+    /// A row of the menu: a suggestion, or the last, "Ajouter au
+    /// dictionnaire".
+    SpellPick(usize),
+    SpellClose,
     /// An answer that changes nothing here; a refusal logged.
     Done,
 }
@@ -554,6 +589,8 @@ pub struct Draft {
     pub received: Option<String>,
     /// A From the account does not offer, said in one line.
     pub offer: Option<sender::Offer>,
+    /// The spell-check (gmail-misses.md section 5).
+    pub spell: spell::Spell,
 }
 
 /// The attachment check's question, for a draft.
@@ -687,7 +724,19 @@ impl Composing {
             None => false,
         };
         let palette = self.draft().and_then(|d| d.rich.palette);
+        let spelling = self.draft().is_some_and(|d| d.spell.menu.is_some());
         match msg {
+            // The suggestions' menu open: ↑ ↓ move in it, ↵ chooses,
+            // Échap closes it (gmail-misses.md 5.2).
+            Msg::Step { down } if spelling => self.update(Msg::SpellStep { down }, cx),
+            Msg::PressFocused if spelling => {
+                let row = self
+                    .draft()
+                    .and_then(|d| d.spell.menu.as_ref())
+                    .map_or(0, |m| m.row);
+                self.update(Msg::SpellPick(row), cx)
+            }
+            Msg::Close if spelling => self.update(Msg::SpellClose, cx),
             // The palette open: ← → (↑ ↓ too) move in it, ↵ chooses, Échap
             // closes it (richer-writing.md 4.3).
             Msg::Step { down: forward } | Msg::Across { right: forward } if palette.is_some() => {
@@ -927,6 +976,7 @@ impl Composing {
             from_menu: None,
             received: answer.received,
             offer: None,
+            spell: spell::Spell::default(),
         };
         // A new message starts at its recipients, an answer at its text.
         let focus = if draft.mode == DraftMode::New && draft.recipients[0].is_empty() {
@@ -945,6 +995,7 @@ impl Composing {
             Some(from) => draft.send_from(&composer.account, from, cx),
             None => draft.check_from(cx),
         };
+        let spelt = draft.spell_check(false);
         composer.draft = Some(draft);
         (
             Task::batch([
@@ -952,6 +1003,7 @@ impl Composing {
                 server,
                 people,
                 checked,
+                spelt,
                 iced::widget::operation::focus(focus),
             ]),
             None,
