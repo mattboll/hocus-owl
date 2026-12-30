@@ -3,7 +3,10 @@
 //! their positions ("3 sur 48 213"), each named by who, subject, "non lu",
 //! "important", "suspect", time; folds expandable.
 
+use std::collections::HashSet;
+
 use owl_store::{EntryKind, Pending, RowRead};
+use owl_types::LocalId;
 use owl_words::{Lang, a11y as said, list as words, search, triage, when};
 
 use super::{Batch, Item, List, Message, Place, Spot};
@@ -24,7 +27,9 @@ impl List {
     }
 
     /// `gmail`: the account's mail gone from the server is said "plus sur
-    /// Gmail"; `filling`: the account's copy still lists its mail.
+    /// Gmail"; `filling`: the account's copy still lists its mail; `held`:
+    /// the mails whose unsubscribing is held, which offer none, as on
+    /// screen.
     #[allow(clippy::too_many_arguments)]
     pub fn accessible(
         &self,
@@ -34,6 +39,7 @@ impl List {
         offers: Offers,
         drafts: Option<&crate::sending::Kept>,
         filling: bool,
+        held: &HashSet<LocalId>,
         acts: &mut Acts<Message>,
     ) -> Node {
         let entries = self.listing.entries.len();
@@ -76,10 +82,10 @@ impl List {
         for i in self.on_screen() {
             let node = match self.items.get(i).copied() {
                 Some(Item::Row(n)) => {
-                    self.conversation(lang, gmail, offers, drafts, n, entries, acts)
+                    self.conversation(lang, gmail, offers, drafts, held, n, entries, acts)
                 }
                 Some(Item::Head(f)) => {
-                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, offers, acts))
+                    fold_at(f).and_then(|at| self.fold(lang, f, at, entries, offers, held, acts))
                 }
                 Some(Item::Mail(f, m)) => {
                     let (Some(fold), Some(mail)) =
@@ -122,6 +128,7 @@ impl List {
         gmail: bool,
         offers: Offers,
         drafts: Option<&crate::sending::Kept>,
+        held: &HashSet<LocalId>,
         n: usize,
         entries: usize,
         acts: &mut Acts<Message>,
@@ -172,6 +179,7 @@ impl List {
         if let Some(row) = self.rows.get(&newest)
             && let Some(way) = &row.unsubscribe
             && offers.unsubscribe
+            && !held.contains(&row.message)
         {
             let button = Node::new(
                 format!("row:{id}:unsubscribe"),
@@ -196,6 +204,7 @@ impl List {
         Some(acts.click(node, Message::Press(spot)))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn fold(
         &self,
         lang: Lang,
@@ -203,6 +212,7 @@ impl List {
         at: usize,
         entries: usize,
         offers: Offers,
+        held: &HashSet<LocalId>,
         acts: &mut Acts<Message>,
     ) -> Option<Node> {
         let fold = self.listing.folds.get(f)?;
@@ -226,7 +236,7 @@ impl List {
         if let (true, Some(way), Some(newest)) = (
             offers.unsubscribe,
             &fold.unsubscribe.way,
-            fold.mails.first(),
+            fold.mails.first().filter(|m| !held.contains(&m.message)),
         ) {
             let button = Node::new(
                 format!("{key}:unsubscribe"),

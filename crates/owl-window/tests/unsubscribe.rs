@@ -17,7 +17,7 @@ use owl_window::theme::Scheme;
 use owl_window::{Message, Window};
 use owl_words::Lang;
 
-use crate::common::{Bench, FakeDaemon, id, linked_in, press, up_to_date, update};
+use crate::common::{Bench, FakeDaemon, id, linked_in, press, run, up_to_date, update};
 use crate::shots::{scheme_name, shoot, shoot_at, shots};
 
 const GITLAB: &str = "portail-client.gitlab.ondine.example";
@@ -140,6 +140,11 @@ fn held(window: &mut Window, message: LocalId, way: &str, to: Option<&str>, titl
     }));
 }
 
+/// Whether screen readers are offered the button of `key`.
+fn offered(window: &Window, key: &str) -> bool {
+    window.accessible().0.find(key).is_some()
+}
+
 fn settled(window: &mut Window, state: UnsubscribeState) {
     let _ = window.update(Message::Unsubscribe(UnsubscribeMsg::State {
         account: id("travail"),
@@ -200,16 +205,16 @@ async fn a_fold_a_row_and_a_head_offer_it_spam_never_and_annuler_takes_it_back()
     }
 
     // GitLab's: the press asks for its newest mail, and the toast holds it
-    // with Annuler.
+    // with Annuler; while held, its button is gone for screen readers too.
     let newest = gitlab.mails[0].message;
-    update(
-        &mut window,
-        Message::List(list::Message::Unsubscribe(
-            newest,
-            gitlab.unsubscribe.way.clone().unwrap(),
-        )),
-    )
-    .await;
+    let gitlab_button = format!("fold:{GITLAB}:unsubscribe");
+    assert!(offered(&window, &gitlab_button));
+    let task = window.update(Message::List(list::Message::Unsubscribe(
+        newest,
+        gitlab.unsubscribe.way.clone().unwrap(),
+    )));
+    assert!(!offered(&window, &gitlab_button));
+    run(&mut window, task).await;
     assert_eq!(unsubscribes(&fake), [format!("unsubscribe {}", newest.0)]);
     assert_eq!(
         toast(&window),
@@ -217,6 +222,7 @@ async fn a_fold_a_row_and_a_head_offer_it_spam_never_and_annuler_takes_it_back()
     );
     press(&mut window, "Annuler").await;
     assert_eq!(unsubscribes(&fake)[1], "cancel 7");
+    assert!(offered(&window, &gitlab_button));
     assert_eq!(
         toast(&window),
         ("Annulé\u{202f}: Désabonnement de GitLab".to_owned(), false)
@@ -257,6 +263,18 @@ async fn a_fold_a_row_and_a_head_offer_it_spam_never_and_annuler_takes_it_back()
         toast(&window).0,
         "Mail de désabonnement à desinscription@batiment-numerique.example dans 10 s"
     );
+    // The letter's row, held: its button gone for screen readers too.
+    let row_button = format!("row:{letter}:unsubscribe");
+    assert!(offered(&window, &row_button));
+    let way = window.list().row_of(letter).unwrap().unsubscribe.clone();
+    let task = window.update(Message::List(list::Message::Unsubscribe(
+        message,
+        way.unwrap(),
+    )));
+    assert!(!offered(&window, &row_button));
+    run(&mut window, task).await;
+    press(&mut window, "Annuler").await;
+    assert!(offered(&window, &row_button));
 
     // In the reader, next to the sender of the letter.
     update(

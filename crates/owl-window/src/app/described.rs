@@ -150,6 +150,7 @@ impl Window {
                     self.offers(&account.id),
                     self.sending.kept(&account.id),
                     self.filling(&account.id),
+                    self.unsubscribing.held_of(&account.id),
                     &mut listed,
                 ));
                 acts.extend(listed.map(Message::List));
