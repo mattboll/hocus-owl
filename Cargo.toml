@@ -112,7 +112,7 @@ getrandom = "0.4.3"
 # DNS SRV and MX, to find an address's IMAP server (window-reading.md,
 # section 8): the system's resolver configuration, no lookup service.
 hickory-resolver = { version = "0.26.3", default-features = false, features = ["system-config", "tokio"] }
-html2text = "0.17.4"
+html2text = "0.17.5"
 html5ever = "0.40.1"
 libc = "0.2.191"
 mail-parser = { version = "1.0.1", features = ["full_encoding"] }
