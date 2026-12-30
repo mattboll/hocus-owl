@@ -12,9 +12,10 @@ use crate::apart;
 
 /// The header fields phase 1 asks for: about 1 KB a message, enough to
 /// list, count, thread and search mail by person, subject and date, and to
-/// tell automated mail and its fold (`Authentication-Results`, a few
+/// tell automated mail, its fold and how it offers to unsubscribe
+/// (`List-Unsubscribe-Post`, `DKIM-Signature`; `Authentication-Results`, a few
 /// hundred bytes each, waits for the whole message).
-pub const HEADER_FIELDS: [&str; 16] = [
+pub const HEADER_FIELDS: [&str; 18] = [
     "From",
     "Sender",
     "Reply-To",
@@ -28,6 +29,8 @@ pub const HEADER_FIELDS: [&str; 16] = [
     "References",
     "List-Id",
     "List-Unsubscribe",
+    "List-Unsubscribe-Post",
+    "DKIM-Signature",
     "Auto-Submitted",
     "Precedence",
     "Content-Type",

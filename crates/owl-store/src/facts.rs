@@ -16,7 +16,7 @@ use crate::store::Store;
 
 /// A message's facts as their columns hold them, in migration 0006's
 /// order: `automated`, `direct`, `fold_source`, `fold_title`, `auth`,
-/// `deceptive_links`.
+/// `deceptive_links`, then migration 0023's `unsubscribe`.
 pub(crate) struct Columns {
     automated: bool,
     direct: bool,
@@ -24,6 +24,7 @@ pub(crate) struct Columns {
     fold_title: Option<String>,
     auth: Option<String>,
     deceptive_links: String,
+    unsubscribe: Option<String>,
     /// `VERSION` when the facts are worked out, 0 when they are not.
     pub(crate) version: u32,
 }
@@ -41,12 +42,13 @@ impl Columns {
             fold_title: facts.fold.as_ref().map(|f| f.title.clone()),
             auth: facts.auth.as_ref().map(owl_facts::Auth::to_column),
             deceptive_links: links::to_column(&facts.deceptive_links),
+            unsubscribe: facts.unsubscribe.to_column(),
             version,
         }
     }
 
-    /// The six facts, as SQL parameters in the columns' order.
-    pub(crate) fn values(&self) -> [&dyn ToSql; 6] {
+    /// The seven facts, as SQL parameters in the columns' order.
+    pub(crate) fn values(&self) -> [&dyn ToSql; 7] {
         [
             &self.automated,
             &self.direct,
@@ -54,6 +56,7 @@ impl Columns {
             &self.fold_title,
             &self.auth,
             &self.deceptive_links,
+            &self.unsubscribe,
         ]
     }
 }
@@ -118,13 +121,22 @@ impl Store {
 /// Writes a message's facts; how many rows changed (1 or 0).
 fn write(tx: &Transaction<'_>, id: LocalId, columns: &Columns) -> Result<usize, StoreError> {
     let err = StoreError::sqlite;
-    let [automated, direct, source, title, auth, deceptive] = columns.values();
+    let [
+        automated,
+        direct,
+        source,
+        title,
+        auth,
+        deceptive,
+        unsubscribe,
+    ] = columns.values();
     let changed = tx
         .execute(
             "UPDATE messages SET automated = ?2, direct = ?3, fold_source = ?4, fold_title = ?5,
-                auth = ?6, deceptive_links = ?7, facts_version = ?8
-             WHERE id = ?1 AND (automated, direct, fold_source, fold_title, auth, deceptive_links)
-                 IS NOT (?2, ?3, ?4, ?5, ?6, ?7)",
+                auth = ?6, deceptive_links = ?7, facts_version = ?8, unsubscribe = ?9
+             WHERE id = ?1 AND (automated, direct, fold_source, fold_title, auth, deceptive_links,
+                                unsubscribe)
+                 IS NOT (?2, ?3, ?4, ?5, ?6, ?7, ?9)",
             params![
                 id.0,
                 automated,
@@ -133,7 +145,8 @@ fn write(tx: &Transaction<'_>, id: LocalId, columns: &Columns) -> Result<usize, 
                 title,
                 auth,
                 deceptive,
-                columns.version
+                columns.version,
+                unsubscribe
             ],
         )
         .map_err(err("keeping a message's facts"))?;

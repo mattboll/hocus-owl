@@ -13,15 +13,17 @@
 pub mod auth;
 mod automated;
 pub mod links;
+mod unsubscribe;
 
 pub use auth::Auth;
 pub use automated::no_reply;
 pub use links::Deception;
+pub use unsubscribe::Unsubscribe;
 
 /// The rules' version: bumped whenever a rule changes, so every stored
 /// message gets its facts again (the rescan). A test pins the rules' data
 /// files to it.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The account a mail was received in: who "you" are, and whose
 /// `Authentication-Results` count.
@@ -71,6 +73,8 @@ pub struct Facts {
     pub auth: Option<Auth>,
     /// Each deceptive link's domains, once (section 6's second check).
     pub deceptive_links: Vec<Deception>,
+    /// The safest way it offers to unsubscribe (gmail-misses.md 1.2).
+    pub unsubscribe: Unsubscribe,
 }
 
 impl Facts {
@@ -113,6 +117,7 @@ pub fn of_message(message: &owl_mime::Message, account: &Account) -> Facts {
         },
         auth,
         deceptive_links,
+        unsubscribe: Unsubscribe::None,
     };
     // One place for it: the list, the reader and the tray read it.
     facts.direct = !automated
@@ -124,5 +129,9 @@ pub fn of_message(message: &owl_mime::Message, account: &Account) -> Facts {
             .iter()
             .filter(|a| a.role == Role::To)
             .any(|a| me(&a));
+    let refused = from.iter().any(me)
+        || facts.auth.as_ref().is_some_and(Auth::fails)
+        || !facts.deceptive_links.is_empty();
+    facts.unsubscribe = unsubscribe::of_message(message, &account.server, refused);
     facts
 }

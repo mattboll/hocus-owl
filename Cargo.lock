@@ -4437,6 +4437,8 @@ dependencies = [
  "owl-mime",
  "owl-types",
  "psl",
+ "serde",
+ "serde_json",
  "sha2 0.11.1",
  "url",
 ]
@@ -4534,7 +4536,10 @@ dependencies = [
  "rcgen",
  "rustls",
  "rustls-native-certs",
+ "tokio",
+ "tokio-rustls",
  "tracing",
+ "url",
 ]
 
 [[package]]

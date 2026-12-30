@@ -57,10 +57,13 @@ pub enum ChangeKind {
     Draft,
     /// An outbox entry written or moved (section 12's `outbox` event).
     Outbox,
+    /// An unsubscribing held, sent, settled or taken back
+    /// (gmail-misses.md section 1.3).
+    Unsubscribe,
 }
 
 impl ChangeKind {
-    const ALL: [ChangeKind; 14] = [
+    const ALL: [ChangeKind; 15] = [
         ChangeKind::Message,
         ChangeKind::Whole,
         ChangeKind::Attachment,
@@ -75,6 +78,7 @@ impl ChangeKind {
         ChangeKind::Erased,
         ChangeKind::Draft,
         ChangeKind::Outbox,
+        ChangeKind::Unsubscribe,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -93,6 +97,7 @@ impl ChangeKind {
             ChangeKind::Erased => "erased",
             ChangeKind::Draft => "draft",
             ChangeKind::Outbox => "outbox",
+            ChangeKind::Unsubscribe => "unsubscribe",
         }
     }
 
@@ -104,7 +109,10 @@ impl ChangeKind {
             // Stored, gone, back, or labels changed: either.
             ChangeKind::Message => Moved::ROWS.and(Moved::FLAGS),
             ChangeKind::Damaged | ChangeKind::Thread | ChangeKind::Place => Moved::ROWS,
-            ChangeKind::Erased | ChangeKind::Draft | ChangeKind::Outbox => Moved::ROWS.prompt(),
+            ChangeKind::Erased
+            | ChangeKind::Draft
+            | ChangeKind::Outbox
+            | ChangeKind::Unsubscribe => Moved::ROWS.prompt(),
             // A gesture archives as well as it marks read.
             ChangeKind::Gesture | ChangeKind::Cancelled | ChangeKind::Settled => {
                 Moved::ROWS.and(Moved::FLAGS).prompt()
