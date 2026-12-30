@@ -57,6 +57,9 @@ owl-query.workspace = true
 # The reader's client and protocol (not its engine: it runs as a program
 # of its own), and the bundled fonts it shares.
 owl-reader.workspace = true
+# The composer's spell-check: which words are misspelt, the suggestions
+# (gmail-misses.md section 5).
+owl-spell.workspace = true
 owl-store.workspace = true
 # A pasted signature cleaned before it is shown, what was removed said
 # (richer-writing.md section 2.4); the background process cleans it again.

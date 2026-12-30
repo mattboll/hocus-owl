@@ -39,6 +39,9 @@ exceptions = [
     { name = "to_shmem", allow = ["MPL-2.0"] },
     { name = "to_shmem_derive", allow = ["MPL-2.0"] },
     { name = "uluru", allow = ["MPL-2.0"] },
+    # The composer's spell-check (gmail-misses.md section 5): MPL-2.0,
+    # unmodified, its sources on crates.io (decision 0003).
+    { name = "spellbook", allow = ["MPL-2.0"] },
 ]
 
 [advisories]

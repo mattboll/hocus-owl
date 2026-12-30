@@ -650,6 +650,59 @@ async fn the_window_s_appearance_is_kept_and_told_to_every_window() {
     daemon.stop().await;
 }
 
+/// "Ajouter au dictionnaire" (gmail-misses.md 5.3): one list for every
+/// account, written to the configuration, told to every window; an
+/// agent neither reads nor changes it; not a word, refused.
+#[tokio::test]
+async fn the_spell_check_s_words_are_kept_and_told_to_every_window() {
+    let bench = Bench::new();
+    bench.configure(&[crate::common::account("perso", "Perso")]);
+    let offline = [("OWL_TEST_IMAP", "127.0.0.1:1")];
+    let daemon = bench.start_with(&offline).await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let other = daemon.connect(Origin::Window, None).await;
+    let agent = daemon.connect(Origin::Mcp, Some("secretaire")).await;
+    let add = |word: &str| {
+        Request::Settings(SettingsRequest::AddSpellingWord {
+            word: word.to_owned(),
+        })
+    };
+    assert!(!config(&bench).contains("spelling"));
+    // Asking the accounts follows them.
+    for client in [&window, &other] {
+        let first: AccountsAnswer = ask(client, Request::Reading(ReadingRequest::Accounts)).await;
+        assert!(first.spelling.is_empty());
+    }
+
+    for word in ["Kanbo", "Hocus", "Kanbo"] {
+        let _: DoneAnswer = ask(&window, add(word)).await;
+    }
+    let told = |e| match e {
+        Event::Accounts(answer) if answer.spelling == ["Hocus", "Kanbo"] => Some(()),
+        _ => None,
+    };
+    event(&other, told).await;
+    let text = config(&bench);
+    assert!(
+        text.contains("[spelling]\nwords = [\n    \"Hocus\",\n    \"Kanbo\",\n]"),
+        "{text}"
+    );
+    let theirs: AccountsAnswer = ask(&agent, Request::Reading(ReadingRequest::Accounts)).await;
+    assert!(theirs.spelling.is_empty(), "an agent is not told");
+    assert_eq!(refused(&agent, add("Owl")).await.code, "not_allowed");
+    for not_a_word in ["", "two words", "x\ny", "k3"] {
+        assert_eq!(refused(&window, add(not_a_word)).await.code, "bad_request");
+    }
+
+    // The next start reads them in the configuration.
+    daemon.stop().await;
+    let daemon = bench.start_with(&offline).await;
+    let window = daemon.connect(Origin::Window, None).await;
+    let again: AccountsAnswer = ask(&window, Request::Reading(ReadingRequest::Accounts)).await;
+    assert_eq!(again.spelling, ["Hocus", "Kanbo"]);
+    daemon.stop().await;
+}
+
 fn alter_every_blob(store: &Path) {
     let mut folders = vec![store.join("blobs")];
     while let Some(folder) = folders.pop() {

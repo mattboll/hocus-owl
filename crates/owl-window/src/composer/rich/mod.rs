@@ -600,6 +600,23 @@ impl Ed<'_> {
     }
 
     /// Ctrl+Z: the text and its formats as they were.
+    /// `range` of `line` replaced by `word` (a spelling suggestion): one
+    /// step of Ctrl+Z, its formats those of the word it replaces.
+    pub fn replace(&mut self, line: usize, range: std::ops::Range<usize>, word: &str) {
+        let at = |column| Position { line, column };
+        self.content.move_to(Cursor {
+            position: at(range.start),
+            selection: Some(at(range.end)),
+        });
+        // The marks of the word's last letter.
+        self.rich.pending = Some(self.rich.formats.marks_at(Pos {
+            line,
+            col: range.end,
+        }));
+        self.edit(Action::Edit(Edit::Paste(Arc::new(word.to_owned()))));
+        self.rich.pending = None;
+    }
+
     pub fn undo(&mut self) -> bool {
         let beside = self.rich.beside();
         match self.history.undo_with(self.content, &beside) {

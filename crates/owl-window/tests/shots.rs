@@ -990,6 +990,7 @@ mod sheets {
                         AccountsAnswer {
                             agents_on: true,
                             appearance: None,
+                            spelling: Vec::new(),
                             accounts: Vec::new(),
                         },
                     )))),
@@ -1214,6 +1215,7 @@ mod settings {
                 AccountsAnswer {
                     agents_on,
                     appearance: Some(window.appearance()),
+                    spelling: Vec::new(),
                     accounts,
                 },
             )))),
@@ -1411,6 +1413,7 @@ mod settings {
                 AccountsAnswer {
                     agents_on: true,
                     appearance: Some(appearance),
+                    spelling: Vec::new(),
                     accounts,
                 },
             )))));
@@ -5281,6 +5284,142 @@ async fn formats_in_the_composer() {
             shoot(
                 &dir,
                 &format!("formats-elsewhere-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// S60, the spell-check (gmail-misses.md section 5), beside the mockup's
+/// "Au Sprint 15": the mockup's mail with its three misspelt words marked
+/// (a French one, a name, an English one); the menu on « accompte », on
+/// « recieve »; "abc" off. The dictionaries are ours, written here from
+/// the mail's own words, never the machine's.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn spell_check_in_the_composer() {
+    use std::time::Duration;
+
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::Pump;
+
+    const MAIL: &str = "Bonjour Gérard,\n\nOui aux deux : le délai de huit semaines tient, et \
+                        l'accompte de 30 % peut partir à la signature. Les maquettes seront sur \
+                        Kanbo dès lundi.\n\nPS pour Claire : you will recieve the mockups on \
+                        Monday, as agreed.\n\nBien à vous,\nAlex";
+    const WRONG: [&str; 3] = ["accompte", "Kanbo", "recieve"];
+    // A sandbox of its own holds them.
+    let words = Bench::new();
+    let mut known: Vec<String> = owl_spell::words(MAIL)
+        .into_iter()
+        .map(|r| MAIL[r].to_owned())
+        .filter(|w| !WRONG.contains(&w.as_str()))
+        .chain(
+            [
+                "acompte",
+                "décompte",
+                "Kanban",
+                "Cambo",
+                "receive",
+                "relieve",
+                "reprieve",
+            ]
+            .map(str::to_owned),
+        )
+        .collect();
+    known.sort();
+    known.dedup();
+    let aff = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzéèàçêâîôû'\nICONV 1\nICONV ’ '\n";
+    for name in ["fr", "en_US"] {
+        let dir = words.sandbox.root();
+        std::fs::write(dir.join(format!("{name}.aff")), aff).unwrap();
+        std::fs::write(
+            dir.join(format!("{name}.dic")),
+            format!("{}\n{}\n", known.len(), known.join("\n")),
+        )
+        .unwrap();
+    }
+    owl_window::composer::spell::install(owl_spell::Speller::load(&[words
+        .sandbox
+        .root()
+        .to_owned()]));
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mut answer = new_draft(DraftMode::New);
+            answer.fields.text = MAIL.to_owned();
+            answer.fields.formats = None;
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let size = (1280.0, 800.0);
+            shoot(
+                &dir,
+                &format!("spell-composer-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            let marks: Vec<(String, iced::Point)> = {
+                let draft = window.composer().draft().unwrap();
+                let under = draft.rich.under.borrow();
+                under
+                    .segs
+                    .iter()
+                    .filter_map(|s| {
+                        let (line, range) = s.word.clone()?;
+                        let text = draft.content().line(line)?.text.into_owned();
+                        Some((
+                            text[range].to_owned(),
+                            iced::Point::new(s.x + s.w / 2.0, s.y - 6.0),
+                        ))
+                    })
+                    .collect()
+            };
+            let names: Vec<&str> = marks.iter().map(|(w, _)| w.as_str()).collect();
+            assert_eq!(names, WRONG, "the three misspelt words marked");
+            for (n, word) in [(0, "accompte"), (2, "recieve")] {
+                pump.send(&mut window, Message::Composer(Msg::SpellAt(marks[n].1)));
+                pump.settle(&mut window, quiet).await;
+                shoot(
+                    &dir,
+                    &format!("spell-{word}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+                pump.send(&mut window, Message::Composer(Msg::SpellClose));
+            }
+            pump.send(&mut window, Message::Composer(Msg::SpellSwitch));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("spell-off-{suffix}"),
                 size,
                 look,
                 window.view(),

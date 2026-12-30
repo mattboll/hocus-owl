@@ -101,7 +101,9 @@ depends=$(sed -n 's/^shlibs:Depends=//p' "$work/shlibs")
 
 # Recommends: a Secret Service (the app passwords' keyring), GNOME Online
 # Accounts (Gmail's sign-in until Sprint 9), a session bus shared with
-# systemd, and the portals (the composer's file chooser). No systemd: the
+# systemd, the portals (the composer's file chooser), and the French and
+# English dictionaries the composer's spell-check reads as installed
+# (gmail-misses.md section 5). No systemd: the
 # unit is inert without it, and the scripts call its tools only when it
 # runs (section 2.4).
 cat > "$root/DEBIAN/control" <<CONTROL
@@ -111,7 +113,7 @@ Architecture: $arch
 Maintainer: Matthieu Bollot <m.bollot@code-troopers.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f 1)
 Depends: $depends, libwayland-client0, libwayland-egl1, libxkbcommon0, libvulkan1, libegl1
-Recommends: gnome-keyring, gnome-online-accounts, dbus-user-session, xdg-desktop-portal
+Recommends: gnome-keyring, gnome-online-accounts, dbus-user-session, xdg-desktop-portal, hunspell-fr, hunspell-en-us
 Section: mail
 Priority: optional
 Homepage: https://github.com/mattboll/hocus-owl

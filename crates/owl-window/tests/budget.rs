@@ -266,7 +266,8 @@ async fn a_frame_and_a_j_over_fifty_thousand_conversations() {
 
 /// Spike 13's draft: 2,000 lines of 4 to 37 words, a few list items and
 /// quotes, and 500 runs, every fourth line's second to fourth word, in
-/// turn bold, italic, underlined, coloured and a link.
+/// turn bold, italic, underlined, coloured and a link; 500 misspelt words,
+/// one at the end of every fourth line (gmail-misses.md 5.3).
 fn long_draft() -> (String, owl_compose::rich::Formats) {
     use owl_compose::rich::{Colour, Formats, Kind, Marks, Pos, set_kind};
     const WORDS: [&str; 12] = [
@@ -297,6 +298,9 @@ fn long_draft() -> (String, owl_compose::rich::Formats) {
         }
         if i % 50 == 7 {
             l.push_str(" 🎉");
+        }
+        if i % 4 == 2 {
+            l.push_str(" recieve");
         }
         lines.push(l);
     }
@@ -341,8 +345,9 @@ fn resident() -> u64 {
 /// underlines' second layout's memory on 2,000 lines with 500 runs, and a
 /// frame with a keystroke at line 3, at line 1990 (scrolled there) or a
 /// Ctrl+B on a word at line 5, the editor grown inside its scrollable as
-/// the composer has it, in a 900×700 window. Run as the list's (see the module's comment), with
-/// `budget::the_composer`.
+/// the composer has it, in a 900×700 window; 500 misspelt words
+/// underlined (`OWL_BUDGET_SPELL=0`: none). Run as the list's (see the
+/// module's comment), with `budget::the_composer`.
 #[tokio::test]
 #[ignore = "the composer's budget, run on purpose: see the module's comment"]
 async fn the_composer_over_two_thousand_lines() {
@@ -387,6 +392,25 @@ async fn the_composer_over_two_thousand_lines() {
         ..rich::Rich::default()
     };
     let mut history: History<rich::Beside> = History::default();
+    let mut spell = composer::spell::Spell::default();
+    if std::env::var("OWL_BUDGET_SPELL").as_deref() != Ok("0") {
+        let mut verdicts = std::collections::HashMap::new();
+        for line in text.lines() {
+            for r in owl_spell::words(line) {
+                verdicts.insert(line[r.clone()].to_owned(), &line[r] != "recieve");
+            }
+        }
+        spell.verdicts = Arc::new(verdicts);
+        spell.version = 1;
+        spell.any = true;
+    }
+    // What the composer does of a keystroke for the spell-check: counted,
+    // the caret's word left alone until idle.
+    let typed = |spell: &mut composer::spell::Spell, content: &Content| {
+        spell.edits += 1;
+        let at = content.cursor().position;
+        spell.typing = Some((at.line, at.column));
+    };
 
     // The second layout alone, as the canvas syncs it, at the editor's
     // width: what it keeps in memory.
@@ -396,9 +420,14 @@ async fn the_composer_over_two_thousand_lines() {
     for _ in 0..3 {
         let before = resident();
         let under = RefCell::new(rich::under::Under::default());
-        under
-            .borrow_mut()
-            .sync(&content, &rich.formats, width, size, line_height);
+        under.borrow_mut().sync(
+            &content,
+            &rich.formats,
+            spell.spelt().as_ref(),
+            width,
+            size,
+            line_height,
+        );
         kept = kept.max(resident().saturating_sub(before));
         drop(under);
     }
@@ -407,11 +436,12 @@ async fn the_composer_over_two_thousand_lines() {
     // `to`: the scrollable's offset, set before the frame is drawn.
     let draw = |content: &Content,
                 rich: &rich::Rich,
+                spell: &composer::spell::Spell,
                 cache: Cache,
                 renderer: &mut iced::Renderer,
                 to: Option<f32>| {
         let view: Element<'_, composer::Msg> =
-            scrollable(composer::editor(content, rich, look, Lang::French))
+            scrollable(composer::editor(content, rich, spell, look, Lang::French))
                 .id("composer")
                 .height(Length::Fill)
                 .into();
@@ -433,7 +463,7 @@ async fn the_composer_over_two_thousand_lines() {
         cache
     };
     for _ in 0..30 {
-        cache = draw(&content, &rich, cache, &mut renderer, None);
+        cache = draw(&content, &rich, &spell, cache, &mut renderer, None);
     }
 
     // 300 keystrokes at line 3.
@@ -444,7 +474,14 @@ async fn the_composer_over_two_thousand_lines() {
     // The second layout's own sync after each keystroke, on a layout of its
     // own at the editor's width.
     let mut shadow = rich::under::Under::default();
-    shadow.sync(&content, &rich.formats, width, size, line_height);
+    shadow.sync(
+        &content,
+        &rich.formats,
+        spell.spelt().as_ref(),
+        width,
+        size,
+        line_height,
+    );
     let (mut keys, mut syncs) = (Vec::new(), Vec::new());
     for n in 0..300 {
         let start = Instant::now();
@@ -458,10 +495,18 @@ async fn the_composer_over_two_thousand_lines() {
         } else {
             'e'
         })));
-        cache = draw(&content, &rich, cache, &mut renderer, None);
+        typed(&mut spell, &content);
+        cache = draw(&content, &rich, &spell, cache, &mut renderer, None);
         keys.push(start.elapsed());
         let start = Instant::now();
-        shadow.sync(&content, &rich.formats, width, size, line_height);
+        shadow.sync(
+            &content,
+            &rich.formats,
+            spell.spelt().as_ref(),
+            width,
+            size,
+            line_height,
+        );
         syncs.push(start.elapsed());
     }
 
@@ -470,7 +515,14 @@ async fn the_composer_over_two_thousand_lines() {
     for _ in 0..10 {
         content.perform(Action::Move(Motion::Up));
     }
-    cache = draw(&content, &rich, cache, &mut renderer, Some(f32::MAX));
+    cache = draw(
+        &content,
+        &rich,
+        &spell,
+        cache,
+        &mut renderer,
+        Some(f32::MAX),
+    );
     let mut ends = Vec::new();
     for n in 0..300 {
         let start = Instant::now();
@@ -484,12 +536,13 @@ async fn the_composer_over_two_thousand_lines() {
         } else {
             'e'
         })));
-        cache = draw(&content, &rich, cache, &mut renderer, None);
+        typed(&mut spell, &content);
+        cache = draw(&content, &rich, &spell, cache, &mut renderer, None);
         ends.push(start.elapsed());
     }
 
     // 120 Ctrl+B on a word at line 5, scrolled back to the top.
-    cache = draw(&content, &rich, cache, &mut renderer, Some(0.0));
+    cache = draw(&content, &rich, &spell, cache, &mut renderer, Some(0.0));
     content.perform(Action::Move(Motion::DocumentStart));
     for _ in 0..5 {
         content.perform(Action::Move(Motion::Down));
@@ -507,7 +560,7 @@ async fn the_composer_over_two_thousand_lines() {
             rich: &mut rich,
         }
         .format(rich::Format::Mark(Mark::Bold));
-        cache = draw(&content, &rich, cache, &mut renderer, None);
+        cache = draw(&content, &rich, &spell, cache, &mut renderer, None);
         toggles.push(start.elapsed());
     }
     let (k50, k99, kmax) = stats(keys);
@@ -515,7 +568,8 @@ async fn the_composer_over_two_thousand_lines() {
     let (b50, b99, bmax) = stats(toggles);
     let (s50, s99, _) = stats(syncs);
     println!(
-        "{{\"backend\":\"{backend}\",\"lines\":2000,\"under_kept_mb\":{:.1},\"sync_p50_ms\":{s50:.2},\"sync_p99_ms\":{s99:.2},\"rss_mb\":{:.0},\"key_p50_ms\":{k50:.2},\"key_p99_ms\":{k99:.2},\"key_max_ms\":{kmax:.2},\"key_end_p50_ms\":{e50:.2},\"key_end_p99_ms\":{e99:.2},\"key_end_max_ms\":{emax:.2},\"ctrl_b_p50_ms\":{b50:.2},\"ctrl_b_p99_ms\":{b99:.2},\"ctrl_b_max_ms\":{bmax:.2}}}",
+        "{{\"backend\":\"{backend}\",\"lines\":2000,\"misspelt\":{},\"under_kept_mb\":{:.1},\"sync_p50_ms\":{s50:.2},\"sync_p99_ms\":{s99:.2},\"rss_mb\":{:.0},\"key_p50_ms\":{k50:.2},\"key_p99_ms\":{k99:.2},\"key_max_ms\":{kmax:.2},\"key_end_p50_ms\":{e50:.2},\"key_end_p99_ms\":{e99:.2},\"key_end_max_ms\":{emax:.2},\"ctrl_b_p50_ms\":{b50:.2},\"ctrl_b_p99_ms\":{b99:.2},\"ctrl_b_max_ms\":{bmax:.2}}}",
+        if spell.any { 500 } else { 0 },
         kept as f64 / 1e6,
         resident() as f64 / 1e6,
     );

@@ -48,6 +48,10 @@ pub struct AccountsAnswer {
     /// programs, not to agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
+    /// The spell-check's own words ("Ajouter au dictionnaire"): said to
+    /// the user's programs, not to agents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spelling: Vec<String>,
     pub accounts: Vec<AccountRights>,
 }
 

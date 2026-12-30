@@ -29,6 +29,7 @@ mod shots;
 mod sidebar;
 mod signin;
 mod spam;
+mod spelling;
 mod theme;
 mod trash;
 mod triage;

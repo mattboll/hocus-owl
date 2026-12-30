@@ -51,6 +51,7 @@
 {"req":"set_apart_senders","account":"work","senders":["bank@example.com","doctor.example"],"id":1}
 {"req":"set_agents","on":true,"id":1}
 {"req":"set_appearance","appearance":"dark","id":1}
+{"req":"add_spelling_word","word":"Kanbo","id":1}
 {"req":"allow_images","account":"work","message":4512,"on":false,"id":1}
 {"req":"reconnect","account":"work","id":1}
 {"req":"reconnect","account":"work","app_password":"abcd efgh ijkl mnop","id":1}

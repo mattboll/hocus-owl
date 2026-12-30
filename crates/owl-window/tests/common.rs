@@ -833,6 +833,7 @@ pub fn accounts(colour: &str) -> Event {
     Event::Accounts(AccountsAnswer {
         agents_on: true,
         appearance: None,
+        spelling: Vec::new(),
         accounts: vec![
             AccountRights {
                 agents_read: AgentsRead::AllButSetApart,
@@ -1171,7 +1172,8 @@ impl owl_link::Handler for Fake {
             Request::Gesture(GestureRequest::Unsubscribe { .. }) => Ok(serde_json::json!({
                 "record": 7, "way": "one_click", "title": "GitLab", "hold_ms": 200
             })),
-            Request::Window(WindowRequest::WindowState { .. }) => {
+            Request::Window(WindowRequest::WindowState { .. })
+            | Request::Settings(owl_link::SettingsRequest::AddSpellingWord { .. }) => {
                 Ok(serde_json::json!({ "words": "Noted." }))
             }
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
@@ -1241,6 +1243,21 @@ impl FakeDaemon {
                 )
             })
             .cloned()
+            .collect()
+    }
+
+    /// The words added to the spell-check's dictionary, in order.
+    pub fn spelling(&self) -> Vec<String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|r| match r {
+                Request::Settings(owl_link::SettingsRequest::AddSpellingWord { word }) => {
+                    Some(word.clone())
+                }
+                _ => None,
+            })
             .collect()
     }
 
