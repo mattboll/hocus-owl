@@ -734,6 +734,17 @@ text_failed = "text unreadable: its name only"
 
 # The background process's refusals, by their code (owl-daemon's code.rs),
 # for the window; a sign-in's refusal is its reason's words (sign_in).
+# Find in the open mail, Ctrl+F (gmail-misses.md, section 3.2).
+find_placeholder = "Find in this conversation"
+find_of = "{at} of {count}"
+find_none = "No results"
+find_not_copied = { one = "({n} mail not copied yet)", other = "({n} mails not copied yet)" }
+find_previous = "Previous"
+find_previous_key = "Shift+Enter"
+find_next = "Next"
+find_next_key = "Enter"
+find_close = "Close"
+
 [refusal]
 protocol = "Hocus Owl’s background process is another version: restart it."
 no_such_account = "This account is no longer in Hocus Owl."

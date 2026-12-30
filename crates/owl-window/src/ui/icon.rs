@@ -26,6 +26,8 @@ pub enum Icon {
     Chevron,
     /// Points down: an open fold.
     ChevronDown,
+    /// The find's previous place.
+    ChevronUp,
     /// A paper clip: a folded message's attachments.
     Clip,
     /// A picture: the remote images' line.
@@ -81,7 +83,7 @@ pub enum Icon {
     Unsubscribe,
 }
 
-const ICONS: usize = 41;
+const ICONS: usize = 42;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -97,6 +99,7 @@ impl Icon {
         Icon::SpinQuarter,
         Icon::Chevron,
         Icon::ChevronDown,
+        Icon::ChevronUp,
         Icon::Clip,
         Icon::Image,
         Icon::List,
@@ -171,6 +174,7 @@ impl Icon {
             Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
             Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
             Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
+            Icon::ChevronUp => (r#"<path d="M6 15l6-6 6 6"/>"#, 2.0),
             Icon::Clip => (
                 r#"<path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>"#,
                 1.7,

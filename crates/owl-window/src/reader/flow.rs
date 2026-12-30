@@ -215,6 +215,7 @@ impl Reader {
         let Some(message) = self.mail_of_doc(doc) else {
             return;
         };
+        self.find_keeps(message);
         if let Some(mail) = self.mail_mut(message) {
             mail.history_open = !mail.history_open;
         }
@@ -318,6 +319,7 @@ impl Reader {
                     y: 0.0,
                     height: FIRST_PAINT,
                 });
+                self.find_laid_out(id);
                 self.fetch_images(message)
             }
             Event::Tile(tile) => {
@@ -345,6 +347,7 @@ impl Reader {
                 self.hover = link.map(|l| (doc, l));
                 if let (Some(rect), Some(_)) = (rect, link) {
                     self.reveal = Some((doc, rect));
+                    self.reveal_centre = false;
                 }
                 Task::none()
             }
@@ -356,6 +359,16 @@ impl Reader {
                     Some(text) => iced::clipboard::write_primary(text.clone()),
                     None => Task::none(),
                 }
+            }
+            Event::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            } => {
+                self.found(doc, generation, count, current, folded);
+                Task::none()
             }
             Event::Error { doc, code } => {
                 match (doc, code) {

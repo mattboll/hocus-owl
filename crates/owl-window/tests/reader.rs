@@ -886,7 +886,7 @@ impl Held {
 
 /// Every open mail of the conversation shown read and laid out, `n` of
 /// them.
-fn all_laid(w: &owl_window::Window, n: usize) -> bool {
+pub fn all_laid(w: &owl_window::Window, n: usize) -> bool {
     w.reader().shown().is_some_and(|s| {
         s.mails.len() == n && s.mails.iter().filter(|m| m.open).all(|m| settled(&m.body))
     })
@@ -1126,7 +1126,7 @@ async fn a_reply_s_quoted_history_folds_to_one_line() {
 }
 
 /// Whether mail `message` is laid out with its history `open`.
-fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
+pub fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
     laid_of(w, message).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open == open))
 }
 

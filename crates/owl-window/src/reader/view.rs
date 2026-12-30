@@ -207,7 +207,9 @@ impl Reader {
                     .align_x(Alignment::End),
             );
         }
-        let mut pane = column![self.toolbar(cx), ui::banner::rule(t.div), layers]
+        let mut pane = column![self.toolbar(cx), ui::banner::rule(t.div)]
+            .push(self.find_bar(cx))
+            .push(layers)
             .width(Length::Fill)
             .height(Length::Fill);
         if let Some(foot) = self.foot(cx) {
@@ -853,6 +855,7 @@ impl Reader {
                 )
                 .on_link(on_link)
                 .reveal(reveal)
+                .centre(self.reveal_centre)
                 .rim(t.ctlrim)
                 .double_click(self.double_click)
                 .into()
