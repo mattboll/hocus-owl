@@ -2318,6 +2318,94 @@ async fn the_long_conversation() {
     }
 }
 
+/// #267, beside the mockup's S58: Ctrl+F's field, empty; "jeudi" in
+/// the open mails, then the next place; "comptes", three folded mails
+/// opened; "acompte", nothing; both themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_find_in_the_open_mail() {
+    use iced::Size;
+    use owl_window::reader::{Body, FindMsg, Msg, PageEvent};
+
+    /// Every tile of every open mail, as scrolling would ask, painted.
+    async fn painted(w: &mut crate::driven::Driven) {
+        w.until("its open mails laid out", |w| {
+            w.reader().shown().is_some_and(|s| {
+                s.mails
+                    .iter()
+                    .filter(|m| m.open)
+                    .all(|m| crate::reader::settled(&m.body))
+            })
+        })
+        .await;
+        let pages: Vec<(u64, f32)> = w
+            .window
+            .reader()
+            .shown()
+            .into_iter()
+            .flat_map(|s| s.mails.iter())
+            .filter(|m| m.open)
+            .filter_map(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
+                _ => None,
+            })
+            .collect();
+        for (doc, height) in &pages {
+            w.update(Message::Reader(Msg::Page(
+                *doc,
+                PageEvent::Paint {
+                    y: 0.0,
+                    height: *height,
+                },
+            )));
+        }
+        w.settled().await;
+    }
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_long().await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-07-lenoir.eml").await;
+        let w = &mut s.w;
+        painted(w).await;
+        let name = scheme_name(scheme);
+        let find = |m| Message::Reader(Msg::Find(m));
+        let said = |w: &Window| {
+            w.reader().find_settled() && w.reader().find_said().is_some_and(|(s, _)| !s.is_empty())
+        };
+        w.update(find(FindMsg::Open));
+        let shot = |w: &crate::driven::Driven, what: &str| {
+            shoot(
+                &dir,
+                &format!("s58-{what}-{name}"),
+                (1366.0, 768.0),
+                w.window.look(),
+                w.window.view(),
+            );
+        };
+        shot(w, "field");
+        for (what, typed, steps) in [
+            ("jeudi", "jeudi", 0),
+            ("next", "jeudi", 1),
+            ("comptes", "comptes", 0),
+            ("none", "acompte", 0),
+        ] {
+            w.update(find(FindMsg::Typed(typed.to_owned())));
+            w.until("the count", said).await;
+            for _ in 0..steps {
+                w.update(find(FindMsg::Step { back: false }));
+            }
+            painted(w).await;
+            w.until("the count", said).await;
+            shot(w, what);
+        }
+    }
+}
+
 /// #203, beside the mockup's S48: Gérard's Gmail reply, its three quoted
 /// mails folded to one line, then unfolded; the plain-text and Outlook
 /// replies folded; both themes.

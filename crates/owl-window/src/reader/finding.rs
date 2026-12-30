@@ -407,6 +407,18 @@ impl Reader {
         )
     }
 
+    /// Every open mail and every folded one has answered: the count is
+    /// whole.
+    pub fn find_settled(&self) -> bool {
+        self.finding.as_ref().is_some_and(|f| {
+            f.reading.is_empty()
+                && self
+                    .find_docs()
+                    .iter()
+                    .all(|(_, d)| f.counts.contains_key(d))
+        })
+    }
+
     /// What the field says beside its words: "3 sur 12", "Aucun
     /// résultat" (`true`: nothing found), the mails not copied yet.
     pub fn find_said(&self) -> Option<(String, bool)> {
@@ -414,9 +426,7 @@ impl Reader {
         let lang = self.lang;
         let needle = find::needle(&f.text);
         let total = self.find_total();
-        let docs = self.find_docs();
-        let settled = docs.iter().all(|(_, d)| f.counts.contains_key(d)) && f.reading.is_empty();
-        let none = needle.is_some() && total == 0 && settled;
+        let none = needle.is_some() && total == 0 && self.find_settled();
         let skipped = self
             .shown
             .iter()
