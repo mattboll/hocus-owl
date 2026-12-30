@@ -127,10 +127,12 @@ impl Reader {
             .filter(|(hit, _)| *hit == message)
             .map(|(_, find)| find.clone());
         let history = self.history_words();
+        // Folded, it is laid out only for the find to look in it.
+        let probe = self.find_probes(message);
         let Some(mail) = self.mail_mut(message) else {
             return;
         };
-        if !mail.open {
+        if !mail.open && !probe {
             return;
         }
         let plain = mail.plain;

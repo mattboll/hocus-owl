@@ -2320,7 +2320,8 @@ async fn the_long_conversation() {
 
 /// #267, beside the mockup's S58: Ctrl+F's field, empty; "jeudi" in
 /// the open mails, then the next place; "comptes", three folded mails
-/// opened; "acompte", nothing; both themes.
+/// opened, and the first of them scrolled to; "acompte", nothing; both
+/// themes.
 #[tokio::test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 async fn the_find_in_the_open_mail() {
@@ -2402,6 +2403,19 @@ async fn the_find_in_the_open_mail() {
             painted(w).await;
             w.until("the count", said).await;
             shot(w, what);
+            // A shot is a fresh page, held on the mail to read: the
+            // column's scroll to the first place (archive-02, above) is
+            // stood for by the wheel turned up.
+            if what == "comptes" {
+                shoot_scrolled(
+                    &dir,
+                    &format!("s58-comptes-first-{name}"),
+                    (1366.0, 768.0),
+                    w.window.look(),
+                    w.window.view(),
+                    (iced::Point::new(1000.0, 500.0), -900.0),
+                );
+            }
         }
     }
 }

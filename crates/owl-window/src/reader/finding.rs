@@ -6,6 +6,14 @@
 //! folded quoted history, holding the words opens, and folds back when
 //! the field closes unless he opened it himself. Nothing is written,
 //! nothing fetched: a folded mail's text is read from the copy.
+//!
+//! The current place is chosen only once every mail that may hold the
+//! words has answered: a place chosen among the open mails' alone moved
+//! as soon as a folded mail above opened, and the column had already
+//! scrolled to the first. A folded mail's text says only that it may
+//! hold the words: the reader lays it out folded and finds in it, and it
+//! opens only when the reader finds them where they show (hidden text,
+//! CONT-10, is not a place).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -17,6 +25,7 @@ use owl_types::LocalId;
 use owl_words::{number, reader as words};
 
 use super::{Body, Ctx, Msg, Reader};
+use crate::a11y::{Acts, Node, Role};
 use crate::fonts;
 use crate::ui::{self, Icon};
 
@@ -60,6 +69,13 @@ pub struct Finding {
     /// Folded mails, and quoted histories, the find opened.
     opened: HashSet<LocalId>,
     unfolded: HashSet<LocalId>,
+    /// Folded mails whose text holds the words, laid out folded until the
+    /// reader says whether it finds them where they show.
+    probing: HashSet<LocalId>,
+    /// The layout the reader marks the current place in, as it last said.
+    lit: Option<u64>,
+    /// The layout the find last brought its current place on screen in.
+    revealed: Option<u64>,
     /// Folded mails' visible text, and those being read.
     texts: HashMap<LocalId, Arc<str>>,
     reading: HashSet<LocalId>,
@@ -102,6 +118,7 @@ impl Reader {
                 f.counts.clear();
                 f.current = 0;
                 f.marked = None;
+                f.probing.clear();
                 f.scroll = true;
                 for (_, doc) in self.find_docs() {
                     self.find_in(doc, None);
@@ -192,6 +209,53 @@ impl Reader {
         }
     }
 
+    /// He opened `message`: laid out already (folded before), it is
+    /// found in at once, or the count would wait for it.
+    pub(super) fn find_opened(&mut self, message: LocalId) {
+        if self.finding.is_none() {
+            return;
+        }
+        if let Some(doc) = self.laid_doc(message) {
+            self.find_in(doc, None);
+        }
+    }
+
+    /// `message`'s layout, when the reader has laid it out.
+    fn laid_doc(&self, message: LocalId) -> Option<u64> {
+        match &self.mail(message)?.body {
+            Body::Read { doc: Some(doc), .. } if doc.laid.is_some() => Some(doc.id),
+            _ => None,
+        }
+    }
+
+    /// Whether folded `message` is being laid out for the find alone.
+    pub(super) fn find_probes(&self, message: LocalId) -> bool {
+        self.finding
+            .as_ref()
+            .is_some_and(|f| f.probing.contains(&message))
+    }
+
+    /// Every mail that may hold the words has answered: the folded ones'
+    /// texts read and their layouts found in, every open layout counted.
+    fn counted(&self) -> bool {
+        let Some(f) = &self.finding else {
+            return false;
+        };
+        f.reading.is_empty()
+            && f.probing.is_empty()
+            && self
+                .shown
+                .iter()
+                .flat_map(|s| s.mails.iter())
+                .filter(|m| m.open)
+                .all(|m| match &m.body {
+                    Body::Read { doc: Some(doc), .. } => {
+                        doc.laid.is_some() && f.counts.contains_key(&doc.id)
+                    }
+                    _ => true,
+                })
+    }
+
     /// The open mails' layouts, in the conversation's order.
     fn find_docs(&self) -> Vec<(LocalId, u64)> {
         self.shown
@@ -233,6 +297,9 @@ impl Reader {
     /// The current place given to the layout that holds it, once every
     /// layout before it has answered.
     fn relocate(&mut self) {
+        if !self.counted() {
+            return;
+        }
         let docs = self.find_docs();
         let Some(f) = &mut self.finding else {
             return;
@@ -257,7 +324,8 @@ impl Reader {
             return;
         }
         let old = std::mem::replace(&mut f.marked, at);
-        if let Some((doc, _)) = old.filter(|(d, _)| docs.iter().any(|(_, x)| x == d)) {
+        // Folded since, its mark goes too: opened again, it shows none.
+        if let Some((doc, _)) = old.filter(|(d, _)| self.mail_of_doc(*d).is_some()) {
             self.find_in(doc, None);
         }
         if let Some((doc, local)) = at {
@@ -299,13 +367,33 @@ impl Reader {
             return;
         }
         f.counts.insert(doc, count);
+        match current {
+            Some(_) => f.lit = Some(doc),
+            None if f.lit == Some(doc) => f.lit = None,
+            None => {}
+        }
         if let Some(rect) = current
             && f.scroll
             && f.marked.is_some_and(|(d, _)| d == doc)
         {
             f.scroll = false;
+            f.revealed = Some(doc);
             self.reveal = Some((doc, rect));
             self.reveal_centre = true;
+        }
+        // A folded mail laid out for the find: it opens only when the
+        // reader finds the words where they show, or in its folded
+        // history.
+        if let Some(message) = message
+            && f.probing.remove(&message)
+            && (count > 0 || folded)
+            && let Some(mail) = self.mail_mut(message)
+            && !mail.open
+        {
+            mail.open = true;
+            if let Some(f) = &mut self.finding {
+                f.opened.insert(message);
+            }
         }
         if folded
             && let Some(message) = message
@@ -343,11 +431,8 @@ impl Reader {
             };
             match f.texts.get(&message) {
                 Some(text) => {
-                    if find::holds(text, &needle) {
-                        f.opened.insert(message);
-                        tasks.push(self.open_mail(message, cx));
-                        // Its body is read already: laid out now.
-                        self.load(message);
+                    if find::holds(text, &needle) && f.probing.insert(message) {
+                        self.probe(message);
                     }
                 }
                 None if f.reading.insert(message) => {
@@ -361,6 +446,30 @@ impl Reader {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// Folded `message`, whose text holds the words, found in by the
+    /// reader: its layout's, else one made for it.
+    fn probe(&mut self, message: LocalId) {
+        if let Some(doc) = self.laid_doc(message) {
+            self.find_in(doc, None);
+            return;
+        }
+        let laying = |r: &Self| {
+            matches!(
+                r.mail(message).map(|m| &m.body),
+                Some(Body::Read { doc: Some(_), .. })
+            )
+        };
+        if !laying(self) {
+            self.load(message);
+        }
+        // Nothing the reader draws: nothing to find in it.
+        if !laying(self)
+            && let Some(f) = &mut self.finding
+        {
+            f.probing.remove(&message);
+        }
     }
 
     /// A folded mail's body came while the field is open: its text read.
@@ -409,14 +518,32 @@ impl Reader {
 
     /// Every open mail and every folded one has answered: the count is
     /// whole.
+    /// The reader marks the current place where the count says, too.
     pub fn find_settled(&self) -> bool {
-        self.finding.as_ref().is_some_and(|f| {
-            f.reading.is_empty()
-                && self
-                    .find_docs()
-                    .iter()
-                    .all(|(_, d)| f.counts.contains_key(d))
-        })
+        self.counted()
+            && self
+                .finding
+                .as_ref()
+                .is_some_and(|f| self.lit() == f.marked.map(|(d, _)| d))
+    }
+
+    /// Where the reader marks the current place, in an open mail.
+    fn lit(&self) -> Option<u64> {
+        let lit = self.finding.as_ref()?.lit?;
+        self.find_docs()
+            .iter()
+            .any(|(_, d)| *d == lit)
+            .then_some(lit)
+    }
+
+    /// The open mail the reader marks the current place in.
+    pub fn find_current(&self) -> Option<LocalId> {
+        self.mail_of_doc(self.lit()?)
+    }
+
+    /// The mail the find last brought its current place on screen in.
+    pub fn find_revealed(&self) -> Option<LocalId> {
+        self.mail_of_doc(self.finding.as_ref()?.revealed?)
     }
 
     /// What the field says beside its words: "3 sur 12", "Aucun
@@ -425,8 +552,11 @@ impl Reader {
         let f = self.finding.as_ref()?;
         let lang = self.lang;
         let needle = find::needle(&f.text);
-        let total = self.find_total();
-        let none = needle.is_some() && total == 0 && self.find_settled();
+        // Said once whole: a count growing as the folded mails answer
+        // would be said at each step.
+        let counted = self.counted();
+        let total = if counted { self.find_total() } else { 0 };
+        let none = needle.is_some() && total == 0 && counted;
         let skipped = self
             .shown
             .iter()
@@ -452,6 +582,50 @@ impl Reader {
             count.push_str(&words::find_not_copied(lang, skipped as u64));
         }
         Some((count, none))
+    }
+
+    /// The field for screen readers (spec 3.2): its words, the count a
+    /// polite live region said at each change, ↑ ↓ ✕.
+    pub(super) fn find_described(
+        &self,
+        lang: owl_words::Lang,
+        acts: &mut Acts<Msg>,
+    ) -> Option<Node> {
+        let f = self.finding.as_ref()?;
+        let (count, _) = self.find_said()?;
+        let field = Node::new(
+            "reader:find",
+            Role::TextField,
+            words::FIND_PLACEHOLDER.get(lang),
+        )
+        .value(f.text.clone());
+        let said = Node::new("reader:find:count", Role::Status, count).polite();
+        let mut button = |key: &str, name: &str, shortcut: &str, msg: FindMsg| {
+            let node = Node::new(key, Role::Button, name).shortcut(lang, shortcut);
+            acts.click(node, Msg::Find(msg))
+        };
+        let previous = button(
+            "reader:find:previous",
+            words::FIND_PREVIOUS.get(lang),
+            words::FIND_PREVIOUS_KEY.get(lang),
+            FindMsg::Step { back: true },
+        );
+        let next = button(
+            "reader:find:next",
+            words::FIND_NEXT.get(lang),
+            words::FIND_NEXT_KEY.get(lang),
+            FindMsg::Step { back: false },
+        );
+        let close = button(
+            "reader:find:close",
+            words::FIND_CLOSE.get(lang),
+            crate::shortcut::escape(lang),
+            FindMsg::Close,
+        );
+        Some(
+            Node::new("reader:find:bar", Role::Toolbar, "")
+                .children([field, said, previous, next, close]),
+        )
     }
 
     /// The field under the toolbar (`.f15`): its words, the count, ↑ ↓ ✕.

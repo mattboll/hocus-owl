@@ -945,7 +945,9 @@ impl Reader {
                     }
                     Task::none()
                 } else {
-                    self.open_mail(message, cx)
+                    let task = self.open_mail(message, cx);
+                    self.find_opened(message);
+                    task
                 }
             }
             Msg::Key(key) => self.key(key, cx),

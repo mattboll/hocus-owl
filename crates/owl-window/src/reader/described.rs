@@ -80,6 +80,11 @@ impl Reader {
             apart
         });
         reader = reader.child(tools);
+        if let Some(find) = self.find_described(lang, acts) {
+            reader = reader.child(find);
+            // The field holds the keyboard while it is open.
+            focus = Some("reader:find".to_owned());
+        }
 
         // "Pas pour les agents"'s choices, while they show.
         if self.popover {

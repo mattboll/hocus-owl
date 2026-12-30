@@ -106,6 +106,17 @@ pub async fn scene_quotes() -> Scene {
     .await
 }
 
+/// The same, with a folded mail whose one word for the find is hidden
+/// text (`find-hidden`, #267).
+pub async fn scene_find_hidden() -> Scene {
+    scene_with(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        Some("find-hidden"),
+    )
+    .await
+}
+
 /// The same, with the test's own web.
 async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Scene {
     let mut bench = Bench::new();
