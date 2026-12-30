@@ -349,3 +349,95 @@ async fn a_workspace_s_other_domain_is_offered_once_gmail_sent_from_it() {
     assert!(!daemon.log().contains(ANALYTIQUE), "{}", daemon.log());
     daemon.stop().await;
 }
+
+/// A newsletter written to the alias, offering to unsubscribe by mail only.
+fn newsletter_to(alias: &str) -> Vec<u8> {
+    format!(
+        "From: La Lettre <lettre@news.example>\r\nTo: <{alias}>\r\n\
+         List-Id: La Lettre <lettre.news.example>\r\n\
+         List-Unsubscribe: <mailto:desinscription@news.example?subject=Stop%20la%20lettre&cc=x@news.example>\r\n\
+         Subject: Novembre\r\nDate: Mon, 23 Nov 2026 08:00:00 +0000\r\n\
+         Message-ID: <lettre1@news.example>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=UTF-8\r\n\r\nBonjour.\r\n"
+    )
+    .into_bytes()
+}
+
+/// Unsubscribing by mail (gmail-misses.md section 1.2): a real send
+/// through the outbox, to the list's address with the URI's subject only,
+/// from the alias the newsletter was written to, as a reply would be.
+#[tokio::test]
+async fn unsubscribing_by_mail_sends_from_the_alias_the_newsletter_came_to() {
+    world!(
+        bench,
+        daemon,
+        smtp,
+        window,
+        IDENTITY,
+        ADDRESS,
+        &[CONTACT],
+        |dovecot| {
+            dovecot.seed("INBOX", &newsletter_to(CONTACT));
+        }
+    );
+    window
+        .call(set_addresses(vec![typed(CONTACT)]))
+        .await
+        .unwrap();
+    check_by_mail(&window, CONTACT).await;
+    let deadline = Instant::now() + PATIENCE;
+    while addresses(&window).await[0].state != AddressState::Offered {
+        assert!(Instant::now() < deadline, "never offered\n{}", daemon.log());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let message = {
+        let db = rusqlite::Connection::open_with_flags(
+            bench.store_dir("travail").join(owl_store::DATABASE),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let found: i64 = db
+            .query_row(
+                "SELECT id FROM messages WHERE message_id = 'lettre1@news.example'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        owl_types::LocalId(found)
+    };
+
+    let held = window.unsubscribe(id("travail"), message).await.unwrap();
+    assert_eq!(held.way, "mail");
+    assert_eq!(held.to.as_deref(), Some("desinscription@news.example"));
+    let entry = OutboxId(held.entry.expect("its outbox entry"));
+    let deadline = Instant::now() + PATIENCE;
+    while crate::outbox::state_of(&bench, entry) != OutboxState::Sent {
+        assert!(
+            Instant::now() < deadline,
+            "not sent: {}\n{}",
+            crate::outbox::state_of(&bench, entry),
+            daemon.log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let received = smtp.messages();
+    let sent = received
+        .iter()
+        .map(|m| String::from_utf8_lossy(&m.bytes).into_owned())
+        .find(|text| text.contains("desinscription@news.example"))
+        .unwrap_or_else(|| panic!("{received:#?}"));
+    assert!(sent.contains("Subject: Stop la lettre\r\n"), "{sent}");
+    assert!(sent.contains(&format!("<{CONTACT}>")), "{sent}");
+    // The URI's other fields are dropped (RFC 6068's cc).
+    assert!(!sent.contains("x@news.example"), "{sent}");
+    let lines = smtp.lines();
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l.line.starts_with(&format!("MAIL FROM:<{CONTACT}>")))
+            .count()
+            == 2,
+        "{lines:#?}"
+    );
+    daemon.stop().await;
+}

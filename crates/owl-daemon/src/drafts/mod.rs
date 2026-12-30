@@ -1324,10 +1324,13 @@ pub(crate) async fn undo_held(writer: &Writer, name: &str) -> Result<Option<Undo
 /// Unsubscribing by mail (gmail-misses.md section 1.2): a new message to
 /// the list's address with its `mailto:` subject and body only, no
 /// signature, held in the outbox as any send (the user's gesture, needs
-/// §6.4). `record` is the unsubscribing's, which names the entry.
+/// §6.4), from the offered address `message` was written to, as a reply
+/// would be (richer-writing.md section 3.2), else the account's default.
+/// `record` is the unsubscribing's, which names the entry.
 pub(crate) async fn unsubscribe_by_mail(
     daemon: &Arc<Daemon>,
     id: &AccountId,
+    message: LocalId,
     record: i64,
     to: String,
     subject: Option<String>,
@@ -1345,7 +1348,9 @@ pub(crate) async fn unsubscribe_by_mail(
     }
     let lang = crate::gestures::account_lang(&account.writer).await;
     let (name, from, provider) = (account.name.clone(), account.from.clone(), account.provider);
+    let offered = account.offered.clone();
     on_store(&account, move |store| {
+        let from = received_from(store, message, &offered).map_or(from, as_person);
         let draft = NewDraft {
             mode: DraftMode::New,
             conversation: None,
@@ -1381,6 +1386,23 @@ pub(crate) async fn unsubscribe_by_mail(
         Ok(entry)
     })
     .await
+}
+
+/// The offered address `message` was written to, as a reply picks it;
+/// `None` when it names none or cannot be read.
+fn received_from(
+    store: &mut Store,
+    message: LocalId,
+    offered: &[owl_config::SendingAs],
+) -> Option<owl_config::SendingAs> {
+    let (raw, internal_date) = store.original(message).ok()?;
+    let original = Original {
+        raw: &raw,
+        internal_date,
+    };
+    let addresses: Vec<String> = offered.iter().map(|o| o.address.clone()).collect();
+    let at = owl_compose::received_at(&original, &addresses)?;
+    offered.iter().find(|o| o.address == at).cloned()
 }
 
 #[cfg(test)]

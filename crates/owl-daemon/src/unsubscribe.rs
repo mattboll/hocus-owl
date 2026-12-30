@@ -56,6 +56,7 @@ pub(crate) async fn unsubscribe(
             let made = crate::drafts::unsubscribe_by_mail(
                 daemon,
                 id,
+                message,
                 held.record,
                 to.clone(),
                 subject.clone(),
