@@ -20,6 +20,7 @@ mod finding;
 mod flow;
 mod found;
 mod images;
+mod invitations;
 mod page;
 mod printing;
 pub mod process;
@@ -129,6 +130,9 @@ pub struct Read {
     /// Its newest mail's way to unsubscribe and its source left
     /// (gmail-misses.md section 1.2): shown in that mail's head.
     pub unsubscribe: (LocalId, owl_store::UnsubscribeShown),
+    /// The calendar invitations' cards, by mail (gmail-misses.md section
+    /// 6.2).
+    pub invitations: Vec<owl_store::InvitationShown>,
 }
 
 /// A mail's text as the reader is given it, and its attachments' kinds.
@@ -374,6 +378,19 @@ pub enum Msg {
     /// "Réessayer" on a mail the reader could not draw.
     Retry(LocalId),
     OpenInGmail,
+    /// An invitation's list of guests, opened or closed.
+    Guests(LocalId),
+    /// "Ouvrir dans Google Agenda": the event's day, on the account's
+    /// Google Calendar (gmail-misses.md section 6.2).
+    OpenCalendar {
+        year: i32,
+        month: u8,
+        day: u8,
+    },
+    /// A link in an invitation's place: its target as written.
+    OpenPlace(String),
+    /// The mail that replaced an invitation: the app opens it.
+    OpenReplaced(owl_types::ConversationId, LocalId),
     /// The window's scale factor.
     Scale(f32),
     /// The text of the attachment a search's result was found in, cut
@@ -461,6 +478,8 @@ pub struct Reader {
     toggled: Option<(LocalId, std::time::Instant)>,
     /// The print asked of the reader process, until it answers.
     printing: Option<u64>,
+    /// The invitations whose guests are listed.
+    guests: HashSet<LocalId>,
 }
 
 /// What the reader needs of the window when it changes.
@@ -502,6 +521,7 @@ impl Reader {
             asides: aside::Asides::default(),
             double_click: DOUBLE_CLICK,
             toggled: None,
+            guests: HashSet::new(),
         }
     }
 
@@ -737,6 +757,11 @@ impl Reader {
         let chosen = shown.chosen;
         let generation = shown.generation;
         let apart = cx.account.and_then(crate::app::agents_apart);
+        let me: Vec<String> = cx
+            .account
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| vec![s.address.to_ascii_lowercase()])
+            .unwrap_or_default();
         Task::perform(
             async move {
                 store
@@ -781,6 +806,10 @@ impl Reader {
                             r.unsubscribe_shown(newest).map_err(|e| e.to_string())?,
                         );
                         let important = r.important(id).map_err(|e| e.to_string())?;
+                        let ids: Vec<LocalId> =
+                            conversation.messages.iter().map(|m| m.id).collect();
+                        let invitations =
+                            r.invitations_shown(&ids, &me).map_err(|e| e.to_string())?;
                         let each: Vec<_> =
                             conversation.messages.iter().map(|m| (id, m.id)).collect();
                         let snippets = r
@@ -804,6 +833,7 @@ impl Reader {
                             snippets,
                             spam,
                             unsubscribe,
+                            invitations,
                         })
                     })
                     .await
@@ -1045,6 +1075,30 @@ impl Reader {
                 Some(page) => self.open_uri(page),
                 None => Task::none(),
             },
+            Msg::Guests(message) => {
+                if !self.guests.remove(&message) {
+                    self.guests.insert(message);
+                }
+                Task::none()
+            }
+            Msg::OpenCalendar { year, month, day } => {
+                match cx.account.and_then(|a| a.settings.as_ref()) {
+                    Some(settings) if settings.provider == owl_config::Provider::Gmail => self
+                        .open_uri(crate::desktop::google::calendar_day(
+                            &settings.address,
+                            year,
+                            month,
+                            day,
+                        )),
+                    _ => Task::none(),
+                }
+            }
+            Msg::OpenPlace(target) => match invitations::web_link(&target) {
+                Some(target) => self.open_uri(target),
+                None => Task::none(),
+            },
+            // The app's.
+            Msg::OpenReplaced(..) => Task::none(),
             Msg::Scale(scale) => {
                 if (scale - self.scale).abs() > f32::EPSILON && scale > 0.0 {
                     self.scale = scale;

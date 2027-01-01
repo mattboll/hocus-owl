@@ -83,9 +83,15 @@ pub enum Icon {
     Trash,
     /// An envelope crossed out (the mockup's `unsub`): "Se désabonner".
     Unsubscribe,
+    /// A map's pin (the mockup's `pin`): an invitation's place.
+    Pin,
+    /// Two heads (the mockup's `people`): an invitation's guests.
+    People,
+    /// An arrow down to a line (the mockup's `dl`): a file to save.
+    Download,
 }
 
-const ICONS: usize = 43;
+const ICONS: usize = 46;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -132,6 +138,9 @@ impl Icon {
         Icon::Spam,
         Icon::Trash,
         Icon::Unsubscribe,
+        Icon::Pin,
+        Icon::People,
+        Icon::Download,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -158,6 +167,18 @@ impl Icon {
             ),
             Icon::Trash => (
                 r#"<path d="M4.5 6.5h15M9.5 6.5V4.9a1.4 1.4 0 0 1 1.4-1.4h2.2a1.4 1.4 0 0 1 1.4 1.4v1.6"/><path d="M6.3 6.5l.9 12.1a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.9-12.1M10 10.5v6M14 10.5v6"/>"#,
+                1.7,
+            ),
+            Icon::Pin => (
+                r#"<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>"#,
+                1.7,
+            ),
+            Icon::People => (
+                r#"<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.6c2.4.2 4 1.7 4.5 4.4"/>"#,
+                1.7,
+            ),
+            Icon::Download => (
+                r#"<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>"#,
                 1.7,
             ),
             Icon::Unsubscribe => (

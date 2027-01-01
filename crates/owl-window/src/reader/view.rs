@@ -601,12 +601,17 @@ impl Reader {
             }
         }
         let mut inside = column![].spacing(8);
+        for card in self.invitation_cards(cx, mail) {
+            inside = inside.push(card);
+        }
         for line in self.lines(cx, mail) {
             inside = inside.push(line);
         }
         inside = inside.push(self.body(cx, mail));
-        if !m.attachments.is_empty() && !m.headers_only {
-            inside = inside.push(attachments(cx, mail));
+        let hide = self.has_card(m.id);
+        let shown = |a: &owl_store::AttachmentRead| !(hide && super::invitations::calendar_part(a));
+        if m.attachments.iter().any(shown) && !m.headers_only {
+            inside = inside.push(attachments(cx, mail, hide));
         }
         if let Some(notice) = &mail.notice {
             inside = inside.push(ui::line(look, notice.clone()).mark(Mark::Icon(Icon::Info)));
@@ -1132,30 +1137,36 @@ fn headers_only<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
 }
 
 /// The attachments' cards (`.att`), each with its actions.
-fn attachments<'a>(cx: Cx<'a>, mail: &'a Mail) -> Element<'a, Msg> {
+fn attachments<'a>(cx: Cx<'a>, mail: &'a Mail, hide_calendar: bool) -> Element<'a, Msg> {
     let (lang, look) = (cx.lang, cx.look);
     let kinds = match &mail.body {
         Body::Read { content, .. } => Some(&content.kinds),
         _ => None,
     };
-    let cards = mail.read.attachments.iter().enumerate().map(|(n, a)| {
-        let kind = kinds.and_then(|k| k.get(n));
-        let name = files::display_name(a.name.as_deref().unwrap_or_default());
-        let badge = kind
-            .map(|k| k.badge.clone())
-            .unwrap_or_else(|| "…".to_owned());
-        let (status, said) = text_status(lang, a, kind);
-        let mut card = ui::attachment(look, badge, name, number::size(lang, a.size))
-            .image(kind.is_some_and(|k| k.image))
-            .status(status, said);
-        if let Some(kind) = kind {
-            if !kind.program {
-                card = card.open(words::OPEN.get(lang), Msg::OpenAttachment(mail.read.id, n));
+    let cards = mail
+        .read
+        .attachments
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !(hide_calendar && super::invitations::calendar_part(a)))
+        .map(|(n, a)| {
+            let kind = kinds.and_then(|k| k.get(n));
+            let name = files::display_name(a.name.as_deref().unwrap_or_default());
+            let badge = kind
+                .map(|k| k.badge.clone())
+                .unwrap_or_else(|| "…".to_owned());
+            let (status, said) = text_status(lang, a, kind);
+            let mut card = ui::attachment(look, badge, name, number::size(lang, a.size))
+                .image(kind.is_some_and(|k| k.image))
+                .status(status, said);
+            if let Some(kind) = kind {
+                if !kind.program {
+                    card = card.open(words::OPEN.get(lang), Msg::OpenAttachment(mail.read.id, n));
+                }
+                card = card.save(words::SAVE.get(lang), Msg::SaveAttachment(mail.read.id, n));
             }
-            card = card.save(words::SAVE.get(lang), Msg::SaveAttachment(mail.read.id, n));
-        }
-        card.into()
-    });
+            card.into()
+        });
     row(cards).spacing(8).wrap().vertical_spacing(8).into()
 }
 

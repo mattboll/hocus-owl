@@ -856,6 +856,7 @@ impl Store {
             "DELETE FROM labels WHERE message = ?1",
             "DELETE FROM addresses WHERE message = ?1",
             "DELETE FROM refs WHERE message = ?1",
+            "DELETE FROM invitations WHERE message = ?1",
             "DELETE FROM attachments WHERE message = ?1",
             "DELETE FROM fts_messages WHERE rowid = ?1",
             "DELETE FROM changes WHERE message = ?1",

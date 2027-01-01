@@ -14,6 +14,7 @@ pub mod faults;
 mod fold;
 mod important;
 mod inbox;
+mod invitations;
 mod journal;
 mod keeping;
 mod layout;
@@ -52,6 +53,7 @@ pub use faults::Step;
 pub use fold::{FOLD_VERSION, fold, index_form};
 pub use important::Important;
 pub use inbox::{InboxNew, InboxUnread};
+pub use invitations::{InvitationShown, Replaced};
 pub use journal::{
     Answer, Answered, Attribute, Before, Change, ChangeKind, CurrentRights, EraseError, Erased,
     GestureError, Kept, LATE_AFTER, Later, MAX_CONVERSATIONS, MAX_PER_MINUTE, Marks, Moved,

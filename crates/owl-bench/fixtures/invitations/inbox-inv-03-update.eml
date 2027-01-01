@@ -1,0 +1,106 @@
+From: Malik Benali <malik.benali@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Invitation mise à jour : Point jeudi, jeu. 3 déc. 10:00
+Date: Thu, 26 Nov 2026 08:40:00 +0100
+Message-ID: <inv-03@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix"
+
+--mix
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Décalé d'une demi-heure : Claire n'arrive qu'à 10:00.
+
+Malik
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>Décalé d'une demi-heure : Claire n'arrive qu'à 10:00.
+
+Malik</p>
+--alt
+Content-Type: text/calendar; charset=UTF-8; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:point-jeudi@ondine.example
+SEQUENCE:1
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=Europe/Paris:20261203T100000
+DTEND;TZID=Europe/Paris:20261203T104500
+SUMMARY:Point jeudi
+LOCATION:Salle Garonne
+ORGANIZER;CN=Malik Benali:mailto:malik.benali@ondine.example
+ATTENDEE;CN=Malik Benali;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:malik.benali@ondine.example
+ATTENDEE;CN=Alex Martin;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:alex.martin@ondine.example
+ATTENDEE;CN=Claire Dumas;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:claire.dumas@ondine.example
+ATTENDEE;CN=Sophie Garnier;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:sophie.garnier@ondine.example
+ATTENDEE;CN=Inès Caron;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:ines.caron@ondine.example
+END:VEVENT
+END:VCALENDAR
+--alt--
+--mix
+Content-Type: application/ics; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:point-jeudi@ondine.example
+SEQUENCE:1
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=Europe/Paris:20261203T100000
+DTEND;TZID=Europe/Paris:20261203T104500
+SUMMARY:Point jeudi
+LOCATION:Salle Garonne
+ORGANIZER;CN=Malik Benali:mailto:malik.benali@ondine.example
+ATTENDEE;CN=Malik Benali;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:malik.benali@ondine.example
+ATTENDEE;CN=Alex Martin;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:alex.martin@ondine.example
+ATTENDEE;CN=Claire Dumas;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:claire.dumas@ondine.example
+ATTENDEE;CN=Sophie Garnier;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:sophie.garnier@ondine.example
+ATTENDEE;CN=Inès Caron;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:ines.caron@ondine.example
+END:VEVENT
+END:VCALENDAR
+--mix--

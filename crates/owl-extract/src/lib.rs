@@ -5,8 +5,9 @@
 //! on its standard output. [`extract`] runs it under spike 10's limits: an
 //! address space of 1 GiB, 10 s of CPU, 15 s of wall clock, no file
 //! written, no core, an empty environment, the lowest priority; the
-//! worker then confines itself before reading a byte (owl-confine: an
-//! empty root, else Landlock; no socket, no network) and says how on its
+//! worker then confines itself before reading a byte (owl-confine: a
+//! root holding the time-zone database only, else Landlock; no socket,
+//! no network) and says how on its
 //! first line, `confined WORDS`. The parent reads at most 2 MB back.
 //! Whatever the worker does, only it dies, and the answer is the
 //! attachment's status.
@@ -17,6 +18,8 @@
 //! rather than by path, the kind told by the parent and checked against
 //! the bytes, and the worker answers one status word the parent parses.
 
+// A calendar part's events: run by the worker, never in the parent.
+pub mod calendar;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -92,11 +95,21 @@ impl Hint {
     }
 }
 
+/// What the worker reads of a calendar part (gmail-misses.md section
+/// 6.3): its events, and the words of them to index.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Calendar {
+    pub text: String,
+    pub events: Vec<owl_types::invitation::Invitation>,
+}
+
 /// What became of an attachment's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     /// Its text, at most [`MAX_OUT`] bytes; it may be empty.
     Text(String),
+    /// A calendar part: its events, and its words to index.
+    Calendar(Calendar),
     /// A kind with no text here: an image (never decoded), a legacy or
     /// encrypted file, a kind the worker does not read, or a file it could
     /// not make sense of.
@@ -119,6 +132,8 @@ pub const CONFINED: &str = "confined";
 /// (never a word of the file); after `text`, the text follows.
 pub mod status {
     pub const TEXT: &str = "text";
+    /// Then a [`super::Calendar`] as JSON.
+    pub const CALENDAR: &str = "calendar";
     pub const NONE: &str = "none";
     pub const TOO_LARGE: &str = "too_large";
     pub const BOMB: &str = "bomb";
@@ -363,15 +378,14 @@ async fn answer(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option<Outcom
         return Ok(None);
     };
     let why = fields.next().unwrap_or("");
-    if !why.is_empty() {
-        tracing::debug!(status = word, why, "the worker answered");
-    }
+    heard(word, why);
     let mut text = vec![0; len];
     stdout.read_exact(&mut text).await?;
     Ok(match word {
         status::TEXT => Some(Outcome::Text(capped(
             String::from_utf8_lossy(&text).into_owned(),
         ))),
+        status::CALENDAR => serde_json::from_slice(&text).ok().map(Outcome::Calendar),
         status::NONE => Some(Outcome::NoText),
         status::TOO_LARGE => Some(Outcome::TooLarge),
         status::BOMB => Some(Outcome::Bomb),
@@ -479,15 +493,30 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
     let (line, rest) = split_line(answer).unwrap_or((answer, &[][..]));
     let line = String::from_utf8_lossy(line);
     let (word, why) = line.split_once(' ').unwrap_or((&line, ""));
-    if !why.is_empty() {
-        tracing::debug!(status = word, why, "the worker answered");
-    }
+    heard(word, why);
     match word {
         status::TEXT => Outcome::Text(capped(String::from_utf8_lossy(rest).into_owned())),
+        status::CALENDAR => serde_json::from_slice(rest)
+            .map(Outcome::Calendar)
+            .unwrap_or(Outcome::WorkerDied),
         status::NONE => Outcome::NoText,
         status::TOO_LARGE => Outcome::TooLarge,
         status::BOMB => Outcome::Bomb,
         _ => Outcome::WorkerDied,
+    }
+}
+
+/// A worker's why, for the logs. A calendar's is a missing time-zone
+/// database: its events' times then float or come from the calendar
+/// itself, which the user sees, so it is a warning.
+fn heard(word: &str, why: &str) {
+    if why.is_empty() {
+        return;
+    }
+    if word == status::CALENDAR {
+        tracing::warn!(why, "a calendar part read without the system's time zones");
+    } else {
+        tracing::debug!(status = word, why, "the worker answered");
     }
 }
 
@@ -498,9 +527,14 @@ fn split_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// At most [`MAX_OUT`] bytes, cut at a character's edge.
-pub fn capped(mut text: String) -> String {
-    if text.len() > MAX_OUT {
-        let mut end = MAX_OUT;
+pub fn capped(text: String) -> String {
+    capped_to(text, MAX_OUT)
+}
+
+/// `text` cut to at most `max` bytes, on a character's boundary.
+pub fn capped_to(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut end = max;
         while !text.is_char_boundary(end) {
             end -= 1;
         }

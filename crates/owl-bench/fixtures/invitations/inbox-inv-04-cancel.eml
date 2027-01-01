@@ -1,0 +1,59 @@
+From: Sophie Garnier <sophie.garnier@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Annulé : Déjeuner d'équipe, ven. 4 déc. 12:30
+Date: Thu, 26 Nov 2026 07:55:00 +0100
+Message-ID: <inv-04@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Reporté en janvier : le restaurant ferme pour travaux.
+
+Sophie
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>Reporté en janvier : le restaurant ferme pour travaux.
+
+Sophie</p>
+--alt
+Content-Type: text/calendar; charset=UTF-8; method=CANCEL
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:CANCEL
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:dejeuner@ondine.example
+SEQUENCE:2
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=Europe/Paris:20261204T123000
+DTEND;TZID=Europe/Paris:20261204T140000
+SUMMARY:Déjeuner d'équipe
+LOCATION:Le Comptoir des Canuts\, Lyon
+STATUS:CANCELLED
+ORGANIZER;CN=Sophie Garnier:mailto:sophie.garnier@ondine.example
+ATTENDEE;CN=Alex Martin;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:alex.martin@ondine.example
+END:VEVENT
+END:VCALENDAR
+--alt--

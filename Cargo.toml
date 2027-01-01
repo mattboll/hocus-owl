@@ -79,7 +79,7 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2
 # crate unmodified and named in deny.toml.
 accesskit = { version = "0.25.2", features = ["serde"] }
 accesskit_unix = "0.24.1"
-ammonia = "4.2.8"
+ammonia = "4.2.9"
 anyrender = "0.15.1"
 anyrender_vello_cpu = "0.19.0"
 base64 = "0.22"
@@ -106,6 +106,11 @@ async-imap = { version = "0.12.0", default-features = false, features = ["runtim
 chardetng = "1.0.0"
 # Local time, for the words people read ("until about 14:20").
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+# An invitation's zone (gmail-misses.md section 6): IANA names read from the
+# system's database (tzdata's /usr/share/zoneinfo, or TZDIR), and Windows ones
+# through CLDR's table, as Outlook writes them.
+jiff = { version = "1.2.0", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+windows-zones = "0.2.0"
 encoding_rs = "0.8.35"
 # The encodings owl-compose writes by hand (quoted-printable text, an
 # attachment's `name=` as encoded words, CONT-39); mail-builder's own.
@@ -151,7 +156,7 @@ rustls-native-certs = "0.8.5"
 socket2 = "0.6.5"
 tokio = { version = "1.54", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
-zbus = { version = "6.10", default-features = false, features = ["tokio"] }
+zbus = { version = "6.12", default-features = false, features = ["tokio"] }
 # The window takes the focus a notification's click gave it (xdg-activation,
 # daily-use.md section 1.4), on the display and surface winit already has:
 # the same crates winit uses, through the window's raw handles.

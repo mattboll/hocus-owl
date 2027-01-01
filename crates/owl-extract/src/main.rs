@@ -1,8 +1,8 @@
 //! hocus-owl-extract: reads one decoded attachment on its standard input
 //! and writes its status, then its text, on its standard output
 //! (`owl_extract`'s documentation). It trusts nothing it reads: its parent
-//! limits it, it confines itself before reading a byte (owl-confine: an
-//! empty root, no file, no socket) and says so on its first line, and it
+//! limits it, it confines itself before reading a byte (owl-confine: a
+//! root holding the time-zone database only, no socket) and says so on its first line, and it
 //! refuses archives past the zip checks before reading an entry. Run by
 //! the background process only.
 //!
@@ -77,11 +77,17 @@ fn main() -> ExitCode {
     }
 }
 
-/// What the extractor reads besides its input: nothing. Every format it
-/// knows is parsed from the bytes it is given (calamine, zip and
-/// quick-xml, pdf-extract from memory), with no font, map or table read
-/// from disk.
-const READ_ONLY: &[&str] = &[];
+/// What the extractor reads besides its input: the system's time-zone
+/// database, for an invitation's zones (gmail-misses.md section 6), in
+/// the folders jiff looks in (its environment is empty: no `TZDIR`); a
+/// folder the system does not have is left out. Every format it knows is
+/// parsed from the bytes it is given (calamine, zip and quick-xml,
+/// pdf-extract from memory), with no font or map read from disk.
+const READ_ONLY: &[&str] = &[
+    "/usr/share/zoneinfo",
+    "/usr/share/lib/zoneinfo",
+    "/etc/zoneinfo",
+];
 
 /// The first line, before any answer: what confines it.
 fn say_confined(layer: owl_confine::Layer) -> std::io::Result<()> {
@@ -94,6 +100,27 @@ fn say_confined(layer: owl_confine::Layer) -> std::io::Result<()> {
 fn read_part(part: &[u8], hint: &Hint) -> (&'static str, String, Option<String>) {
     match worker::extract(part, hint) {
         Found::Text(text) => (status::TEXT, String::new(), Some(owl_extract::capped(text))),
+        Found::Calendar(mut calendar) => {
+            // The events first: the words are what gives way to the cap.
+            calendar.text = owl_extract::capped_to(calendar.text, owl_extract::MAX_OUT / 2);
+            // Said, for the parent's logs: with no database, a zone is
+            // read from the calendar's own VTIMEZONE, or the time floats.
+            let why = if jiff::tz::db().is_definitively_empty() {
+                "no time-zone database".to_owned()
+            } else {
+                String::new()
+            };
+            match serde_json::to_string(&calendar) {
+                Ok(json) if json.len() <= owl_extract::MAX_OUT => {
+                    (status::CALENDAR, why, Some(json))
+                }
+                _ => (
+                    status::TEXT,
+                    "events too large".to_owned(),
+                    Some(calendar.text),
+                ),
+            }
+        }
         Found::NoText(why) => (status::NONE, why, None),
         Found::Bomb(why) => (status::BOMB, why, None),
     }

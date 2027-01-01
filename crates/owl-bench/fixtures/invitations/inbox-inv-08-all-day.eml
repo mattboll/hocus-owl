@@ -1,0 +1,38 @@
+From: Claire Dumas <claire.dumas@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Invitation : Séminaire d'équipe, 14 et 15 déc.
+Date: Wed, 25 Nov 2026 11:00:00 +0100
+Message-ID: <inv-08@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Deux jours au bord du lac.
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>Deux jours au bord du lac.</p>
+--alt
+Content-Type: text/calendar; charset=UTF-8; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:seminaire@ondine.example
+DTSTAMP:20261125T090000Z
+DTSTART;VALUE=DATE:20261214
+DTEND;VALUE=DATE:20261216
+SUMMARY:Séminaire d'équipe
+LOCATION:Annecy
+ORGANIZER;CN=Claire Dumas:mailto:claire.dumas@ondine.example
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alex.martin@ondine.example
+END:VEVENT
+END:VCALENDAR
+--alt--
