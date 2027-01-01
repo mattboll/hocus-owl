@@ -1,9 +1,9 @@
 # Sprint 15: what a Gmail user misses
 
-Status: **approved, pending the mockup for the visible parts** (the
-maintainer's choices of 2026-12-29, in each section's "Decided" and at
-the end): #266 may be coded; #265, #267, #268, #269 and #270 wait for
-the mockup's "Au Sprint 15" view (section 7). Tickets: #265 (section 1), #266 (section 2), #267 (section 3),
+Status: **approved, coded in Sprint 15** (the maintainer's choices of
+2026-12-29, in each section's "Decided" and at the end; the mockup's
+"Au Sprint 15" view approved on 2027-01-01, with the choices it brought
+added to each "Decided"). Tickets: #265 (section 1), #266 (section 2), #267 (section 3),
 #268 (section 4), #269 (section 5), #270 (section 6), milestone "Sprint
 15 — What a Gmail user misses". It extends
 [window-reading](window-reading.md) (sections 5, 6, 12, 14, 17),
@@ -193,6 +193,11 @@ neither pair in parallel.
 - 1.3: Decided (maintainer, 2026-12-29): remember the source and the day; the fold shows "Désabonné
   le <jour>, N mails depuis" when its mail keeps coming; nothing moves
   by itself.
+- 1.2, as coded: Decided (maintainer, 2027-01-01): by mail, the toast
+  "Mail de désabonnement à … dans 10 s" leaves at the end of the hold,
+  and the outbox's bar says "Envoyé", as for any mail; in the reader,
+  "Désabonné le …, N mails depuis" sits on the head's second line (after
+  "à toi"), as the sender's line has no room beside "Se désabonner".
 
 ## 2. Search: OR, AND, braces and parentheses (#266)
 
@@ -470,6 +475,9 @@ shown (needs §6.6).
   ours, handed to the desktop's print dialog.
 - 4.2: Decided (maintainer, 2026-12-29): every message of the conversation; "Imprimer ce mail" prints
   one.
+- 4.2, the mockup: Decided (maintainer, 2027-01-01): one mail is printed
+  from a printer icon always shown in each open mail's head, not from a
+  menu that would hold only that entry.
 
 ## 5. Spell-check in the composer (#269)
 
@@ -585,6 +593,9 @@ are not checked (no window); MCP gets nothing.
   the paragraph's guessed language only orders the suggestions.
 - 5.3: Decided (maintainer, 2026-12-29): "Ajouter au dictionnaire", one list for all accounts, kept
   by the daemon.
+- 5.2, the mockup: Decided (maintainer, 2027-01-01): the switch is the
+  composer's « abc » button at the end of the formatting bar, struck
+  through when off (the composer has no menu).
 
 ## 6. Calendar invitations (#270)
 
@@ -630,7 +641,7 @@ are not checked (no window); MCP gets nothing.
   recurrence expansion, IANA time-zone resolution), its repository
   archived, development moved into Stalwart's own; `rrule` 0.14
   (MIT/Apache-2.0) for recurrences; `chrono-tz` (MIT/Apache-2.0) for
-  IANA zones. Outlook names zones the Windows way with a `VTIMEZONE`
+  IANA zones (replaced by `jiff`, section 6.6). Outlook names zones the Windows way with a `VTIMEZONE`
   [?: which crate reads Windows names, checked in the ticket].
 
 ### 6.2 What the user sees and does
@@ -713,6 +724,9 @@ are not checked (no window); MCP gets nothing.
   reported unmaintained (RUSTSEC-2026-0555); Windows names through
   `windows-zones` (CLDR's table), its five old names (Asia/Calcutta…)
   mapped to tzdata's current ones. The package depends on `tzdata`.
+- 6.2, the mockup: Decided (maintainer, 2027-01-01): an update shows the
+  former time struck through beside the new one (the new version read
+  against the one before it in the copy).
 
 ## 7. The mockup: what its "Au Sprint 15" view adds
 

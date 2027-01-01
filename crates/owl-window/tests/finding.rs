@@ -74,7 +74,7 @@ async fn the_field_counts_over_the_conversation_and_opens_what_holds_the_words()
     s.w.update(Message::Reader(Msg::Key(Key::Plain)));
     assert!(s.w.window.reader().finding());
 
-    // He folds one and opens it again himself: it stays as he left it;
+    // The user folds one and opens it again: it stays as they left it;
     // the others fold back.
     let kept = s.mail("archive-03-martin.eml");
     s.w.update(Message::Reader(Msg::Toggle(kept)));

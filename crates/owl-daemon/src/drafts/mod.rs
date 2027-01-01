@@ -13,7 +13,7 @@ use owl_compose::{Answer as Reply, Limits, Mailbox, Me, Original, Stamp};
 use owl_config::Provider;
 use owl_link::{
     DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer, OutboxAction,
-    OutboxAnswer, Peer, Problem, SendAnswer, Speaker, UndoAnswer,
+    OutboxAnswer, Peer, Problem, SendAnswer, UndoAnswer,
 };
 use owl_store::{
     Audience, Draft, DraftAttachmentId, DraftError, DraftFields, DraftRef, NewDraft, NewSend, Pace,
@@ -58,10 +58,7 @@ fn not_an_agent(peer: &Peer) -> Result<(), Problem> {
 
 /// The window's alone: the CLI and agents neither send nor discard.
 fn the_window(peer: &Peer, words: &str) -> Result<(), Problem> {
-    match peer.hello().speaker {
-        Speaker::Window => Ok(()),
-        Speaker::Cli | Speaker::Mcp { .. } => Err(Problem::new(code::NOT_ALLOWED, words)),
-    }
+    crate::daemon::only_the_window(peer, words)
 }
 
 /// What a draft's request needs of the account, from the configuration:

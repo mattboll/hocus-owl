@@ -12,7 +12,7 @@ use std::sync::Arc;
 use base64::Engine;
 use owl_link::{
     FoundSignature, GmailSignatureAnswer, Peer, Problem, SignatureImageFrom, SignatureImageLine,
-    SignatureKeptAnswer, SignatureRemote, SignatureRemoved, Speaker, StagedAnswer, code,
+    SignatureKeptAnswer, SignatureRemote, SignatureRemoved, StagedAnswer, code,
 };
 use owl_sanitize::signature as clean;
 use owl_sync::Storage;
@@ -25,13 +25,10 @@ use crate::drafts::{Given, PIECE};
 
 /// The window's alone: agents and the command line never set a signature.
 fn the_window(peer: &Peer) -> Result<(), Problem> {
-    match peer.hello().speaker {
-        Speaker::Window => Ok(()),
-        Speaker::Cli | Speaker::Mcp { .. } => Err(Problem::new(
-            code::NOT_ALLOWED,
-            "A signature is the user's to set, in Hocus Owl's window.",
-        )),
-    }
+    crate::daemon::only_the_window(
+        peer,
+        "A signature is the user's to set, in Hocus Owl's window.",
+    )
 }
 
 fn bad(words: impl Into<String>) -> Problem {

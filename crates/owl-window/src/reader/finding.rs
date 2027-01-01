@@ -4,7 +4,7 @@
 //! says how many; the window adds the counts, keeps which mail holds
 //! the current place, and brings it on screen. A folded mail, or a
 //! folded quoted history, holding the words opens, and folds back when
-//! the field closes unless he opened it himself. Nothing is written,
+//! the field closes unless the user opened it. Nothing is written,
 //! nothing fetched: a folded mail's text is read from the copy.
 //!
 //! The current place is chosen only once every mail that may hold the
@@ -201,7 +201,7 @@ impl Reader {
         }
     }
 
-    /// He opened or folded `message` himself: it stays as he left it.
+    /// The user opened or folded `message`: it stays as they left it.
     pub(super) fn find_keeps(&mut self, message: LocalId) {
         if let Some(f) = &mut self.finding {
             f.opened.remove(&message);

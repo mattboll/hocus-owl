@@ -6,11 +6,7 @@
 //! "Imprimer" (no dialog of ours).
 
 use std::collections::HashMap;
-#[cfg(target_os = "linux")]
-use std::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(target_os = "linux")]
-use iced::futures::StreamExt;
 use owl_reader::Paper;
 #[cfg(target_os = "linux")]
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
@@ -80,57 +76,24 @@ pub fn paper_of(setup: &HashMap<String, f64>, landscape: bool) -> Paper {
     }
 }
 
-#[cfg(target_os = "linux")]
-static TOKENS: AtomicU64 = AtomicU64::new(0);
-
-/// A Request's answer: its `Response`, followed before asking (the
-/// portal's documented way), on the path the token gives.
+/// A Request's answer; one that ended without any is a failure here.
 #[cfg(target_os = "linux")]
 async fn asked<F>(
     connection: &zbus::Connection,
     ask: impl FnOnce(String) -> F,
 ) -> zbus::Result<(u32, HashMap<String, OwnedValue>)>
 where
-    F: std::future::Future<Output = zbus::Result<OwnedObjectPath>>,
+    F: std::future::Future<Output = zbus::Result<()>>,
 {
-    let token = format!(
-        "owlprint{}_{}",
-        std::process::id(),
-        TOKENS.fetch_add(1, Ordering::Relaxed)
-    );
-    let sender = connection
-        .unique_name()
-        .map(|n| n.trim_start_matches(':').replace('.', "_"))
-        .unwrap_or_default();
-    let request = crate::desktop::PortalRequestProxy::builder(connection)
-        .path(format!(
-            "/org/freedesktop/portal/desktop/request/{sender}/{token}"
-        ))
-        .build()
-        .await?;
-    let mut responses = request.receive_response().await?;
-    ask(token).await?;
-    let response = responses
-        .next()
-        .await
-        .ok_or_else(|| zbus::Error::Failure("no response".into()))?;
-    let args = response.args()?;
-    Ok((args.response, args.results.clone()))
-}
-
-#[cfg(target_os = "linux")]
-async fn connect(bus: Option<String>) -> Result<zbus::Connection, String> {
-    let bus = bus.ok_or("no session bus")?;
-    zbus::connection::Builder::address(bus.as_str())
-        .build()
-        .await
-        .map_err(|e| e.to_string())
+    crate::desktop::portal_request(connection, ask)
+        .await?
+        .ok_or_else(|| zbus::Error::Failure("no response".into()))
 }
 
 /// Whether the desktop has the Print portal: it says its version.
 #[cfg(target_os = "linux")]
 pub async fn available(bus: Option<String>) -> bool {
-    let Ok(connection) = connect(bus).await else {
+    let Ok(connection) = crate::desktop::connect(bus).await else {
         return false;
     };
     let Ok(portal) = PrintProxy::builder(&connection)
@@ -153,7 +116,7 @@ pub async fn available(bus: Option<String>) -> bool {
 /// print, none when they cancelled it.
 #[cfg(target_os = "linux")]
 pub async fn prepare(bus: Option<String>, title: String) -> Result<Option<Prepared>, String> {
-    let connection = connect(bus).await?;
+    let connection = crate::desktop::connect(bus).await?;
     let portal = PrintProxy::new(&connection)
         .await
         .map_err(|e| e.to_string())?;
@@ -170,6 +133,7 @@ pub async fn prepare(bus: Option<String>, title: String) -> Result<Option<Prepar
             portal
                 .prepare_print("", &title, HashMap::new(), HashMap::new(), options)
                 .await
+                .map(drop)
         }
     })
     .await
@@ -212,7 +176,7 @@ pub async fn hand_over(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    let connection = connect(bus).await?;
+    let connection = crate::desktop::connect(bus).await?;
     let portal = PrintProxy::new(&connection)
         .await
         .map_err(|e| e.to_string())?;
@@ -222,7 +186,10 @@ pub async fn hand_over(
             let mut options: HashMap<&str, Value<'_>> = HashMap::new();
             options.insert("handle_token", Value::from(handle));
             options.insert("token", Value::from(token));
-            portal.print("", &title, zbus::Fd::from(&fd), options).await
+            portal
+                .print("", &title, zbus::Fd::from(&fd), options)
+                .await
+                .map(drop)
         }
     })
     .await

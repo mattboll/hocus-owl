@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use owl_facts::Unsubscribe;
-use owl_link::{DoneAnswer, OutboxAction, Peer, Problem, Speaker, UnsubscribeAnswer};
+use owl_link::{DoneAnswer, OutboxAction, Peer, Problem, UnsubscribeAnswer};
 use owl_net::http::{HttpError, Reach};
 use owl_store::{NotOffered, UnsubscribeState};
 use owl_sync::Storage;
@@ -20,13 +20,10 @@ use crate::daemon::{Daemon, answer, stopping};
 
 /// The window's alone: agents and the CLI never unsubscribe (1.4).
 fn the_window(peer: &Peer) -> Result<(), Problem> {
-    match peer.hello().speaker {
-        Speaker::Window => Ok(()),
-        Speaker::Cli | Speaker::Mcp { .. } => Err(Problem::new(
-            code::NOT_ALLOWED,
-            "Only the user unsubscribes, with Se désabonner in Hocus Owl's window.",
-        )),
-    }
+    crate::daemon::only_the_window(
+        peer,
+        "Only the user unsubscribes, with Se désabonner in Hocus Owl's window.",
+    )
 }
 
 /// `unsubscribe`: the record held; one-click is sent after the hold.
