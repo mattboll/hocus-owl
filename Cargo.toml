@@ -41,6 +41,7 @@ owl-reader = { path = "crates/owl-reader", default-features = false }
 owl-sanitize = { path = "crates/owl-sanitize" }
 owl-secrets = { path = "crates/owl-secrets" }
 owl-smtp = { path = "crates/owl-smtp" }
+owl-spell = { path = "crates/owl-spell" }
 owl-store = { path = "crates/owl-store" }
 owl-sync = { path = "crates/owl-sync" }
 owl-types = { path = "crates/owl-types" }
@@ -58,6 +59,9 @@ iced_runtime = "=0.14.0"
 # system and attributes, at the versions iced 0.14 uses.
 iced_graphics = "=0.14.0"
 cosmic-text = "=0.15.0"
+# The composer's spell-check on the system's hunspell dictionaries (gmail-misses.md
+# section 5); MPL-2.0, unmodified, named in deny.toml (decision 0003).
+spellbook = "0.4.2"
 # The composer's editor drawn through a renderer of ours (#188): iced's
 # renderer seen as ours without `unsafe`.
 ref-cast = "1.0.27"
@@ -75,7 +79,7 @@ zip = { version = "9.8.1", default-features = false, features = ["deflate-flate2
 # crate unmodified and named in deny.toml.
 accesskit = { version = "0.25.2", features = ["serde"] }
 accesskit_unix = "0.24.1"
-ammonia = "4.2.8"
+ammonia = "4.2.9"
 anyrender = "0.15.1"
 anyrender_vello_cpu = "0.19.0"
 base64 = "0.22"
@@ -94,11 +98,19 @@ style = { package = "stylo", version = "0.24.0", default-features = false }
 psl = "2.1"
 # A face's vertical metrics, for `line-height: normal` (the version parley reads).
 read-fonts = { version = "0.46.0", default-features = false, features = ["std"] }
+# The print's vector PDF, from Blitz's paint commands (gmail-misses.md 4.1);
+# images arrive decoded, glyphs by id: no shaping of its own.
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 url = "2.5.9"
 async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 chardetng = "1.0.0"
 # Local time, for the words people read ("until about 14:20").
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+# An invitation's zone (gmail-misses.md section 6): IANA names read from the
+# system's database (tzdata's /usr/share/zoneinfo, or TZDIR), and Windows ones
+# through CLDR's table, as Outlook writes them.
+jiff = { version = "1.2.0", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+windows-zones = "0.2.0"
 encoding_rs = "0.8.35"
 # The encodings owl-compose writes by hand (quoted-printable text, an
 # attachment's `name=` as encoded words, CONT-39); mail-builder's own.
@@ -108,7 +120,7 @@ getrandom = "0.4.3"
 # DNS SRV and MX, to find an address's IMAP server (window-reading.md,
 # section 8): the system's resolver configuration, no lookup service.
 hickory-resolver = { version = "0.26.3", default-features = false, features = ["system-config", "tokio"] }
-html2text = "0.17.4"
+html2text = "0.17.5"
 html5ever = "0.40.1"
 libc = "0.2.191"
 mail-parser = { version = "1.0.1", features = ["full_encoding"] }
@@ -144,7 +156,7 @@ rustls-native-certs = "0.8.5"
 socket2 = "0.6.5"
 tokio = { version = "1.54", default-features = false }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
-zbus = { version = "6.10", default-features = false, features = ["tokio"] }
+zbus = { version = "6.12", default-features = false, features = ["tokio"] }
 # The window takes the focus a notification's click gave it (xdg-activation,
 # daily-use.md section 1.4), on the display and surface winit already has:
 # the same crates winit uses, through the window's raw handles.

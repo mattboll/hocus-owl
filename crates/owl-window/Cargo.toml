@@ -57,6 +57,9 @@ owl-query.workspace = true
 # The reader's client and protocol (not its engine: it runs as a program
 # of its own), and the bundled fonts it shares.
 owl-reader.workspace = true
+# The composer's spell-check: which words are misspelt, the suggestions
+# (gmail-misses.md section 5).
+owl-spell.workspace = true
 owl-store.workspace = true
 # A pasted signature cleaned before it is shown, what was removed said
 # (richer-writing.md section 2.4); the background process cleans it again.
@@ -68,12 +71,10 @@ owl-words.workspace = true
 # Remote images over https, after the user's gesture (reader/web.rs),
 # verified by the system's certificates (owl-net's configuration).
 owl-net.workspace = true
-rustls.workspace = true
 # A link's answers, typed; the survey's facts a store keeps (JSON).
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "net", "process", "rt", "sync", "time"] }
-tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # Google's pages for an account, remote images' and the file chooser's
@@ -90,8 +91,10 @@ iced = { workspace = true, features = ["wayland", "x11"] }
 raw-window-handle.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
-# The Settings, OpenURI and FileChooser portals, on the session bus.
+# The Settings, OpenURI, FileChooser and Print portals, on the session bus.
 zbus = { workspace = true, features = ["proxy"] }
+# The print's PDF handed to the Print portal in a sealed memfd.
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 iced_runtime.workspace = true
@@ -99,11 +102,16 @@ iced_test.workspace = true
 # The screenshots' remote images, made as PNG by the test.
 image.workspace = true
 owl-bench.workspace = true
+# The invitations' calendar parts read as the worker reads them, written
+# to the store as its queue does.
+owl-extract.workspace = true
 # The tests read the sandbox's keyring: nothing in it before "Suivant".
 owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never
 # depends on the sync.
 owl-sync.workspace = true
+# The PDF handed to the fake Print portal, read back.
+pdf-extract.workspace = true
 rustix = { workspace = true, features = ["process"] }
 # The journal counted as readers read it: empty after every flow.
 rusqlite.workspace = true

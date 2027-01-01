@@ -17,7 +17,7 @@ pub(crate) use view::saved_when;
 pub(crate) use view::{
     Batch, Shown, batch_bar, check_hint, conversation_row, refused_words, with_actions,
 };
-pub use view::{Context, LINE, WIDTH, pane};
+pub use view::{Context, LINE, WIDTH, left_words, pane};
 pub(crate) use view::{head, reason};
 
 use std::collections::{HashMap, HashSet};
@@ -264,6 +264,11 @@ pub enum Message {
     /// A fold's "Ranger", by its source: the window sends its
     /// conversations as the list shows them.
     ArchiveFold(String),
+    /// "Se désabonner" on a fold (its newest mail) or a row: the window
+    /// asks the background process, or opens the sender's page.
+    Unsubscribe(owl_types::LocalId, owl_facts::Unsubscribe),
+    /// The pointer came over a fold's head, by its source, or left it.
+    Hover(Option<String>),
     /// The Plus tard picker: the window keeps it.
     Later(crate::later::Msg),
     /// The batch bar's "Corbeille": the window asks first.
@@ -319,6 +324,8 @@ pub struct List {
     /// The day headers' items, in order: the sticky header's.
     days: Vec<usize>,
     open_folds: HashSet<String>,
+    /// The fold under the pointer: its head shows "Se désabonner".
+    hovered: Option<String>,
     /// Rows read, by the message they show.
     rows: HashMap<LocalId, RowRead>,
     /// Pages asked for since the entries were read.
@@ -364,6 +371,7 @@ impl List {
             today: clock.today(),
             items: Vec::new(),
             heights: Heights::default(),
+            hovered: None,
             days: Vec::new(),
             open_folds: HashSet::new(),
             rows: HashMap::new(),
@@ -621,6 +629,11 @@ impl List {
         &self.listing
     }
 
+    /// Where item `i` starts, from the list's top as it is scrolled.
+    pub fn item_top(&self, i: usize) -> f32 {
+        self.heights.top(i) - self.offset
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.items
     }
@@ -818,6 +831,10 @@ impl List {
                 self.checked.toggle_all(&order);
                 Task::none()
             }
+            Message::Hover(source) => {
+                self.hovered = source;
+                Task::none()
+            }
             Message::Uncheck => {
                 self.uncheck();
                 Task::none()
@@ -825,6 +842,7 @@ impl List {
             // The window sends them, keeps the picker, asks for the Trash.
             Message::Act(..)
             | Message::ArchiveFold(_)
+            | Message::Unsubscribe(..)
             | Message::Later(_)
             | Message::Trash
             | Message::OpenDraft { .. } => Task::none(),
@@ -1139,8 +1157,9 @@ impl List {
             Item::Day(_) => day_header::HEIGHT,
             Item::Gone(g, piece) => match (self.moves.ghosts.get(g).map(|g| &g.gone), piece) {
                 (Some(Gone::Row { chips: true, .. }), _) => row::HEIGHT_CHIPS,
-                (Some(Gone::Fold { open: false, .. }), Piece::Head) => fold::HEAD_CLOSED,
-                (Some(Gone::Fold { .. }), Piece::Head) => fold::HEAD_OPEN,
+                (Some(Gone::Fold { fold, open }), Piece::Head) => {
+                    fold::head_height(*open, fold.unsubscribe.left.is_some())
+                }
                 (Some(Gone::Fold { .. }), Piece::Mail(_)) => fold::MAIL,
                 (Some(Gone::Fold { .. }), Piece::End) => fold::END,
                 _ => row::HEIGHT,
@@ -1149,18 +1168,13 @@ impl List {
                 Some(EntryKind::Conversation { chips: true, .. }) => row::HEIGHT_CHIPS,
                 _ => row::HEIGHT,
             },
-            Item::Head(f) => {
-                let open = self
-                    .listing
-                    .folds
-                    .get(f)
-                    .is_some_and(|fold| self.open_folds.contains(&fold.source));
-                if open {
-                    fold::HEAD_OPEN
-                } else {
-                    fold::HEAD_CLOSED
-                }
-            }
+            Item::Head(f) => match self.listing.folds.get(f) {
+                Some(f) => fold::head_height(
+                    self.open_folds.contains(&f.source),
+                    f.unsubscribe.left.is_some(),
+                ),
+                None => fold::HEAD_CLOSED,
+            },
             Item::Mail(..) => fold::MAIL,
             Item::End(_) => fold::END,
         }

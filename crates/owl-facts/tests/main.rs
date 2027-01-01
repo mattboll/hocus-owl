@@ -9,4 +9,5 @@
 )]
 
 mod rules;
+mod unsubscribe;
 mod version;

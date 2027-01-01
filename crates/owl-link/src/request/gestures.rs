@@ -1,7 +1,7 @@
 //! The user's and agents' gestures, recorded in the journal before
 //! they go to the server (triage.md).
 
-use owl_types::{AccountId, ConversationId, Gesture};
+use owl_types::{AccountId, ConversationId, Gesture, LocalId};
 use serde::{Deserialize, Serialize};
 
 /// A gesture, its undo, or a refused record's fate.
@@ -48,4 +48,14 @@ pub enum GestureRequest {
         conversation: String,
         on: bool,
     },
+    /// "Se désabonner" on a message (gmail-misses.md section 1.3): the
+    /// window's alone, never an agent's nor the CLI's (`not_allowed`). The
+    /// way is read again from the store; one-click and by mail are held
+    /// `hold_ms` first: [`UnsubscribeAnswer`](crate::UnsubscribeAnswer).
+    Unsubscribe {
+        account: AccountId,
+        message: LocalId,
+    },
+    /// Annuler, while it is held: [`DoneAnswer`](crate::DoneAnswer).
+    UnsubscribeCancel { account: AccountId, record: i64 },
 }

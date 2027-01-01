@@ -6,6 +6,7 @@
 //! the `engine` feature, for the program.
 
 pub mod client;
+pub mod find;
 pub mod fonts;
 pub mod protocol;
 
@@ -14,6 +15,6 @@ pub mod engine;
 
 pub use client::{Events, FONT_ENV, PROGRAM, Reader, Requests, font_env};
 pub use protocol::{
-    Body, ErrorCode, Event, Find, FoldLine, History, Isolation, LaidOut, Link, Load, PointerKind,
-    Rect, Request, Theme, Tile,
+    Body, ErrorCode, Event, Find, FoldLine, History, Isolation, LaidOut, Link, Load, MAX_PDF,
+    Paper, PointerKind, Print, PrintMail, Rect, Request, Theme, Tile,
 };

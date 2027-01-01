@@ -23,6 +23,7 @@ pub mod later;
 pub mod link;
 pub mod list;
 pub mod portal;
+pub mod printing;
 pub mod reader;
 pub mod search;
 pub mod sending;

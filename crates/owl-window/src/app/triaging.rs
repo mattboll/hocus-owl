@@ -782,6 +782,14 @@ impl Window {
     /// Annuler, `z`: the toast's accounts' last gesture, else the account
     /// shown's, one per press.
     fn undo(&mut self) -> Task<Message> {
+        if let Some((account, record, what)) = self
+            .triage
+            .toast
+            .as_ref()
+            .and_then(|t| t.unsubscribe.clone())
+        {
+            return self.cancel_unsubscribe(account, record, what);
+        }
         let accounts: Vec<AccountId> = match &self.triage.toast {
             Some(toast) if !toast.undo.is_empty() => toast.undo.clone(),
             _ => self.current.clone().into_iter().collect(),

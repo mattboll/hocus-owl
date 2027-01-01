@@ -166,6 +166,8 @@ pub(super) enum Map {
     Alone,
     /// The same, a composer open ([`key_with_composer`]).
     BesideComposer,
+    /// The same, the find's field open ([`key_while_finding`]).
+    Finding,
 }
 
 impl Map {
@@ -177,6 +179,7 @@ impl Map {
         let does = match self {
             Map::Alone => key(&stroke),
             Map::BesideComposer => key_with_composer(&stroke),
+            Map::Finding => key_while_finding(&stroke),
         }
         .or_else(|| slash_key(&stroke))
         .or_else(|| account_key(&stroke));
@@ -199,9 +202,17 @@ fn command_alone(modifiers: iced::keyboard::Modifiers) -> bool {
 fn key(stroke: &Stroke) -> Option<Message> {
     use iced::keyboard::key::Named;
     let reader = |key| Some(Message::Reader(reader::Msg::Key(key)));
+    let find = |find| Some(Message::Reader(reader::Msg::Find(find)));
     if command_alone(stroke.modifiers) {
         return match stroke.letter() {
             Some("c") => reader(reader::Key::Copy),
+            // Find in the open mail (gmail-misses.md, section 3.2).
+            Some("f") => find(reader::FindMsg::Open),
+            // Print the conversation (gmail-misses.md, section 4.2).
+            Some("p") => Some(Message::Reader(reader::Msg::Print(None))),
+            Some("g") => find(reader::FindMsg::Step {
+                back: stroke.modifiers.shift(),
+            }),
             // The comma as typed: its own key on a QWERTY keyboard, the
             // one at that keyboard's `m` on a French one, without Shift
             // on both.
@@ -217,6 +228,9 @@ fn key(stroke: &Stroke) -> Option<Message> {
     let c = match &stroke.typed {
         Typed::Named(named) => {
             return match named {
+                Named::F3 => find(reader::FindMsg::Step {
+                    back: stroke.modifiers.shift(),
+                }),
                 Named::Tab if stroke.modifiers.shift() => reader(reader::Key::Previous),
                 Named::Tab => reader(reader::Key::Next),
                 Named::Space | Named::PageDown => reader(reader::Key::Scroll(PAGE)),
@@ -349,6 +363,36 @@ fn key_with_composer(stroke: &Stroke) -> Option<Message> {
 /// Space and Page Down scroll the reader this far; an arrow, a line.
 const PAGE: f32 = 560.0;
 const LINE: f32 = 48.0;
+
+/// The find's field open (gmail-misses.md, section 3.2): Enter, which
+/// its field leaves, the next place, Shift+Enter the previous; Escape
+/// closes it. The rest as without it.
+fn key_while_finding(stroke: &Stroke) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let find = |find| Some(Message::Reader(reader::Msg::Find(find)));
+    match stroke.typed {
+        Typed::Named(Named::Enter) if stroke.plain() => find(reader::FindMsg::Step {
+            back: stroke.modifiers.shift(),
+        }),
+        Typed::Named(Named::Escape) if stroke.plain() => find(reader::FindMsg::Close),
+        _ => key(stroke),
+    }
+}
+
+/// Escape in the find's field, which takes it: the field closed.
+pub(super) fn escape_from_find(
+    event: iced::Event,
+    status: iced::event::Status,
+    _: iced::window::Id,
+) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let iced::Event::Keyboard(event) = event else {
+        return None;
+    };
+    let escape = Stroke::of(&event)?.typed == Typed::Named(Named::Escape);
+    (escape && status == iced::event::Status::Captured)
+        .then_some(Message::Reader(reader::Msg::Find(reader::FindMsg::Close)))
+}
 
 /// Escape in the search's field, which takes it: back to the inbox.
 pub(super) fn escape_from_field(
@@ -540,6 +584,57 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_f_finds_in_the_open_mail_and_its_field_keeps_its_keys() {
+        let find = |m: Option<Message>| match m {
+            Some(Message::Reader(reader::Msg::Find(find))) => Some(format!("{find:?}")),
+            _ => None,
+        };
+        let step = |back: bool| Some(format!("{:?}", reader::FindMsg::Step { back }));
+        for layout in LAYOUTS {
+            assert_eq!(
+                find(does(layout.holding(Modifiers::CTRL, "f"))),
+                Some("Open".to_owned())
+            );
+            assert_eq!(
+                find(does(layout.holding(Modifiers::CTRL, "g"))),
+                step(false)
+            );
+            assert_eq!(
+                find(does(
+                    layout.holding(Modifiers::CTRL | Modifiers::SHIFT, "g")
+                )),
+                step(true)
+            );
+        }
+        assert_eq!(find(does(named(key::Named::F3, NONE))), step(false));
+        assert_eq!(
+            find(does(named(key::Named::F3, Modifiers::SHIFT))),
+            step(true)
+        );
+        // The field open: Enter steps, Escape closes; `j` is still the list's.
+        let finding = |event| own(Map::Finding.read(event));
+        assert_eq!(find(finding(named(key::Named::Enter, NONE))), step(false));
+        assert_eq!(
+            find(finding(named(key::Named::Enter, Modifiers::SHIFT))),
+            step(true)
+        );
+        assert_eq!(
+            find(finding(named(key::Named::Escape, NONE))),
+            Some("Close".to_owned())
+        );
+        assert!(matches!(
+            finding(Us.typing("j")),
+            Some(Message::List(list::Message::Key(list::Key::Next)))
+        ));
+        let escape = escape_from_find(
+            iced::Event::Keyboard(named(key::Named::Escape, NONE)),
+            iced::event::Status::Captured,
+            iced::window::Id::unique(),
+        );
+        assert_eq!(find(escape), Some("Close".to_owned()));
+    }
+
+    #[test]
     fn a_question_mark_opens_the_keyboard_sheet() {
         for layout in LAYOUTS {
             assert!(matches!(
@@ -681,9 +776,10 @@ mod tests {
             Map::Alone.read(Us.holding(Modifiers::ALT, "i")),
             Some(Message::Key(Go::Other, None))
         ));
+        // Ctrl+G is not `g`: the find's next place.
         assert!(matches!(
             Map::Alone.read(Us.holding(Modifiers::CTRL, "g")),
-            Some(Message::Key(Go::Other, None))
+            Some(Message::Key(Go::Other, Some(_)))
         ));
     }
 

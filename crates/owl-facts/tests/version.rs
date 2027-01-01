@@ -21,6 +21,12 @@ const PINNED: &[(u32, &str)] = &[
         3,
         "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
     ),
+    // How a mail offers to unsubscribe (#265): a new fact, the data files
+    // unchanged.
+    (
+        4,
+        "74df06aa820dff2995ef049d299ccbdce7fbe5cbdd3fc0614310508121dbec40",
+    ),
 ];
 
 #[test]

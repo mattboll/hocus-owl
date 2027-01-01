@@ -32,9 +32,9 @@ engine = [
     "dep:cssparser",
     "dep:html2text",
     "dep:image",
+    "dep:krilla",
     "dep:owl-confine",
     "dep:owl-facts",
-    "dep:owl-types",
     "dep:owl-sanitize",
     "dep:parley",
     "dep:peniko",
@@ -49,6 +49,9 @@ libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
+# The index's folding: a search hit in a quoted history, and the find
+# in the open mail.
+owl-types.workspace = true
 anyrender = { workspace = true, optional = true }
 anyrender_vello_cpu = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
@@ -59,10 +62,9 @@ blitz-traits = { workspace = true, optional = true }
 cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
+krilla = { workspace = true, optional = true }
 owl-confine = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
-# The index's folding, which a search hit in a quoted history is found by.
-owl-types = { workspace = true, optional = true }
 owl-sanitize = { workspace = true, optional = true }
 parley = { workspace = true, optional = true }
 peniko = { workspace = true, optional = true }
@@ -73,6 +75,7 @@ unicode-segmentation = { workspace = true, optional = true }
 [dev-dependencies]
 image.workspace = true
 owl-bench.workspace = true
+pdf-extract.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "time"] }
 
 [[test]]

@@ -426,9 +426,16 @@ pruned_drafts = { one = "{count} brouillon", other = "{count} brouillons" }
 empty = "Tape un mot ou un filtre."
 too_long = "Une recherche tient en {max} caractères au plus."
 too_many_parts = "Une recherche tient en {max} mots et filtres au plus."
-or = "OR n’est pas encore pris en charge : chaque mot doit correspondre."
-parentheses = "Les parenthèses ne sont pas encore prises en charge : chaque mot doit correspondre."
-braces = "Les accolades {{ }} ne sont pas encore prises en charge : chaque mot doit correspondre."
+unclosed_parenthesis = "Une parenthèse n’est pas fermée."
+unclosed_brace = "Une accolade n’est pas fermée."
+unopened_parenthesis = "Cette parenthèse ferme sans avoir été ouverte."
+unopened_brace = "Cette accolade ferme sans avoir été ouverte."
+alone = "{word} attend un mot de chaque côté."
+empty_group = "Un groupe vide ne cherche rien : mets-y un mot ou retire-le."
+too_deep = "Les groupes s’emboîtent sur {max} niveaux au plus."
+in_word = "Une parenthèse ou une accolade au milieu d’un mot : mets le mot entre guillemets, comme \"f(x)\"."
+operator_in_group = "Dans le groupe d’un filtre, seulement des mots, comme from:(helene OR camille)."
+and_in_braces = "Entre accolades, chaque mot est un choix : AND n’y a pas sa place."
 from = "from: veut un nom ou une adresse, comme from:helene ou from:ateliers-vauquois.example."
 to = "to: veut un nom ou une adresse, comme to:helene."
 subject = "subject: veut un mot, ou des mots entre guillemets, comme subject:\"compte rendu\"."
@@ -458,7 +465,7 @@ found_in = "trouvé dans le texte de {name}"
 found_text = "Trouvé dans le texte de {name} :"
 excerpt = "« {excerpt} »"
 filters = "Les filtres s’écrivent en anglais ; les dates en français ou en chiffres, le jour avant le mois."
-bins = "La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere. Pas encore : OR, les parenthèses."
+bins = "La corbeille et le spam seulement avec in:trash, in:spam ou in:anywhere."
 
 # La liste des opérateurs, sous une erreur ou rien de trouvé : ce qui
 # s'écrit, puis ce que ça fait.
@@ -469,6 +476,10 @@ prefix = "fact*"
 prefix_does = "le début d’un mot"
 except = "-mot"
 except_does = "sauf ce mot (ou -from:…)"
+either = "a OR b  {{a b}}"
+either_does = "l’un ou l’autre"
+group = "a (b OR c)  -(a b)"
+group_does = "des parenthèses pour grouper"
 people = "from: to: subject:"
 people_does = "de, à, l’objet"
 attachment = "has:attachment filename:pdf"
@@ -486,6 +497,8 @@ ages_does = "7d, 2w, 6m, 1y"
 # puis sa valeur.
 [search.chip]
 except = "sauf"
+# Entre deux morceaux dont l’un suffit (OR, { }).
+or = "ou"
 from = "de"
 to = "à"
 subject = "objet"
@@ -683,6 +696,17 @@ text_pending = "texte en cours de lecture"
 text_big = "trop gros pour lire son texte"
 text_encrypted = "chiffré : son nom seulement"
 text_failed = "texte illisible : son nom seulement"
+
+# Chercher dans le mail ouvert, Ctrl+F (gmail-misses.md, section 3.2).
+find_placeholder = "Chercher dans cette conversation"
+find_of = "{at} sur {count}"
+find_none = "Aucun résultat"
+find_not_copied = { one = "({n} mail pas encore copié)", other = "({n} mails pas encore copiés)" }
+find_previous = "Précédent"
+find_previous_key = "Maj+Entrée"
+find_next = "Suivant"
+find_next_key = "Entrée"
+find_close = "Fermer"
 
 [refusal]
 protocol = "Le processus de fond de Hocus Owl est d’une autre version : redémarre-le."
@@ -964,6 +988,8 @@ bullets = "Liste à puces"
 numbers = "Liste numérotée"
 link = "Lien"
 quote_format = "Citation"
+spell_check = "Vérifier l'orthographe"
+spell_add = "Ajouter au dictionnaire"
 link_address = "Adresse du lien"
 link_edit = "Modifier"
 link_remove = "Retirer le lien"
@@ -1111,3 +1137,74 @@ short_unsure = "envoi incertain, vérification dans Envoyés"
 short_not_found = "pas trouvé dans Envoyés"
 short_rejected = "pas parti"
 short_unsure_asks = "envoi incertain"
+
+# Se désabonner (gmail-misses.md, section 1) : le bouton d’un pli, d’une
+# ligne et de la tête d’un mail, la puce d’une source quittée, les toasts.
+[unsubscribe]
+button = "Se désabonner"
+left = "Désabonné le {day}"
+left_since = { one = "Désabonné le {day}, {n} mail depuis", other = "Désabonné le {day}, {n} mails depuis" }
+one_click_held = "Désabonnement de {title} dans {s} s"
+mail_held = "Mail de désabonnement à {to} dans {s} s"
+one_click_what = "Désabonnement de {title}"
+mail_what = "Mail de désabonnement à {to}"
+done = "Désabonné de {title} : il faut parfois quelques jours à l’expéditeur"
+refused = "Pas désabonné de {title} : l’expéditeur a refusé (erreur {status})"
+failed = "Pas de réseau : réessaie plus tard"
+page = "Page de désabonnement ouverte dans le navigateur"
+
+[print]
+button = "Imprimer"
+key = "Ctrl+P"
+this_mail = "Imprimer ce mail"
+preparing = "Préparation de l’impression…"
+failed = "L’impression n’a pas pu être préparée : {why}"
+count = { one = "{n} mail", other = "{n} mails" }
+one_of = "mail {at} sur {count}"
+to = "À"
+cc = "Cc"
+attachments = "Pièces jointes"
+too_large = "elle dépasserait 64 Mo"
+engine = "le lecteur n’a pas pu mettre un mail en page"
+desktop = "le dialogue d’impression du bureau n’a pas répondu"
+
+# A calendar invitation's card above its mail (gmail-misses.md section 6.2).
+[invitation]
+request = "Invitation"
+update = "Mise à jour"
+cancel = "Annulé"
+publish = "Événement"
+reply_yes = "Réponse : {who} accepte"
+reply_no = "Réponse : {who} refuse"
+reply_maybe = "Réponse : {who} répond peut-être"
+reply_other = "Réponse de {who}"
+hours = "{from} – {to}"
+in_zone = "{hours} à {city}"
+all_day = "toute la journée"
+until_day = "jusqu’au {day}"
+organizes = "{who} organise"
+you_and = { one = "toi et {n} autre", other = "toi et {n} autres" }
+guests = { one = "{n} invité", other = "{n} invités" }
+you = "toi"
+answer_yes = "oui"
+answer_no = "non"
+answer_maybe = "peut-être"
+answer_none = "pas de réponse"
+answer_delegated = "délégué"
+you_answered = "Tu as répondu {answer}"
+you_had_answered = "Tu avais répondu {answer}"
+was_at = "avant : {was}"
+replaced = "Remplacée le {day}"
+cancelled_on = "Annulé le {day}"
+see_update = "Voir la mise à jour"
+see_cancel = "Voir l’annulation"
+open_calendar = "Ouvrir dans Google Agenda"
+check_sender = "Vérifie l’expéditeur d’abord"
+save_ics = "Enregistrer le fichier .ics"
+daily = { one = "Chaque jour", other = "Tous les {n} jours" }
+weekly = { one = "Chaque semaine", other = "Toutes les {n} semaines" }
+monthly = { one = "Chaque mois", other = "Tous les {n} mois" }
+yearly = { one = "Chaque année", other = "Tous les {n} ans" }
+on_days = "le {days}"
+times = { one = "{n} fois", other = "{n} fois" }
+repeats = "Se répète"

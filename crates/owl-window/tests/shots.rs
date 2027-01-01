@@ -990,6 +990,7 @@ mod sheets {
                         AccountsAnswer {
                             agents_on: true,
                             appearance: None,
+                            spelling: Vec::new(),
                             accounts: Vec::new(),
                         },
                     )))),
@@ -1214,6 +1215,7 @@ mod settings {
                 AccountsAnswer {
                     agents_on,
                     appearance: Some(window.appearance()),
+                    spelling: Vec::new(),
                     accounts,
                 },
             )))),
@@ -1411,6 +1413,7 @@ mod settings {
                 AccountsAnswer {
                     agents_on: true,
                     appearance: Some(appearance),
+                    spelling: Vec::new(),
                     accounts,
                 },
             )))));
@@ -2315,6 +2318,176 @@ async fn the_long_conversation() {
     }
 }
 
+/// Every tile of every open mail, as scrolling would ask, painted.
+async fn painted(w: &mut crate::driven::Driven) {
+    use owl_window::reader::{Body, Msg, PageEvent};
+    w.until("its open mails laid out", |w| {
+        w.reader().shown().is_some_and(|s| {
+            s.mails
+                .iter()
+                .filter(|m| m.open)
+                .all(|m| crate::reader::settled(&m.body))
+        })
+    })
+    .await;
+    let pages: Vec<(u64, f32)> = w
+        .window
+        .reader()
+        .shown()
+        .into_iter()
+        .flat_map(|s| s.mails.iter())
+        .filter(|m| m.open)
+        .filter_map(|m| match &m.body {
+            Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
+            _ => None,
+        })
+        .collect();
+    for (doc, height) in &pages {
+        w.update(Message::Reader(Msg::Page(
+            *doc,
+            PageEvent::Paint {
+                y: 0.0,
+                height: *height,
+            },
+        )));
+    }
+    // The tiles come from the reader process, which `settled` does not
+    // wait for.
+    w.until("every tile", |w| {
+        w.reader().shown().is_some_and(|s| {
+            s.mails.iter().filter(|m| m.open).all(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => doc
+                    .laid
+                    .as_ref()
+                    .is_none_or(|l| doc.tiles.len() as f32 >= (l.height / 512.0).ceil()),
+                _ => true,
+            })
+        })
+    })
+    .await;
+}
+
+/// #267, beside the mockup's S58: Ctrl+F's field, empty; "jeudi" in
+/// the open mails, then the next place; "comptes", three folded mails
+/// opened, and the first of them scrolled to; "acompte", nothing; both
+/// themes.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_find_in_the_open_mail() {
+    use iced::Size;
+    use owl_window::reader::{FindMsg, Msg};
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let mut s = crate::reader::scene_long().await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-07-lenoir.eml").await;
+        let w = &mut s.w;
+        painted(w).await;
+        let name = scheme_name(scheme);
+        let find = |m| Message::Reader(Msg::Find(m));
+        let said = |w: &Window| {
+            w.reader().find_settled() && w.reader().find_said().is_some_and(|(s, _)| !s.is_empty())
+        };
+        w.update(find(FindMsg::Open));
+        let shot = |w: &crate::driven::Driven, what: &str| {
+            shoot(
+                &dir,
+                &format!("s58-{what}-{name}"),
+                (1366.0, 768.0),
+                w.window.look(),
+                w.window.view(),
+            );
+        };
+        shot(w, "field");
+        for (what, typed, steps) in [
+            ("jeudi", "jeudi", 0),
+            ("next", "jeudi", 1),
+            ("comptes", "comptes", 0),
+            ("none", "acompte", 0),
+        ] {
+            w.update(find(FindMsg::Typed(typed.to_owned())));
+            w.until("the count", said).await;
+            for _ in 0..steps {
+                w.update(find(FindMsg::Step { back: false }));
+            }
+            painted(w).await;
+            w.until("the count", said).await;
+            shot(w, what);
+            // A shot is a fresh page, held on the mail to read: the
+            // column's scroll to the first place (archive-02, above) is
+            // stood for by the wheel turned up.
+            if what == "comptes" {
+                shoot_scrolled(
+                    &dir,
+                    &format!("s58-comptes-first-{name}"),
+                    (1366.0, 768.0),
+                    w.window.look(),
+                    w.window.view(),
+                    (iced::Point::new(1000.0, 500.0), -900.0),
+                );
+            }
+        }
+    }
+}
+
+/// #268, beside the mockup's S59: "Imprimer" last in the reader's
+/// toolbar and a printer in each open mail's head; Ctrl+P, the toast
+/// while the reader makes the PDF; both themes. The PDF the (fake)
+/// desktop was handed is written as `s59-printed.pdf`.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_print() {
+    use iced::Size;
+    use iced::keyboard::Modifiers;
+    use owl_bench::{Dialog, FakePrint, Sandbox};
+    use owl_window::reader::Msg;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let bus_box = Sandbox::new();
+        let bus = bus_box.bus();
+        let fake = FakePrint::start(&bus, Dialog::Print);
+        let mut s = crate::reader::scene_printing(bus.address()).await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-01-lenoir.eml").await;
+        let w = &mut s.w;
+        painted(w).await;
+        let name = scheme_name(scheme);
+        let shot = |w: &crate::driven::Driven, what: &str| {
+            shoot(
+                &dir,
+                &format!("s59-{what}-{name}"),
+                (1366.0, 768.0),
+                w.window.look(),
+                w.window.view(),
+            );
+        };
+        shot(w, "bar");
+        let ctrl_p = w
+            .window
+            .key_pressed(crate::keyboard::Layout::French.holding(Modifiers::CTRL, "p"))
+            .expect("Ctrl+P is read");
+        w.update(ctrl_p);
+        w.until("the toast while the reader makes it", |w| {
+            w.toast().is_some()
+        })
+        .await;
+        shot(w, "preparing");
+        w.until("handed to the desktop", |_| !fake.printed().is_empty())
+            .await;
+        if scheme == Scheme::Light {
+            std::fs::write(dir.join("s59-printed.pdf"), &fake.printed()[0].bytes).unwrap();
+        }
+    }
+}
+
 /// #203, beside the mockup's S48: Gérard's Gmail reply, its three quoted
 /// mails folded to one line, then unfolded; the plain-text and Outlook
 /// replies folded; both themes.
@@ -2558,8 +2731,9 @@ async fn the_wide_reader() {
 
 /// Search (window-reading.md, section 7) on the world: S21's query in
 /// Perso, its PDF's text found; S22's client in Travail by year; chips of
-/// every kind; all accounts, each row naming its own; an error with its
-/// span and the operators' list, `OR` refused; no result.
+/// every kind; OR and groups, "ou" between their chips; all accounts,
+/// each row naming its own; an error with its span and the operators'
+/// list, a parenthesis left open; no result.
 #[tokio::test]
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 async fn the_search() {
@@ -2615,7 +2789,13 @@ async fn the_search() {
                 query("facture before:31/02/2024"),
             )
             .await;
-            shot(&mut window, "error-or", query("devis OR facture")).await;
+            shot(
+                &mut window,
+                "or-groups",
+                query("vauquois (devis OR facture) -{ritter lenoir}"),
+            )
+            .await;
+            shot(&mut window, "error-parenthesis", query("devis (facture")).await;
             shot(&mut window, "nothing", query("zeppelin")).await;
 
             // S21 in Perso: the 2023 report found in its PDF's text.
@@ -5274,6 +5454,142 @@ async fn formats_in_the_composer() {
             shoot(
                 &dir,
                 &format!("formats-elsewhere-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+        }
+    }
+}
+
+/// S60, the spell-check (gmail-misses.md section 5), beside the mockup's
+/// "Au Sprint 15": the mockup's mail with its three misspelt words marked
+/// (a French one, a name, an English one); the menu on « accompte », on
+/// « recieve »; "abc" off. The dictionaries are ours, written here from
+/// the mail's own words, never the machine's.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn spell_check_in_the_composer() {
+    use std::time::Duration;
+
+    use owl_types::DraftMode;
+    use owl_window::composer::{Msg, Open};
+
+    use crate::common::{linked_in, new_draft};
+    use crate::composer::Pump;
+
+    const MAIL: &str = "Bonjour Gérard,\n\nOui aux deux : le délai de huit semaines tient, et \
+                        l'accompte de 30 % peut partir à la signature. Les maquettes seront sur \
+                        Kanbo dès lundi.\n\nPS pour Claire : you will recieve the mockups on \
+                        Monday, as agreed.\n\nBien à vous,\nAlex";
+    const WRONG: [&str; 3] = ["accompte", "Kanbo", "recieve"];
+    // A sandbox of its own holds them.
+    let words = Bench::new();
+    let mut known: Vec<String> = owl_spell::words(MAIL)
+        .into_iter()
+        .map(|r| MAIL[r].to_owned())
+        .filter(|w| !WRONG.contains(&w.as_str()))
+        .chain(
+            [
+                "acompte",
+                "décompte",
+                "Kanban",
+                "Cambo",
+                "receive",
+                "relieve",
+                "reprieve",
+            ]
+            .map(str::to_owned),
+        )
+        .collect();
+    known.sort();
+    known.dedup();
+    let aff = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzéèàçêâîôû'\nICONV 1\nICONV ’ '\n";
+    for name in ["fr", "en_US"] {
+        let dir = words.sandbox.root();
+        std::fs::write(dir.join(format!("{name}.aff")), aff).unwrap();
+        std::fs::write(
+            dir.join(format!("{name}.dic")),
+            format!("{}\n{}\n", known.len(), known.join("\n")),
+        )
+        .unwrap();
+    }
+    owl_window::composer::spell::install(owl_spell::Speller::load(&[words
+        .sandbox
+        .root()
+        .to_owned()]));
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        for lang in Lang::ALL {
+            let suffix = format!("{}-{}", scheme_name(scheme), lang.code());
+            let bench = Bench::new();
+            bench.configure_world();
+            bench.seed_world("travail", "alex.martin@ondine.example");
+            let (mut window, fake, _link) = linked_in(
+                &bench,
+                lang,
+                scheme,
+                owl_window::desktop::Desktop::none(),
+                vec![(id("travail"), up_to_date())],
+                owl_window::clock::Clock::mockup(),
+            )
+            .await;
+            let mut pump = Pump::new();
+            let look = window.look();
+            let quiet = Duration::from_millis(300);
+            let mut answer = new_draft(DraftMode::New);
+            answer.fields.text = MAIL.to_owned();
+            answer.fields.formats = None;
+            fake.open_as(answer);
+            pump.send(
+                &mut window,
+                Message::Composer(Msg::Open(Open::new(id("travail")))),
+            );
+            pump.settle(&mut window, quiet).await;
+            let size = (1280.0, 800.0);
+            shoot(
+                &dir,
+                &format!("spell-composer-{suffix}"),
+                size,
+                look,
+                window.view(),
+            );
+            let marks: Vec<(String, iced::Point)> = {
+                let draft = window.composer().draft().unwrap();
+                let under = draft.rich.under.borrow();
+                under
+                    .segs
+                    .iter()
+                    .filter_map(|s| {
+                        let (line, range) = s.word.clone()?;
+                        let text = draft.content().line(line)?.text.into_owned();
+                        Some((
+                            text[range].to_owned(),
+                            iced::Point::new(s.x + s.w / 2.0, s.y - 6.0),
+                        ))
+                    })
+                    .collect()
+            };
+            let names: Vec<&str> = marks.iter().map(|(w, _)| w.as_str()).collect();
+            assert_eq!(names, WRONG, "the three misspelt words marked");
+            for (n, word) in [(0, "accompte"), (2, "recieve")] {
+                pump.send(&mut window, Message::Composer(Msg::SpellAt(marks[n].1)));
+                pump.settle(&mut window, quiet).await;
+                shoot(
+                    &dir,
+                    &format!("spell-{word}-{suffix}"),
+                    size,
+                    look,
+                    window.view(),
+                );
+                pump.send(&mut window, Message::Composer(Msg::SpellClose));
+            }
+            pump.send(&mut window, Message::Composer(Msg::SpellSwitch));
+            pump.settle(&mut window, quiet).await;
+            shoot(
+                &dir,
+                &format!("spell-off-{suffix}"),
                 size,
                 look,
                 window.view(),

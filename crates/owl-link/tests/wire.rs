@@ -27,5 +27,5 @@ fn every_request_line_reads_and_writes_back_unchanged() {
         assert_eq!(written, sent, "{line}");
         names.insert(sent["req"].as_str().unwrap().to_owned());
     }
-    assert_eq!(names.len(), 55, "{names:?}");
+    assert_eq!(names.len(), 58, "{names:?}");
 }

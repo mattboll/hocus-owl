@@ -87,6 +87,10 @@ pub enum SettingsRequest {
     /// "Apparence", for every window: followed by an `accounts` event.
     /// [`DoneAnswer`](crate::DoneAnswer).
     SetAppearance { appearance: Appearance },
+    /// "Ajouter au dictionnaire" (gmail-misses.md section 5): a word the
+    /// composer's spell-check takes as right, in every account; followed
+    /// by an `accounts` event. [`DoneAnswer`](crate::DoneAnswer).
+    AddSpellingWord { word: String },
     /// Remote images always shown, or no longer, for the sender of
     /// `message` (its `From`): taken only when the account's server says
     /// its DMARC passes and the mail is not suspect (CONT-07).

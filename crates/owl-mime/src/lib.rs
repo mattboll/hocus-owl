@@ -15,6 +15,7 @@ mod params;
 mod parts;
 mod provenance;
 mod text;
+mod unsubscribe;
 mod visible;
 mod words;
 
@@ -26,6 +27,7 @@ pub use display::{Display, display};
 pub use params::parameter;
 pub use parts::{part_name, part_type};
 pub use provenance::{Authentication, Link, authentication_where};
+pub use unsubscribe::DkimSignature;
 pub use visible::{Visible, visible_text};
 pub use words::decode_words;
 
@@ -96,6 +98,10 @@ pub struct Automation {
     /// brackets.
     pub list_id: Option<String>,
     pub list_unsubscribe: bool,
+    /// `List-Unsubscribe`'s `mailto:` and `https:` URIs, in order.
+    pub unsubscribe_uris: Vec<String>,
+    /// `List-Unsubscribe-Post` says `List-Unsubscribe=One-Click` (RFC 8058).
+    pub unsubscribe_one_click: bool,
     pub precedence: Option<String>,
 }
 
@@ -144,6 +150,8 @@ pub struct Message {
     pub authentication_results_on_top: usize,
     /// The fields that say a program or a list sent it.
     pub automation: Automation,
+    /// Each `DKIM-Signature`'s domain and signed fields, unverified.
+    pub dkim_signatures: Vec<DkimSignature>,
     /// CONT-15's warnings, in plain words: doubled From, Sender, Date or
     /// Subject fields, several senders, a name showing another address.
     pub warnings: Vec<String>,
@@ -246,8 +254,12 @@ fn read(raw: &[u8], internal_date: i64) -> Option<Message> {
         auto_submitted: field("Auto-Submitted"),
         list_id: field("List-Id"),
         list_unsubscribe: field("List-Unsubscribe").is_some(),
+        unsubscribe_uris: unsubscribe::uris(&field("List-Unsubscribe").unwrap_or_default()),
+        unsubscribe_one_click: field("List-Unsubscribe-Post")
+            .is_some_and(|v| unsubscribe::one_click(&v)),
         precedence: field("Precedence"),
     };
+    message.dkim_signatures = unsubscribe::dkim_signatures(&root);
     let from: Vec<Address> = message
         .addresses
         .iter()

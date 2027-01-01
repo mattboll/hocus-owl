@@ -34,7 +34,38 @@ impl Composer {
             | Msg::Redo
             | Msg::Subject(_)
             | Msg::Signed
-            | Msg::Quote => draft.on_body(msg),
+            | Msg::Quote => {
+                // What changes the text: the spell-check waits for the
+                // idle time after it.
+                let text = match &msg {
+                    Msg::Edit(action) => action.is_edit(),
+                    Msg::Format(_)
+                    | Msg::Plain(_)
+                    | Msg::LinkKeep
+                    | Msg::Pasted(_)
+                    | Msg::Unlink
+                    | Msg::Undo
+                    | Msg::Redo => true,
+                    _ => false,
+                };
+                let task = draft.on_body(msg);
+                if text {
+                    Task::batch([task, draft.spell_edited()])
+                } else {
+                    task
+                }
+            }
+            Msg::SpellReady
+            | Msg::SpellAgain
+            | Msg::SpellDue { .. }
+            | Msg::Spelt { .. }
+            | Msg::SpellSwitch
+            | Msg::SpellAt(_)
+            | Msg::SpellKey
+            | Msg::Suggested { .. }
+            | Msg::SpellStep { .. }
+            | Msg::SpellPick(_)
+            | Msg::SpellClose => draft.on_spell(msg, cx.client.clone()),
             Msg::Typed(..)
             | Msg::Enter(_)
             | Msg::People { .. }

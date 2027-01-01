@@ -38,6 +38,10 @@ pub const MEASURE: u32 = 840;
 /// leaves it at this width rather than stretching it (section 6.4.1).
 pub const DESIGN: u32 = 800;
 
+/// No print is longer (gmail-misses.md section 4.3): a conversation is a
+/// few MB at most.
+pub const MAX_PDF: usize = 64 << 20;
+
 /// What the window asks of the reader.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -59,6 +63,69 @@ pub enum Request {
     FocusLink { doc: u64, index: usize },
     /// Forgets a mail.
     Drop { doc: u64 },
+    /// Find in the open mail (gmail-misses.md, section 3.3): every place
+    /// `text` is in the mail's visible text marked, the `current`th
+    /// stronger; answered with `found`. Empty text clears the marks. The
+    /// same text again only moves the current mark.
+    FindIn {
+        doc: u64,
+        generation: u64,
+        text: String,
+        current: Option<usize>,
+    },
+    /// A print (gmail-misses.md section 4.3): our heads and each mail's
+    /// body laid out on the paper, in the light theme, made a vector PDF;
+    /// answered with `printed`, or `error`.
+    Print(Box<Print>),
+}
+
+/// What to print: the paper, the first page's top and the mails.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Print {
+    /// The window's number for it, from the mails' run: an error names it.
+    pub job: u64,
+    pub paper: Paper,
+    /// The first page's top: the account's address, the subject, and
+    /// how many mails ("3 mails", "mail 2 sur 3"), the window's words.
+    pub account: String,
+    pub subject: String,
+    pub count: String,
+    pub mails: Vec<PrintMail>,
+}
+
+/// The paper as the print dialog set it up, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Paper {
+    pub width: f32,
+    pub height: f32,
+    /// Top, right, bottom, left.
+    pub margins: [f32; 4],
+}
+
+impl Paper {
+    /// A4, with GTK's default margins (a quarter of an inch).
+    pub const A4: Paper = Paper {
+        width: 595.28,
+        height: 841.89,
+        margins: [18.0; 4],
+    };
+}
+
+/// One mail of a print: its head, in the window's words, then its body
+/// as the reader draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrintMail {
+    /// The sender's name, its address, the day and time.
+    pub from: String,
+    pub address: String,
+    pub date: String,
+    /// The head's other lines, a word and what follows it: "À", "Cc",
+    /// the attachments' names.
+    pub lines: Vec<(String, String)>,
+    pub body: Body,
+    pub parts: Vec<(String, Vec<u8>)>,
+    /// The remote images the window had for it: those shown.
+    pub images: Vec<(String, Vec<u8>)>,
 }
 
 /// A mail to lay out.
@@ -180,6 +247,21 @@ pub enum Event {
         doc: Option<u64>,
         code: ErrorCode,
     },
+    /// What `find_in` found: how many places, the current one's box, and
+    /// whether the folded quoted history holds the text too (the window
+    /// unfolds it).
+    Found {
+        doc: u64,
+        generation: u64,
+        count: usize,
+        current: Option<Rect>,
+        folded: bool,
+    },
+    /// A print's PDF.
+    Printed {
+        job: u64,
+        pdf: Vec<u8>,
+    },
 }
 
 /// What confines the reader (owl-confine, decision 0003): no file but its
@@ -272,6 +354,8 @@ pub enum ErrorCode {
     UnknownDoc,
     /// The engine failed on this mail: the window shows its text.
     Render,
+    /// A print's PDF would pass [`MAX_PDF`].
+    TooLarge,
 }
 
 // The JSON heads of frames; bytes follow those that carry `len`s.
@@ -311,6 +395,32 @@ enum RequestHead {
     Drop {
         doc: u64,
     },
+    FindIn {
+        doc: u64,
+        generation: u64,
+        text: String,
+        current: Option<usize>,
+    },
+    Print {
+        job: u64,
+        paper: Paper,
+        account: String,
+        subject: String,
+        count: String,
+        mails: Vec<PrintMailHead>,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct PrintMailHead {
+    from: String,
+    address: String,
+    date: String,
+    lines: Vec<(String, String)>,
+    body: BodyKind,
+    body_len: usize,
+    parts: Vec<Named>,
+    images: Vec<Named>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -352,6 +462,17 @@ enum EventHead {
     Error {
         doc: Option<u64>,
         code: ErrorCode,
+    },
+    Found {
+        doc: u64,
+        generation: u64,
+        count: usize,
+        current: Option<Rect>,
+        folded: bool,
+    },
+    Printed {
+        job: u64,
+        len: usize,
     },
 }
 
@@ -413,6 +534,39 @@ fn take<'a>(raw: &mut &'a [u8], len: usize) -> io::Result<&'a [u8]> {
     Ok(taken)
 }
 
+fn named(list: &[(String, Vec<u8>)]) -> Vec<Named> {
+    list.iter()
+        .map(|(name, bytes)| Named {
+            name: name.clone(),
+            len: bytes.len(),
+        })
+        .collect()
+}
+
+fn body_parts(body: &Body) -> (BodyKind, &str) {
+    match body {
+        Body::Html(html) => (BodyKind::Html, html),
+        Body::Text(text) => (BodyKind::Text, text),
+    }
+}
+
+/// A body of `kind` from the next `len` bytes of `raw`.
+fn body_of(raw: &mut &[u8], kind: BodyKind, len: usize) -> io::Result<Body> {
+    let text = std::str::from_utf8(take(raw, len)?)
+        .map_err(|_| bad("a body that is not UTF-8"))?
+        .to_owned();
+    Ok(match kind {
+        BodyKind::Html => Body::Html(text),
+        BodyKind::Text => Body::Text(text),
+    })
+}
+
+fn named_bytes(raw: &mut &[u8], list: Vec<Named>) -> io::Result<Vec<(String, Vec<u8>)>> {
+    list.into_iter()
+        .map(|n| Ok((n.name, take(raw, n.len)?.to_vec())))
+        .collect()
+}
+
 impl Request {
     pub fn encode(&self) -> io::Result<Vec<u8>> {
         match self {
@@ -472,6 +626,54 @@ impl Request {
                 &[],
             ),
             Request::Drop { doc } => frame(&RequestHead::Drop { doc: *doc }, &[]),
+            Request::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            } => frame(
+                &RequestHead::FindIn {
+                    doc: *doc,
+                    generation: *generation,
+                    text: text.clone(),
+                    current: *current,
+                },
+                &[],
+            ),
+            Request::Print(print) => {
+                let mails = print
+                    .mails
+                    .iter()
+                    .map(|m| {
+                        let (kind, body) = body_parts(&m.body);
+                        PrintMailHead {
+                            from: m.from.clone(),
+                            address: m.address.clone(),
+                            date: m.date.clone(),
+                            lines: m.lines.clone(),
+                            body: kind,
+                            body_len: body.len(),
+                            parts: named(&m.parts),
+                            images: named(&m.images),
+                        }
+                    })
+                    .collect();
+                let head = RequestHead::Print {
+                    job: print.job,
+                    paper: print.paper,
+                    account: print.account.clone(),
+                    subject: print.subject.clone(),
+                    count: print.count.clone(),
+                    mails,
+                };
+                let mut bytes: Vec<&[u8]> = Vec::new();
+                for m in &print.mails {
+                    bytes.push(body_parts(&m.body).1.as_bytes());
+                    bytes.extend(m.parts.iter().map(|(_, b)| b.as_slice()));
+                    bytes.extend(m.images.iter().map(|(_, b)| b.as_slice()));
+                }
+                frame(&head, &bytes)
+            }
         }
     }
 
@@ -525,6 +727,55 @@ impl Request {
             RequestHead::Pointer { doc, x, y, kind } => Request::Pointer { doc, x, y, kind },
             RequestHead::FocusLink { doc, index } => Request::FocusLink { doc, index },
             RequestHead::Drop { doc } => Request::Drop { doc },
+            RequestHead::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            } => Request::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            },
+            RequestHead::Print {
+                job,
+                paper,
+                account,
+                subject,
+                count,
+                mails,
+            } => {
+                let sane = |v: f32| v.is_finite() && (0.0..=10_000.0).contains(&v);
+                if !(sane(paper.width)
+                    && sane(paper.height)
+                    && paper.margins.iter().all(|m| sane(*m)))
+                {
+                    return Err(bad("a paper out of range"));
+                }
+                let mails = mails
+                    .into_iter()
+                    .map(|m| {
+                        Ok(PrintMail {
+                            body: body_of(&mut raw, m.body, m.body_len)?,
+                            parts: named_bytes(&mut raw, m.parts)?,
+                            images: named_bytes(&mut raw, m.images)?,
+                            from: m.from,
+                            address: m.address,
+                            date: m.date,
+                            lines: m.lines,
+                        })
+                    })
+                    .collect::<io::Result<Vec<_>>>()?;
+                Request::Print(Box::new(Print {
+                    job,
+                    paper,
+                    account,
+                    subject,
+                    count,
+                    mails,
+                }))
+            }
         })
     }
 }
@@ -570,6 +821,29 @@ impl Event {
                 },
                 &[],
             ),
+            Event::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            } => frame(
+                &EventHead::Found {
+                    doc: *doc,
+                    generation: *generation,
+                    count: *count,
+                    current: *current,
+                    folded: *folded,
+                },
+                &[],
+            ),
+            Event::Printed { job, pdf } => frame(
+                &EventHead::Printed {
+                    job: *job,
+                    len: pdf.len(),
+                },
+                &[pdf],
+            ),
         }
     }
 
@@ -593,6 +867,28 @@ impl Event {
             EventHead::Hover { doc, link, rect } => Event::Hover { doc, link, rect },
             EventHead::Selection { doc, text } => Event::Selection { doc, text },
             EventHead::Error { doc, code } => Event::Error { doc, code },
+            EventHead::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            } => Event::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            },
+            EventHead::Printed { job, len } => {
+                if raw.len() != len {
+                    return Err(bad("a PDF that does not match its length"));
+                }
+                Event::Printed {
+                    job,
+                    pdf: raw.to_vec(),
+                }
+            }
         })
     }
 }
@@ -678,6 +974,27 @@ mod tests {
             },
         });
         round_trip_request(Request::Drop { doc: 7 });
+        round_trip_request(Request::FindIn {
+            doc: 7,
+            generation: 3,
+            text: "délai".into(),
+            current: Some(2),
+        });
+        let found = Event::Found {
+            doc: 7,
+            generation: 3,
+            count: 4,
+            current: Some(Rect {
+                x: 1.0,
+                y: 2.0,
+                w: 3.0,
+                h: 4.0,
+            }),
+            folded: true,
+        };
+        let bytes = found.encode().unwrap();
+        let (kind, payload) = read_frame(&mut bytes.as_slice()).unwrap().unwrap();
+        assert_eq!(Event::decode(kind, &payload).unwrap(), found);
         let tile = Event::Tile(Tile {
             doc: 7,
             y: 512,

@@ -1,7 +1,10 @@
 //! What the IMAP and SMTP connections share, below their protocols: one
 //! TLS configuration for the process (the system's certificates, read
 //! once), what a failed handshake was, when bytes last moved, and the
-//! XOAUTH2 string both sign in with.
+//! XOAUTH2 string both sign in with. And [`http`], the small client of
+//! the window's remote images and the one-click unsubscribe.
+
+pub mod http;
 
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -45,6 +45,7 @@ mod tasks;
 mod test_timers;
 #[cfg(target_os = "linux")]
 mod tray;
+mod unsubscribe;
 mod upgrade;
 mod uploads;
 mod windows;

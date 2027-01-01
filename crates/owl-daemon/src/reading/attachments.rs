@@ -345,6 +345,7 @@ async fn extract(
     };
     match outcome {
         Ok(owl_extract::Outcome::Text(text)) => Ok(Arc::from(text)),
+        Ok(owl_extract::Outcome::Calendar(calendar)) => Ok(Arc::from(calendar.text)),
         Ok(owl_extract::Outcome::NoText) => Err(no_text(NO_TEXT)),
         Ok(owl_extract::Outcome::TooLarge) => Err(no_text(TOO_LARGE)),
         Ok(_) => Err(no_text(UNREADABLE)),

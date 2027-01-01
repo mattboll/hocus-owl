@@ -16,15 +16,21 @@ pub mod anchor;
 pub mod aside;
 mod described;
 pub mod files;
+mod finding;
 mod flow;
 mod found;
 mod images;
+mod invitations;
 mod page;
+mod printing;
 pub mod process;
 mod view;
 pub mod web;
 
+pub use printing::failure as print_failure;
+
 pub use described::Described;
+pub use finding::{FindMsg, field_id as find_field_id};
 pub use found::{Excerpt, Found};
 pub use page::PageEvent;
 pub use view::Cx;
@@ -121,6 +127,12 @@ pub struct Read {
     /// Opened on a mail in Spam: `messages` are the conversation's in
     /// Spam; else its others (spam.md, section 3).
     pub spam: bool,
+    /// Its newest mail's way to unsubscribe and its source left
+    /// (gmail-misses.md section 1.2): shown in that mail's head.
+    pub unsubscribe: (LocalId, owl_store::UnsubscribeShown),
+    /// The calendar invitations' cards, by mail (gmail-misses.md section
+    /// 6.2).
+    pub invitations: Vec<owl_store::InvitationShown>,
 }
 
 /// A mail's text as the reader is given it, and its attachments' kinds.
@@ -366,6 +378,19 @@ pub enum Msg {
     /// "Réessayer" on a mail the reader could not draw.
     Retry(LocalId),
     OpenInGmail,
+    /// An invitation's list of guests, opened or closed.
+    Guests(LocalId),
+    /// "Ouvrir dans Google Agenda": the event's day, on the account's
+    /// Google Calendar (gmail-misses.md section 6.2).
+    OpenCalendar {
+        year: i32,
+        month: u8,
+        day: u8,
+    },
+    /// A link in an invitation's place: its target as written.
+    OpenPlace(String),
+    /// The mail that replaced an invitation: the app opens it.
+    OpenReplaced(owl_types::ConversationId, LocalId),
     /// The window's scale factor.
     Scale(f32),
     /// The text of the attachment a search's result was found in, cut
@@ -382,6 +407,9 @@ pub enum Msg {
     Act(crate::triage::Act),
     /// The Plus tard picker, from the toolbar: the window keeps it.
     Later(crate::later::Msg),
+    /// "Se désabonner" in a mail's head: the window asks, or opens the
+    /// sender's page.
+    Unsubscribe(LocalId, owl_facts::Unsubscribe),
     /// "Réessayer" (`retry`) or "Laisser" on the refused record the
     /// conversation shows: the window sends it.
     Refused {
@@ -390,6 +418,16 @@ pub enum Msg {
     },
     /// The composer under the conversation: the window's.
     Compose(Box<crate::composer::Msg>),
+    /// Find in the open mail (gmail-misses.md, section 3).
+    Find(FindMsg),
+    /// "Imprimer" (gmail-misses.md section 4.2): one mail, or the
+    /// conversation; the window asks the desktop's dialog first.
+    Print(Option<LocalId>),
+    /// The reader's PDF for a print, or why there is none: the window's.
+    Printed {
+        job: u64,
+        pdf: Result<Vec<u8>, owl_reader::ErrorCode>,
+    },
 }
 
 pub struct Reader {
@@ -422,6 +460,12 @@ pub struct Reader {
     pressed: Option<(u64, f32, f32, Option<usize>)>,
     selection: Option<String>,
     reveal: Option<(u64, owl_reader::Rect)>,
+    /// The box to reveal is the find's current place: centred when it is
+    /// off screen.
+    reveal_centre: bool,
+    /// Find in the open mail, while its field is open.
+    finding: Option<finding::Finding>,
+    find_generation: u64,
     tiles_bytes: usize,
     /// A search's result found in an attachment's text: its excerpt.
     found: Option<Excerpt>,
@@ -432,6 +476,12 @@ pub struct Reader {
     /// The last message whose head was pressed, and when: a double click
     /// on a folded one opens it, the second press does not fold it again.
     toggled: Option<(LocalId, std::time::Instant)>,
+    /// The print asked of the reader process, until it answers.
+    printing: Option<u64>,
+    /// That print, while folded mails of it are read from the store.
+    print_pending: Option<printing::Pending>,
+    /// The invitations whose guests are listed.
+    guests: HashSet<LocalId>,
 }
 
 /// What the reader needs of the window when it changes.
@@ -459,16 +509,22 @@ impl Reader {
             shown: None,
             sheet: None,
             popover: false,
+            printing: None,
+            print_pending: None,
             hover: None,
             focus: None,
             pressed: None,
             selection: None,
             reveal: None,
+            reveal_centre: false,
+            finding: None,
+            find_generation: 0,
             tiles_bytes: 0,
             found: None,
             asides: aside::Asides::default(),
             double_click: DOUBLE_CLICK,
             toggled: None,
+            guests: HashSet::new(),
         }
     }
 
@@ -674,6 +730,7 @@ impl Reader {
         self.reveal = None;
         self.found = None;
         self.hit = None;
+        self.finding = None;
     }
 
     fn scroll_to_top(&self) -> Task<Msg> {
@@ -703,6 +760,11 @@ impl Reader {
         let chosen = shown.chosen;
         let generation = shown.generation;
         let apart = cx.account.and_then(crate::app::agents_apart);
+        let me: Vec<String> = cx
+            .account
+            .and_then(|a| a.settings.as_ref())
+            .map(|s| vec![s.address.to_ascii_lowercase()])
+            .unwrap_or_default();
         Task::perform(
             async move {
                 store
@@ -742,7 +804,15 @@ impl Reader {
                             .pop()
                             .is_some_and(|row| row.apart.contains(&ApartReason::ByHand));
                         let gm_thrid = r.gm_thrid(newest).map_err(|e| e.to_string())?;
+                        let unsubscribe = (
+                            newest,
+                            r.unsubscribe_shown(newest).map_err(|e| e.to_string())?,
+                        );
                         let important = r.important(id).map_err(|e| e.to_string())?;
+                        let ids: Vec<LocalId> =
+                            conversation.messages.iter().map(|m| m.id).collect();
+                        let invitations =
+                            r.invitations_shown(&ids, &me).map_err(|e| e.to_string())?;
                         let each: Vec<_> =
                             conversation.messages.iter().map(|m| (id, m.id)).collect();
                         let snippets = r
@@ -765,6 +835,8 @@ impl Reader {
                             important,
                             snippets,
                             spam,
+                            unsubscribe,
+                            invitations,
                         })
                     })
                     .await
@@ -894,13 +966,16 @@ impl Reader {
                 body,
             } => {
                 if !self.generation_is(generation) {
-                    return Task::none();
+                    return self.print_body_came(generation);
                 }
                 if let Some(mail) = self.mail_mut(message) {
                     mail.body = body;
                 }
                 self.load(message);
-                Task::none()
+                Task::batch([
+                    self.find_body_came(message),
+                    self.print_body_came(generation),
+                ])
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
@@ -912,6 +987,7 @@ impl Reader {
                 if again {
                     return Task::none();
                 }
+                self.find_keeps(message);
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
                     if let Some(mail) = self.mail_mut(message) {
@@ -919,10 +995,15 @@ impl Reader {
                     }
                     Task::none()
                 } else {
-                    self.open_mail(message, cx)
+                    let task = self.open_mail(message, cx);
+                    self.find_opened(message);
+                    task
                 }
             }
             Msg::Key(key) => self.key(key, cx),
+            Msg::Find(find) => self.find_msg(find, cx),
+            // The window's: it asks the desktop, then hands the PDF over.
+            Msg::Print(_) | Msg::Printed { .. } => Task::none(),
             Msg::ImagesOnce(message) => self.allow_once(message),
             Msg::ImagesAlways(message) => self.allow_always(message, cx),
             Msg::ImagesOff(message) => self.images_off(message, cx),
@@ -1000,6 +1081,30 @@ impl Reader {
                 Some(page) => self.open_uri(page),
                 None => Task::none(),
             },
+            Msg::Guests(message) => {
+                if !self.guests.remove(&message) {
+                    self.guests.insert(message);
+                }
+                Task::none()
+            }
+            Msg::OpenCalendar { year, month, day } => {
+                match cx.account.and_then(|a| a.settings.as_ref()) {
+                    Some(settings) if settings.provider == owl_config::Provider::Gmail => self
+                        .open_uri(crate::desktop::google::calendar_day(
+                            &settings.address,
+                            year,
+                            month,
+                            day,
+                        )),
+                    _ => Task::none(),
+                }
+            }
+            Msg::OpenPlace(target) => match invitations::web_link(&target) {
+                Some(target) => self.open_uri(target),
+                None => Task::none(),
+            },
+            // The app's.
+            Msg::OpenReplaced(..) => Task::none(),
             Msg::Scale(scale) => {
                 if (scale - self.scale).abs() > f32::EPSILON && scale > 0.0 {
                     self.scale = scale;
@@ -1013,9 +1118,12 @@ impl Reader {
             }
             Msg::Done => Task::none(),
             // The window's.
-            Msg::Act(_) | Msg::Later(_) | Msg::Refused { .. } | Msg::Compose(_) | Msg::Touched => {
-                Task::none()
-            }
+            Msg::Act(_)
+            | Msg::Later(_)
+            | Msg::Unsubscribe(..)
+            | Msg::Refused { .. }
+            | Msg::Compose(_)
+            | Msg::Touched => Task::none(),
         }
     }
 

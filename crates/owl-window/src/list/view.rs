@@ -180,6 +180,9 @@ pub struct Context<'a> {
     /// The account's copy is still listing its mail: an empty inbox is
     /// not yet one (smoothness.md, section 3.2).
     pub filling: bool,
+    /// "Se désabonner" is offered: the account writes. The mails whose
+    /// unsubscribing is held show none.
+    pub unsubscribe: Option<&'a std::collections::HashSet<owl_types::LocalId>>,
 }
 
 impl List {
@@ -393,6 +396,7 @@ impl List {
         leaving: bool,
     ) -> Element<'a, Message> {
         let spot = Spot::Fold(fold.source.clone());
+        let focused = self.cursor.as_ref() == Some(&spot);
         let open = if leaving {
             self.ghost_open(&fold.source)
         } else {
@@ -417,7 +421,29 @@ impl List {
         } else {
             piece
         };
-        piece.into()
+        // On hover, on the focused head, always on the open one.
+        let shows = open || focused || self.hovered.as_deref() == Some(fold.source.as_str());
+        let piece = match unsubscribe_offer(
+            cx,
+            fold.mails.first().map(|m| m.message),
+            fold.unsubscribe.way.as_ref(),
+        ) {
+            Some(message) if !leaving && shows => {
+                piece.unsubscribe(owl_words::unsubscribe::BUTTON.get(cx.lang), message)
+            }
+            _ => piece,
+        };
+        let piece = match fold.unsubscribe.left {
+            Some(left) => piece.left(left_words(cx.lang, &self.clock, left), left.since > 0),
+            None => piece,
+        };
+        if leaving {
+            return piece.into();
+        }
+        iced::widget::mouse_area(piece)
+            .on_enter(Message::Hover(Some(fold.source.clone())))
+            .on_exit(Message::Hover(None))
+            .into()
     }
 
     /// A fold's mail `m`, opened.
@@ -509,6 +535,14 @@ impl List {
             Message::Later(later::Msg::Open(From::Row(row.conversation))),
             cx.offers,
         );
+        let r = match unsubscribe_offer(cx, Some(row.message), row.unsubscribe.as_ref()) {
+            Some(message) => r.worded_action(
+                owl_words::unsubscribe::BUTTON.get(cx.lang),
+                ui::Icon::Unsubscribe,
+                message,
+            ),
+            None => r,
+        };
         let r = r.on_press(Message::Press(spot));
         match cx.picker.filter(|p| p.from == From::Row(row.conversation)) {
             Some(picker) => ui::anchored(
@@ -519,6 +553,34 @@ impl List {
             .into(),
             None => r.into(),
         }
+    }
+}
+
+/// "Se désabonner"'s press for `message`'s `way`, when offered: the
+/// account writes and no unsubscribing of it is held.
+fn unsubscribe_offer(
+    cx: Context<'_>,
+    message: Option<owl_types::LocalId>,
+    way: Option<&owl_facts::Unsubscribe>,
+) -> Option<Message> {
+    let (held, message, way) = (cx.unsubscribe?, message?, way?);
+    (!held.contains(&message)).then(|| Message::Unsubscribe(message, way.clone()))
+}
+
+/// "Désabonné le 14 nov., 2 mails depuis" (gmail-misses.md section 1.3).
+pub fn left_words(lang: Lang, clock: &Clock, left: owl_store::Unsubscribed) -> String {
+    use owl_words::unsubscribe as words;
+    let day = when::date(lang, clock.local(left.at).day, clock.today());
+    if left.since == 0 {
+        words::left(lang, day)
+    } else {
+        words::left_since(
+            lang,
+            words::LeftSince {
+                n: crate::triage::grouped(lang, left.since),
+                day,
+            },
+        )
     }
 }
 

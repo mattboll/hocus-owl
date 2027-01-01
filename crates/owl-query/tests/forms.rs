@@ -131,8 +131,9 @@ fn identifiers_stay_one_word_for_the_store_to_fold() {
 }
 
 #[test]
-fn only_upper_case_or_is_refused() {
-    // "or" is a word in English and in French.
+fn or_in_small_letters_is_a_word() {
+    // "or" is a word in English and in French; Gmail reads it so too
+    // (measured on 2026-12-29, `gmail::search::`).
     assert_eq!(
         parsed("devis or facture", clock()),
         ["word(devis) 0..5", "word(or) 6..8", "word(facture) 9..16"]
@@ -146,7 +147,7 @@ fn values_are_kept_as_typed_for_the_chips() {
         clock(),
     )
     .unwrap();
-    let values: Vec<&str> = query.parts.iter().map(|p| p.value.as_str()).collect();
+    let values: Vec<&str> = query.parts().iter().map(|p| p.value.as_str()).collect();
     assert_eq!(values, ["compte rendu", "7d", "mars 2024", "fact*"]);
 }
 

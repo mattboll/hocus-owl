@@ -8,6 +8,12 @@ on Enter, Gmail-like operators) and
 11, Sprint 2's [foundations](foundations.md) and Sprint 3's
 [copy](copy.md), which it extends and does not redesign.
 
+**Amended** (2026-12-29, #266, [gmail-misses](gmail-misses.md) section
+2; approved by the maintainer, 2026-12-29: `a b OR c` read as Gmail
+reads it, measured first on the test account, the chips showing the
+grouping): section 2's `OR`, `AND`, `{}` and parentheses, and section
+12's row.
+
 ## In one page
 
 Two things, both read-only. **A query language** like Gmail's
@@ -79,6 +85,10 @@ One field, run on Enter (decision 0004). The same for the user (window,
 | `label:` | a Gmail label; case, accents, `-` and space folded; `/` nests | `label:projets/ete` |
 | `before:`, `after:` | the received date (INTERNALDATE), local time: before the day; from the day on | `after:2016 before:2018-07` |
 | `older_than:`, `newer_than:` | relative: `d` or `j`, `w`, `m`, `y` or `a` | `newer_than:2w` |
+| `a OR b`, `{a b}` | either (#266) | `from:amy OR from:david`, `{from:amy from:david}` |
+| `a AND b` | both, as the space (#266) | `from:amy AND to:david` |
+| `( … )`, `-( … )` | a group, a group excluded (#266) | `(devis OR facture) -from:noreply` |
+| `op:( … )`, `op:{ … }` | the operator on each part inside: all, or any (#266) | `subject:(dinner movie)`, `to:{helene marc}` |
 
 - Every part must match **the same message**; messages are then grouped
   into conversations, as Gmail does.
@@ -98,11 +108,25 @@ One field, run on Enter (decision 0004). The same for the user (window,
   here (SYNC-01) is included, and marked.
 - Identifiers fold into phrases, so `FA-2019-00123`, `00123` and
   `jean.dupont@acme.example` find what they name (CONT-54's first half).
-- `OR`, parentheses and `{}` are refused in plain words ("OR is not
-  supported yet: every word must match"), never searched as words.
-  At most 1,000 characters and 32 parts.
+- **`OR`, `AND`, `{}` and parentheses** (#266, gmail-misses.md section
+  2), as Gmail reads them: `OR` and `AND` in capitals only (`or` is a
+  word); `{a b}` is `(a OR b)`; `op:(a b)` puts the operator on each
+  part inside (words, phrases and prefixes only), `op:{a b}` on any;
+  `-` before a group excludes it. `OR` binds tighter than the space and
+  than `AND` (`a b OR c` is `a (b OR c)`), as measured on Gmail on
+  2026-12-29 (`owl-sync`'s `gmail::search::`). `in:trash` (or spam,
+  anywhere) in any branch, under no `-`, brings the bins into the whole
+  query: Gmail's reading of one branch cannot be told over IMAP. `AND`
+  between braces is refused, and so is an operator inside an operator's
+  group (`from:(to:x)`). Every conjunction still matches one message. Inside
+  quotes they are plain text. Refused in plain words, the span
+  underlined: an unclosed or unopened `(` or `{`, `OR`/`AND` at an end
+  or doubled, an empty group, groups nested more than 8 deep, a word
+  holding a parenthesis.
+  At most 1,000 characters, 32 parts (leaves) and 8 levels of groups.
 
-**The parser**, hand-written, returns a typed query (each part's
+**The parser**, hand-written, returns a typed query (a tree of groups
+since #266, its leaves the parts: each part's
 operator, value as typed, negation and span, for the mockup's chips) or
 the first problem with its span and plain words (English until Sprint
 5's catalogue):
@@ -446,7 +470,8 @@ helper planted, and every flag is unchanged.
 | Tidying tools, `agents-do = tidy`, 600 gestures a minute | Sprint 6 |
 | Drafts tools, recipients and links absent from the conversation flagged (CONT-19) | Sprint 7 |
 | Pruning the change feed (old cursors), the MCP server started with the session | Sprint 8: [daily-use](daily-use.md) section 11 (the feed kept 30 days, an older cursor answered `old_cursor`); none is started with the session (section 3.7) |
-| `OR`, parentheses, digits-only and `+33` identifiers (CONT-54), MCP resource subscriptions | when asked |
+| `OR`, `AND`, `{}` and parentheses | Sprint 15 (#266, [gmail-misses](gmail-misses.md) section 2) |
+| Digits-only and `+33` identifiers (CONT-54), MCP resource subscriptions | when asked |
 
 ## Choices, confirmed
 

@@ -23,7 +23,7 @@ pub use client::{CallError, Client, LinkError};
 pub use drafts::{
     AgentAttachment, AgentDraftAnswer, ConversationDraft, DiscardAnswer, DraftAnswer, DraftChoice,
     DraftEvent, DraftFieldsLine, DraftFile, DraftSavedAnswer, KeptHere, OutboxAction, OutboxAnswer,
-    OutboxEvent, SendAnswer, StagedAnswer,
+    OutboxEvent, SendAnswer, StagedAnswer, UnsubscribeAnswer,
 };
 pub use frame::{Read, read_line, write_line};
 pub use message::{

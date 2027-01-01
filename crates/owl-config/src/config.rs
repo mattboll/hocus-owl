@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     pub agents: Agents,
     pub window: WindowSettings,
+    pub spelling: Spelling,
     pub accounts: Vec<Account>,
 }
 
@@ -37,6 +38,23 @@ pub struct WindowSettings {
     /// "Apparence".
     #[serde(default)]
     pub appearance: Appearance,
+}
+
+/// `[spelling]`: the composer's spell-check, whatever the account
+/// (gmail-misses.md section 5).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spelling {
+    /// "Ajouter au dictionnaire": words right whatever the dictionaries
+    /// say, one list for every account.
+    #[serde(default)]
+    pub words: Vec<String>,
+}
+
+impl Spelling {
+    fn is_empty(&self) -> bool {
+        self.words.is_empty()
+    }
 }
 
 /// Whether the window, and the mail it shows, is light or dark
@@ -454,6 +472,8 @@ struct FileIn {
     #[serde(default)]
     window: WindowSettings,
     #[serde(default)]
+    spelling: Spelling,
+    #[serde(default)]
     account: Vec<toml::Spanned<Account>>,
 }
 
@@ -463,6 +483,8 @@ struct FileOut<'a> {
     version: u32,
     agents: &'a Agents,
     window: &'a WindowSettings,
+    #[serde(skip_serializing_if = "Spelling::is_empty")]
+    spelling: &'a Spelling,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     account: &'a [Account],
 }
@@ -506,6 +528,7 @@ impl Config {
         Ok(Config {
             agents: file.agents,
             window: file.window,
+            spelling: file.spelling,
             accounts,
         })
     }
@@ -515,6 +538,7 @@ impl Config {
             version: VERSION,
             agents: &self.agents,
             window: &self.window,
+            spelling: &self.spelling,
             account: &self.accounts,
         };
         toml::to_string_pretty(&out)

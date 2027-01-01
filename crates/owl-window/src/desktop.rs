@@ -444,6 +444,55 @@ trait PortalRequest {
     fn response(&self, response: u32, results: HashMap<String, OwnedVariant>) -> zbus::Result<()>;
 }
 
+/// A new connection to the session bus at `bus`, for one portal call.
+#[cfg(target_os = "linux")]
+pub(crate) async fn connect(bus: Option<String>) -> Result<zbus::Connection, String> {
+    let bus = bus.ok_or("no session bus")?;
+    zbus::connection::Builder::address(bus.as_str())
+        .build()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "linux")]
+static TOKENS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A portal call that answers through a Request: its `Response` is
+/// followed before `ask` runs (the portal's documented way, else the
+/// answer can come first), on the path the `handle_token` given to `ask`
+/// names. `None` when the Request ended without one.
+#[cfg(target_os = "linux")]
+pub(crate) async fn portal_request<F>(
+    connection: &zbus::Connection,
+    ask: impl FnOnce(String) -> F,
+) -> zbus::Result<Option<(u32, HashMap<String, OwnedVariant>)>>
+where
+    F: std::future::Future<Output = zbus::Result<()>>,
+{
+    let token = format!(
+        "owl{}_{}",
+        std::process::id(),
+        TOKENS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let sender = connection
+        .unique_name()
+        .map(|n| n.trim_start_matches(':').replace('.', "_"))
+        .unwrap_or_default();
+    let request = PortalRequestProxy::builder(connection)
+        .path(format!(
+            "/org/freedesktop/portal/desktop/request/{sender}/{token}"
+        ))
+        .build()
+        .await?;
+    let mut responses = request.receive_response().await?;
+    ask(token).await?;
+    let Some(response) = responses.next().await else {
+        return Ok(None);
+    };
+    let args = response.args()?;
+    Ok(Some((args.response, args.results.clone())))
+}
+
 enum Asked {
     Uri(String),
     /// A file in its application.
@@ -457,11 +506,7 @@ enum Asked {
 /// desktop's, not awaited.
 #[cfg(target_os = "linux")]
 async fn portal(bus: Option<String>, asked: Asked) -> Result<(), String> {
-    let bus = bus.ok_or("no session bus")?;
-    let connection = zbus::connection::Builder::address(bus.as_str())
-        .build()
-        .await
-        .map_err(|e| e.to_string())?;
+    let connection = connect(bus).await?;
     let portal = OpenUriProxy::new(&connection)
         .await
         .map_err(|e| e.to_string())?;
@@ -540,50 +585,33 @@ async fn file_chooser(
     title: &str,
     choose: Choose<'_>,
 ) -> Result<Vec<PathBuf>, String> {
-    let bus = bus.ok_or("no session bus")?;
+    let connection = connect(bus).await?;
     let asked = async {
-        let connection = zbus::connection::Builder::address(bus.as_str())
-            .build()
-            .await?;
-        let token = format!("owl{}", std::process::id());
-        let sender = connection
-            .unique_name()
-            .map(|n| n.trim_start_matches(':').replace('.', "_"))
-            .unwrap_or_default();
-        let request = PortalRequestProxy::builder(&connection)
-            .path(format!(
-                "/org/freedesktop/portal/desktop/request/{sender}/{token}"
-            ))
-            .build()
-            .await?;
-        let mut responses = request.receive_response().await?;
-        let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
-        options.insert("handle_token", Variant::from(token.as_str()));
         let portal = FileChooserProxy::new(&connection).await?;
-        match choose {
-            Choose::Save { name, folder } => {
-                options.insert("current_name", Variant::from(name));
-                if let Some(folder) = folder {
-                    let mut bytes = folder.as_os_str().as_encoded_bytes().to_vec();
-                    bytes.push(0);
-                    options.insert("current_folder", Variant::from(bytes));
+        let answer = portal_request(&connection, |token| async move {
+            let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
+            options.insert("handle_token", Variant::from(token.as_str()));
+            match choose {
+                Choose::Save { name, folder } => {
+                    options.insert("current_name", Variant::from(name));
+                    if let Some(folder) = folder {
+                        let mut bytes = folder.as_os_str().as_encoded_bytes().to_vec();
+                        bytes.push(0);
+                        options.insert("current_folder", Variant::from(bytes));
+                    }
+                    portal.save_file("", title, options).await.map(drop)
                 }
-                portal.save_file("", title, options).await?;
+                Choose::Open => {
+                    options.insert("multiple", Variant::from(true));
+                    portal.open_file("", title, options).await.map(drop)
+                }
             }
-            Choose::Open => {
-                options.insert("multiple", Variant::from(true));
-                portal.open_file("", title, options).await?;
-            }
-        }
-        let Some(response) = responses.next().await else {
+        })
+        .await?;
+        let Some((0, results)) = answer else {
             return Ok(Vec::new());
         };
-        let args = response.args()?;
-        if args.response != 0 {
-            return Ok(Vec::new());
-        }
-        let uris: Vec<String> = args
-            .results
+        let uris: Vec<String> = results
             .get("uris")
             .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
             .unwrap_or_default();
@@ -644,6 +672,17 @@ pub mod google {
             GmailPage::Labels => "settings/labels",
         };
         with_account("https://mail.google.com/mail/", address, Some(fragment))
+    }
+
+    /// A day of the account's Google Calendar, where an invitation is
+    /// answered (gmail-misses.md section 6.2): the account chosen by
+    /// `authuser`, as Gmail's pages are.
+    pub fn calendar_day(address: &str, year: i32, month: u8, day: u8) -> String {
+        with_account(
+            &format!("https://calendar.google.com/calendar/r/day/{year}/{month}/{day}"),
+            address,
+            None,
+        )
     }
 
     /// A conversation in Gmail, by its `X-GM-THRID`.

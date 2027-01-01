@@ -106,8 +106,40 @@ pub async fn scene_quotes() -> Scene {
     .await
 }
 
+/// The same, with a folded mail whose one word for the find is hidden
+/// text (`find-hidden`, #267).
+pub async fn scene_find_hidden() -> Scene {
+    scene_with(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        Some("find-hidden"),
+    )
+    .await
+}
+
+/// The same, the desktop's portals on `portal`, a bus of the test's
+/// (the fake Print portal's, #268).
+pub async fn scene_printing(portal: &str) -> Scene {
+    scene_on(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        None,
+        Some(portal.to_owned()),
+    )
+    .await
+}
+
 /// The same, with the test's own web.
 async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Scene {
+    scene_on(linked, web, folder, None).await
+}
+
+async fn scene_on(
+    linked: bool,
+    web: Arc<FakeWeb>,
+    folder: Option<&str>,
+    portal: Option<String>,
+) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -126,7 +158,8 @@ async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Sc
                 .zip(ids),
         );
     }
-    let (desktop, started, web) = reader_desktop_with(&bench, web);
+    let (mut desktop, started, web) = reader_desktop_with(&bench, web);
+    desktop.portal = portal;
     let boot = world_boot(&bench, "travail", FR, desktop);
     let (daemon, recorder, mut w) = if linked {
         let daemon = bench.start_daemon().await;
@@ -886,7 +919,7 @@ impl Held {
 
 /// Every open mail of the conversation shown read and laid out, `n` of
 /// them.
-fn all_laid(w: &owl_window::Window, n: usize) -> bool {
+pub fn all_laid(w: &owl_window::Window, n: usize) -> bool {
     w.reader().shown().is_some_and(|s| {
         s.mails.len() == n && s.mails.iter().filter(|m| m.open).all(|m| settled(&m.body))
     })
@@ -1126,7 +1159,7 @@ async fn a_reply_s_quoted_history_folds_to_one_line() {
 }
 
 /// Whether mail `message` is laid out with its history `open`.
-fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
+pub fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
     laid_of(w, message).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open == open))
 }
 

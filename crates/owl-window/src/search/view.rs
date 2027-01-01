@@ -59,18 +59,36 @@ impl Search {
                         .into(),
                     );
                 }
-                let chips = query.parts.iter().map(|part| {
-                    let chip = super::chip(cx.lang, part);
-                    let remove = owl_words::composer::remove(cx.lang, &chip.value);
-                    ui::part(
-                        look,
-                        chip.label,
-                        chip.value,
-                        chip.negated,
-                        remove,
-                        Msg::Remove(chip.span),
-                    )
-                });
+                // Between the chips, "ou" and a group's brackets, in the
+                // label's ink: words, not chips.
+                let between = |said: String, font| -> Element<'_, Msg> {
+                    ui::text(said).size(12.0).font(font).color(t.faint).into()
+                };
+                let chips = super::pieces(cx.lang, query)
+                    .into_iter()
+                    .map(|piece| match piece {
+                        super::Piece::Chip(chip) => {
+                            let remove = owl_words::composer::remove(cx.lang, &chip.value);
+                            ui::part(
+                                look,
+                                chip.label,
+                                chip.value,
+                                chip.negated,
+                                remove,
+                                Msg::Remove(chip.span),
+                            )
+                        }
+                        super::Piece::Or => between(
+                            owl_words::search::chip::OR.get(cx.lang).to_owned(),
+                            fonts::MANROPE_SEMIBOLD,
+                        ),
+                        super::Piece::Except => between(
+                            owl_words::search::chip::EXCEPT.get(cx.lang).to_owned(),
+                            fonts::MANROPE_SEMIBOLD,
+                        ),
+                        super::Piece::Open => between("(".to_owned(), fonts::MANROPE),
+                        super::Piece::Close => between(")".to_owned(), fonts::MANROPE),
+                    });
                 parts.push(
                     container(row(chips).spacing(6).wrap().vertical_spacing(6))
                         .padding(Padding::default().left(14.0).right(14.0).bottom(8.0))
@@ -403,6 +421,8 @@ fn operators<'a>(cx: Context<'_>) -> Element<'a, Msg> {
         (op::PHRASE, op::PHRASE_DOES),
         (op::PREFIX, op::PREFIX_DOES),
         (op::EXCEPT, op::EXCEPT_DOES),
+        (op::EITHER, op::EITHER_DOES),
+        (op::GROUP, op::GROUP_DOES),
         (op::PEOPLE, op::PEOPLE_DOES),
         (op::ATTACHMENT, op::ATTACHMENT_DOES),
         (op::UNREAD, op::UNREAD_DOES),

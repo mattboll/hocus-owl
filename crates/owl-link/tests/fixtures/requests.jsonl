@@ -51,6 +51,7 @@
 {"req":"set_apart_senders","account":"work","senders":["bank@example.com","doctor.example"],"id":1}
 {"req":"set_agents","on":true,"id":1}
 {"req":"set_appearance","appearance":"dark","id":1}
+{"req":"add_spelling_word","word":"Kanbo","id":1}
 {"req":"allow_images","account":"work","message":4512,"on":false,"id":1}
 {"req":"reconnect","account":"work","id":1}
 {"req":"reconnect","account":"work","app_password":"abcd efgh ijkl mnop","id":1}
@@ -71,3 +72,5 @@
 {"req":"create_draft","account":"work","reply_all":false,"to":["carol@example.net"],"cc":["dan@example.net"],"subject":"Plans","text":"","attachments":[],"id":1}
 {"req":"update_draft","account":"work","draft":12,"to":["carol@example.net"],"cc":[],"subject":"Plans, again","text":"New text.","attachments":[{"staged":7}],"id":1}
 {"req":"update_draft","account":"work","draft":12,"id":1}
+{"account":"travail","id":1,"message":4512,"req":"unsubscribe"}
+{"account":"travail","id":1,"record":7,"req":"unsubscribe_cancel"}

@@ -457,9 +457,16 @@ pruned_drafts = { one = "{count} draft", other = "{count} drafts" }
 empty = "Type a word or a filter."
 too_long = "A search holds at most {max} characters."
 too_many_parts = "A search holds at most {max} words and filters."
-or = "OR is not supported yet: every word must match."
-parentheses = "Parentheses are not supported yet: every word must match."
-braces = "Braces {{ }} are not supported yet: every word must match."
+unclosed_parenthesis = "A parenthesis is not closed."
+unclosed_brace = "A brace is not closed."
+unopened_parenthesis = "This parenthesis closes one that was never opened."
+unopened_brace = "This brace closes one that was never opened."
+alone = "{word} needs a word on each side."
+empty_group = "An empty group searches nothing: put a word in it or remove it."
+too_deep = "Groups nest at most {max} levels deep."
+in_word = "A parenthesis or a brace inside a word: put the word in quotes, such as \"f(x)\"."
+operator_in_group = "Inside a filter's group, only words, such as from:(helene OR camille)."
+and_in_braces = "Between braces, each word is one choice: AND has no place there."
 from = "from: needs a name or an address, such as from:helene or from:ateliers-vauquois.example."
 to = "to: needs a name or an address, such as to:helene."
 subject = "subject: needs a word, or words in quotes, such as subject:\"compte rendu\"."
@@ -489,7 +496,7 @@ found_in = "found in the text of {name}"
 found_text = "Found in the text of {name}:"
 excerpt = "“{excerpt}”"
 filters = "Filters are written in English; dates in words or digits, the day before the month."
-bins = "Trash and spam only with in:trash, in:spam or in:anywhere. Not yet: OR, parentheses."
+bins = "Trash and spam only with in:trash, in:spam or in:anywhere."
 
 # The operators' list, under an error or no result: what is typed, then
 # what it does.
@@ -500,6 +507,10 @@ prefix = "invo*"
 prefix_does = "the start of a word"
 except = "-word"
 except_does = "except this word (or -from:…)"
+either = "a OR b  {{a b}}"
+either_does = "one or the other"
+group = "a (b OR c)  -(a b)"
+group_does = "parentheses to group"
 people = "from: to: subject:"
 people_does = "from, to, the subject"
 attachment = "has:attachment filename:pdf"
@@ -516,6 +527,8 @@ ages_does = "7d, 2w, 6m, 1y"
 # A query's part in a chip: its operator's word, then its value.
 [search.chip]
 except = "except"
+# Between two parts either of which is enough (OR, { }).
+or = "or"
 from = "from"
 to = "to"
 subject = "subject"
@@ -721,6 +734,17 @@ text_failed = "text unreadable: its name only"
 
 # The background process's refusals, by their code (owl-daemon's code.rs),
 # for the window; a sign-in's refusal is its reason's words (sign_in).
+# Find in the open mail, Ctrl+F (gmail-misses.md, section 3.2).
+find_placeholder = "Find in this conversation"
+find_of = "{at} of {count}"
+find_none = "No results"
+find_not_copied = { one = "({n} mail not copied yet)", other = "({n} mails not copied yet)" }
+find_previous = "Previous"
+find_previous_key = "Shift+Enter"
+find_next = "Next"
+find_next_key = "Enter"
+find_close = "Close"
+
 [refusal]
 protocol = "Hocus Owl’s background process is another version: restart it."
 no_such_account = "This account is no longer in Hocus Owl."
@@ -1013,6 +1037,8 @@ bullets = "Bulleted list"
 numbers = "Numbered list"
 link = "Link"
 quote_format = "Quote"
+spell_check = "Check spelling"
+spell_add = "Add to dictionary"
 link_address = "Link address"
 link_edit = "Edit"
 link_remove = "Remove link"
@@ -1169,3 +1195,74 @@ short_unsure = "uncertain, looking in Sent"
 short_not_found = "not found in Sent"
 short_rejected = "not sent"
 short_unsure_asks = "uncertain send"
+
+# Unsubscribing (gmail-misses.md, section 1): the button of a fold, a row
+# and a mail's head, the chip of a source left, the toasts.
+[unsubscribe]
+button = "Unsubscribe"
+left = "Unsubscribed on {day}"
+left_since = { one = "Unsubscribed on {day}, {n} mail since", other = "Unsubscribed on {day}, {n} mails since" }
+one_click_held = "Unsubscribing from {title} in {s} s"
+mail_held = "Unsubscribe mail to {to} in {s} s"
+one_click_what = "Unsubscribing from {title}"
+mail_what = "Unsubscribe mail to {to}"
+done = "Unsubscribed from {title}: the sender sometimes takes a few days"
+refused = "Not unsubscribed from {title}: the sender refused (error {status})"
+failed = "No network: try again later"
+page = "Unsubscribe page opened in the browser"
+
+[print]
+button = "Print"
+key = "Ctrl+P"
+this_mail = "Print this mail"
+preparing = "Preparing to print…"
+failed = "The print could not be prepared: {why}"
+count = { one = "{n} mail", other = "{n} mails" }
+one_of = "mail {at} of {count}"
+to = "To"
+cc = "Cc"
+attachments = "Attachments"
+too_large = "it would pass 64 MB"
+engine = "the reader could not lay a mail out"
+desktop = "the desktop’s print dialog did not answer"
+
+# A calendar invitation's card above its mail (gmail-misses.md section 6.2).
+[invitation]
+request = "Invitation"
+update = "Update"
+cancel = "Cancelled"
+publish = "Event"
+reply_yes = "Reply: {who} accepts"
+reply_no = "Reply: {who} declines"
+reply_maybe = "Reply: {who} says maybe"
+reply_other = "Reply from {who}"
+hours = "{from} – {to}"
+in_zone = "{hours} in {city}"
+all_day = "all day"
+until_day = "until {day}"
+organizes = "{who} organises"
+you_and = { one = "you and {n} other", other = "you and {n} others" }
+guests = { one = "{n} guest", other = "{n} guests" }
+you = "you"
+answer_yes = "yes"
+answer_no = "no"
+answer_maybe = "maybe"
+answer_none = "no answer"
+answer_delegated = "delegated"
+you_answered = "You answered {answer}"
+you_had_answered = "You had answered {answer}"
+was_at = "before: {was}"
+replaced = "Replaced on {day}"
+cancelled_on = "Cancelled on {day}"
+see_update = "See the update"
+see_cancel = "See the cancellation"
+open_calendar = "Open in Google Calendar"
+check_sender = "Check the sender first"
+save_ics = "Save the .ics file"
+daily = { one = "Every day", other = "Every {n} days" }
+weekly = { one = "Every week", other = "Every {n} weeks" }
+monthly = { one = "Every month", other = "Every {n} months" }
+yearly = { one = "Every year", other = "Every {n} years" }
+on_days = "on {days}"
+times = { one = "{n} time", other = "{n} times" }
+repeats = "Repeats"

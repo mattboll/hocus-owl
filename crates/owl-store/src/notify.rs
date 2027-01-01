@@ -249,9 +249,10 @@ fn inbox_unread() -> Query {
         value: String::new(),
         term,
     };
-    Query {
-        parts: vec![part(Term::In(Place::Inbox)), part(Term::Is(State::Unread))],
-    }
+    Query::all(vec![
+        part(Term::In(Place::Inbox)),
+        part(Term::Is(State::Unread)),
+    ])
 }
 
 /// The conversation's messages unread in the inbox.

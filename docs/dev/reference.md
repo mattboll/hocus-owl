@@ -44,7 +44,8 @@ new crate gets its line here.
 - `owl-mime`: a raw message to what the store keeps (headers, ids, the
   text a reader sees); no I/O.
 - `owl-net`: what IMAP and SMTP share below their protocols (TLS, the
-  failed handshake, XOAUTH2); knows neither protocol.
+  failed handshake, XOAUTH2), and a small HTTP client (the window's
+  remote images, the one-click unsubscribe); knows neither mail protocol.
 - `owl-query`: the search's query language, parsed with spans; no store
   (folding and SQL are `owl-store`'s).
 - `owl-reader`: `hocus-owl-reader`, Blitz in a confined process, and the
@@ -54,6 +55,9 @@ new crate gets its line here.
   reader client, so the composer can take it.
 - `owl-secrets`: app passwords in the Secret Service and GNOME's accounts'
   tokens; no plain-file fallback, no store, no socket.
+- `owl-spell`: the composer's spell-check on the system's hunspell
+  dictionaries (fr and en, spellbook); no I/O but reading them, no
+  store.
 - `owl-smtp`: the SMTP connection, step by step, under its guard; no
   store, no message building.
 - `owl-store`: one account's store (raw files, SQLite, the journal); no
@@ -95,8 +99,11 @@ CI and every hand build; `debug_assertions` follows the profile alone.
 - Where it connects and what it trusts: `OWL_TEST_IMAP` (every account's
   IMAP server, plaintext, on this machine), `OWL_TEST_SMTP` and
   `OWL_TEST_SMTP_CERT` (every submission server, trusted by that
-  certificate), `OWL_TEST_DNS` (the DNS answers, a file), `OWL_TEST_WINDOW`
-  (the window's program the background process starts).
+  certificate), `OWL_TEST_DNS` (the DNS answers, a file), `OWL_TEST_WEB`
+  and `OWL_TEST_WEB_CERT` (the one-click unsubscribe's POST, whatever its
+  host, to that address on this machine, trusted by that DER
+  certificate), `OWL_TEST_WINDOW` (the window's program the background
+  process starts).
 - Time, in milliseconds unless said, unset in use
   (`crates/owl-daemon/src/test_timers.rs` for the first five):
   `OWL_TEST_HOLD_MS` (Envoyer's 10 s hold), `OWL_TEST_GATHER_MS` (IDLE's
@@ -970,6 +977,16 @@ Shift, AltGr or Num Lock. With Ctrl held, the press carries the text xkb
 gives: a control character for a letter, the comma itself for `,`, which
 a focused field types. The window reads every key in one place,
 `Stroke::of` (`app/keys.rs`).
+
+Printing (gmail-misses.md section 4) goes through the desktop's Print
+portal only. Tests never reach the session's: `owl_bench::FakePrint`
+owns the portal's name on the bench's private bus (so not beside
+`FakePortal`), answers `PreparePrint` at once (`Dialog::Print`: A4 and
+`PRINT_TOKEN`; `Dialog::Cancel`), and keeps what `Print` is handed
+(`printed()`); the window reaches it with `Desktop.portal` set to that
+bus (`reader::scene_printing`). The window's `printing::`; the reader's
+`printing::` makes the PDF itself. The S59 shots write the PDF handed
+over as `s59-printed.pdf`. Printing for real on GNOME is done by hand.
 
 ## Motion
 

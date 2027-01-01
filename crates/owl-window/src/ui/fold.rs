@@ -8,7 +8,7 @@
 //! thousands of mails builds only those on screen.
 
 use iced::widget::{Space, button, column, container, row};
-use iced::{Alignment, Element, Length, Padding};
+use iced::{Alignment, Border, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
@@ -22,6 +22,8 @@ use crate::ui::text;
 const HEAD: f32 = 54.0;
 /// The head's face lines up with the rows' (8 + the checkbox's 18 + 9).
 const HEAD_LEFT: f32 = 35.0;
+/// The square avatar's side.
+const FACE: f32 = 30.0;
 /// A mail's line (`.fi{min-height:32px}`).
 pub const MAIL: f32 = 32.0;
 /// The mails' guide, its place and width (`.fitems{margin-left:49px;
@@ -35,6 +37,15 @@ const RIGHT: f32 = 14.0;
 pub const HEAD_CLOSED: f32 = HEAD;
 /// Opened: the hairline goes under its last mail.
 pub const HEAD_OPEN: f32 = HEAD;
+/// Under its lines, "Désabonné le…" when its source was left (`.us15l`):
+/// the chip's 19 px and its room.
+pub const LEFT_LINE: f32 = 22.0;
+
+/// The head's height: `left`, its source was left.
+pub fn head_height(open: bool, left: bool) -> f32 {
+    let head = if open { HEAD_OPEN } else { HEAD_CLOSED };
+    if left { head + LEFT_LINE } else { head }
+}
 /// The fold's end under its mails: its hairline.
 pub const END: f32 = 1.0;
 
@@ -50,6 +61,11 @@ pub struct Head<Message> {
     cursor: bool,
     on_press: Option<Message>,
     archive: Option<(String, Message)>,
+    /// "Se désabonner" (gmail-misses.md section 1.2): the list gives it
+    /// on hover, on the focused head and on the open one.
+    unsubscribe: Option<(String, Message)>,
+    /// "Désabonné le…", and whether its mail keeps coming (`.us15d.more`).
+    left: Option<(String, bool)>,
     /// Archived, leaving: its button in the account's colour
     /// (`.fold.leaving .fh .btn`).
     leaving: bool,
@@ -71,6 +87,8 @@ pub fn fold_head<Message>(
         cursor: false,
         on_press: None,
         archive: None,
+        unsubscribe: None,
+        left: None,
         leaving: false,
     }
 }
@@ -79,6 +97,18 @@ impl<Message> Head<Message> {
     /// Its button before the chevron (`.fa .btn`): every mail it lists.
     pub fn archive(mut self, words: impl Into<String>, message: Message) -> Self {
         self.archive = Some((words.into(), message));
+        self
+    }
+
+    /// "Se désabonner" at the line's end, before "Ranger".
+    pub fn unsubscribe(mut self, words: impl Into<String>, message: Message) -> Self {
+        self.unsubscribe = Some((words.into(), message));
+        self
+    }
+
+    /// "Désabonné le…" under its lines; `more`, its mail keeps coming.
+    pub fn left(mut self, words: impl Into<String>, more: bool) -> Self {
+        self.left = Some((words.into(), more));
         self
     }
 
@@ -111,12 +141,52 @@ impl<Message> Head<Message> {
     }
 
     pub fn height(&self) -> f32 {
-        if self.open { HEAD_OPEN } else { HEAD_CLOSED }
+        head_height(self.open, self.left.is_some())
     }
+}
+
+/// A source left: "Désabonné le 14 nov., 2 mails depuis" (`.us15d`), in
+/// the alarm's colours while its mail keeps coming.
+pub fn left_chip<'a, Message: 'a>(look: Look, words: String, more: bool) -> Element<'a, Message> {
+    let t = look.t;
+    let (ground, ink) = if more {
+        (t.stuck_bg, t.stuck_t)
+    } else {
+        (t.soft, t.text2)
+    };
+    container(
+        row![
+            icon(Icon::Unsubscribe, 13.0, ink),
+            text(words)
+                .size(11.5)
+                .font(fonts::MANROPE_EXTRABOLD)
+                .color(ink),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center),
+    )
+    .padding(Padding {
+        top: 1.0,
+        right: 9.0,
+        bottom: 1.0,
+        left: 6.0,
+    })
+    .style(move |_| container::Style {
+        background: Some(ground.into()),
+        border: Border::default().rounded(10.0),
+        ..container::Style::default()
+    })
+    .into()
 }
 
 impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
     fn from(h: Head<Message>) -> Self {
+        head(h)
+    }
+}
+
+fn head<'a, Message: Clone + 'a>(h: Head<Message>) -> Element<'a, Message> {
+    {
         let look = h.look;
         let t = look.t;
         let height = h.height();
@@ -150,6 +220,14 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
             Icon::Chevron
         };
         let mut tail = row![].spacing(4).align_y(Alignment::Center);
+        if let Some((words, message)) = h.unsubscribe {
+            tail = tail.push(
+                crate::ui::button(look, words)
+                    .small()
+                    .icon(Icon::Unsubscribe)
+                    .on_press(message),
+            );
+        }
         if let Some((words, message)) = h.archive {
             let button = crate::ui::button(look, words)
                 .small()
@@ -162,6 +240,16 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
         let content = row![face, lines, tail]
             .spacing(9)
             .align_y(Alignment::Center);
+        let content: Element<'a, Message> = match h.left {
+            // Under the lines, from the title's edge (`.us15l`).
+            Some((words, more)) => column![
+                content,
+                row![Space::new().width(FACE + 9.0), left_chip(look, words, more)],
+            ]
+            .spacing(2)
+            .into(),
+            None => content.into(),
+        };
         let cursor = h.cursor;
         let mut head = button(content)
             .padding(Padding {
@@ -171,7 +259,7 @@ impl<'a, Message: Clone + 'a> From<Head<Message>> for Element<'a, Message> {
                 left: HEAD_LEFT,
             })
             .width(Length::Fill)
-            .height(HEAD)
+            .height(height)
             .style(move |_, status| button::Style {
                 background: marks::ground(look, cursor, status),
                 ..button::Style::default()

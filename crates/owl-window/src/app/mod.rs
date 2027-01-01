@@ -11,8 +11,10 @@ mod described;
 mod keys;
 mod linked;
 mod moving;
+mod printing;
 mod signing;
 mod triaging;
+mod unsubscribing;
 mod upgrading;
 mod view;
 mod writing;
@@ -47,7 +49,8 @@ use crate::theme::{Accent, Look, Scheme};
 use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
 pub use keys::{GO_WAIT, Go};
-use keys::{Map, chooser_key, escape_from_field};
+use keys::{Map, chooser_key, escape_from_field, escape_from_find};
+pub use unsubscribing::Msg as UnsubscribeMsg;
 pub use upgrading::Asked;
 use upgrading::Upgrade;
 
@@ -195,6 +198,10 @@ pub enum Message {
     A11y(A11yMsg),
     /// Triage: its keys, its gestures' answers, the toast.
     Triage(crate::triage::Msg),
+    /// "Se désabonner": the press, the hold, how it ended.
+    Unsubscribe(unsubscribing::Msg),
+    /// "Imprimer" (gmail-misses.md section 4.2).
+    Print(printing::Msg),
     /// The composer's: opened with [`composer::Msg::Open`].
     Composer(composer::Msg),
     /// Brouillons, the outbox's bars, Boîte d'envoi.
@@ -288,6 +295,8 @@ pub struct Window {
     describes: bool,
     accessible: Option<Accessible>,
     triage: triaging::Triaging,
+    unsubscribing: unsubscribing::Unsubscribing,
+    printing: printing::Printing,
     composing: Composing,
     sending: Sending,
     /// The window has the keyboard.
@@ -377,6 +386,8 @@ impl Window {
             describes: false,
             accessible: None,
             triage: triaging::Triaging::default(),
+            unsubscribing: unsubscribing::Unsubscribing::default(),
+            printing: printing::Printing::default(),
             composing: Composing::default(),
             sending: Sending::default(),
             focused: false,
@@ -406,7 +417,8 @@ impl Window {
         if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
             window.sending.put_first(account.clone(), entry.0);
         }
-        (window, Task::none())
+        let probe = window.print_probe();
+        (window, probe)
     }
 
     /// The window offered to screen readers, on the session's
@@ -544,6 +556,8 @@ impl Window {
             None
         } else if self.composing.is_open() {
             Some(Map::BesideComposer)
+        } else if self.reader.finding() {
+            Some(Map::Finding)
         } else {
             Some(Map::Alone)
         }
@@ -608,6 +622,8 @@ impl Window {
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
+            } else if self.reader.finding() {
+                all.push(iced::event::listen_with(escape_from_find));
             } else if self.search.is_shown() {
                 all.push(iced::event::listen_with(escape_from_field));
             }
@@ -679,6 +695,8 @@ impl Window {
                 self.signature_read(account, address, kept)
             }
             Message::Sending(msg) => self.on_sending(msg),
+            Message::Unsubscribe(msg) => self.on_unsubscribe(msg),
+            Message::Print(msg) => self.on_print(msg),
             // A sheet open takes the keyboard.
             Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
             Message::Write(write) => {
@@ -834,6 +852,35 @@ impl Window {
                 None => Task::none(),
             },
             Message::List(list::Message::ArchiveFold(source)) => self.archive_fold(&source),
+            Message::List(list::Message::Unsubscribe(message, way)) => {
+                match self.list.account().cloned() {
+                    Some(account) => self.on_unsubscribe(unsubscribing::Msg::Ask {
+                        account,
+                        message,
+                        way,
+                    }),
+                    None => Task::none(),
+                }
+            }
+            Message::Reader(reader::Msg::OpenReplaced(conversation, message)) => {
+                self.list.open_elsewhere(list::Opened {
+                    conversation,
+                    message,
+                    named: true,
+                });
+                self.follow_list()
+            }
+            Message::Reader(reader::Msg::Unsubscribe(message, way)) => {
+                match self.reader.shown().map(|s| s.account.clone()) {
+                    Some(account) => self.on_unsubscribe(unsubscribing::Msg::Ask {
+                        account,
+                        message,
+                        way,
+                    }),
+                    None => Task::none(),
+                }
+            }
+
             // The reader's sheet or popover first: Escape closes it.
             Message::List(list::Message::Key(list::Key::Back)) if self.reader.modal() => {
                 self.reader_update(reader::Msg::Key(reader::Key::Close))
@@ -872,6 +919,8 @@ impl Window {
             }
             Message::List(message) => self.list.update(message).map(Message::List),
             Message::Reader(reader::Msg::Act(act)) => self.act_on_open(act),
+            Message::Reader(reader::Msg::Print(which)) => self.print(which),
+            Message::Reader(reader::Msg::Printed { job, pdf }) => self.printed(job, pdf),
             Message::Reader(reader::Msg::Refused { retry, record }) => {
                 self.refused_choice(retry, record)
             }
@@ -1376,6 +1425,8 @@ impl Window {
                 .and_then(|shown| self.sending.going_in(&shown.account, shown.conversation)),
             still: self.still(),
             unasked: self.unasked().is_some(),
+            unsubscribing: self.unsubscribing.held_of(&reading.id),
+            print: self.can_print(),
         }
     }
 
@@ -1392,9 +1443,13 @@ impl Window {
     pub fn offers(&self, account: &AccountId) -> crate::triage::Offers {
         use crate::triage::Offers;
         let gmail = self.is_gmail(account);
-        match self.sidebar.counts(account) {
+        let offers = match self.sidebar.counts(account) {
             Some(counts) => Offers::of(counts.moves, gmail || counts.trash, counts.junk),
             None => Offers::ALL,
+        };
+        Offers {
+            unsubscribe: self.writes(account),
+            ..offers
         }
     }
 

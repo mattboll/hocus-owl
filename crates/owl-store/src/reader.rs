@@ -24,7 +24,7 @@ const BUSY: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub struct Reader {
     dir: PathBuf,
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
 impl Reader {

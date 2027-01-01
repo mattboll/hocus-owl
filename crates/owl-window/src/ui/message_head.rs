@@ -4,7 +4,7 @@
 //! it has attachments. A folded head opens its message when pressed.
 
 use iced::widget::{Space, button, column, container, row, stack};
-use iced::{Alignment, Element, Length, Padding};
+use iced::{Alignment, Border, Element, Length, Padding};
 
 use crate::fonts;
 use crate::theme::Look;
@@ -31,6 +31,13 @@ pub struct MessageHead<Message> {
     /// account's colour at its left edge.
     marked: bool,
     on_press: Option<Message>,
+    /// After the address: "Désabonné le…" (and whether its mail keeps
+    /// coming), then "Se désabonner" (gmail-misses.md section 1.2).
+    left: Option<(String, bool)>,
+    unsubscribe: Option<(String, Message)>,
+    /// The printer after the date, always there on an open mail
+    /// (gmail-misses.md section 4.2, the mockup's S59): its tip's words.
+    print: Option<(String, Message)>,
 }
 
 /// An open message's head.
@@ -51,10 +58,31 @@ pub fn message_head<Message>(
         folded: None,
         marked: false,
         on_press: None,
+        left: None,
+        unsubscribe: None,
+        print: None,
     }
 }
 
 impl<Message> MessageHead<Message> {
+    /// "Se désabonner" next to the sender, as Gmail places it (`.us15r`).
+    pub fn unsubscribe(mut self, words: impl Into<String>, message: Message) -> Self {
+        self.unsubscribe = Some((words.into(), message));
+        self
+    }
+
+    /// "Imprimer ce mail": the printer after the date.
+    pub fn print(mut self, words: impl Into<String>, message: Message) -> Self {
+        self.print = Some((words.into(), message));
+        self
+    }
+
+    /// "Désabonné le…" next to the sender; `more`, its mail keeps coming.
+    pub fn left(mut self, words: impl Into<String>, more: bool) -> Self {
+        self.left = Some((words.into(), more));
+        self
+    }
+
     /// The account's owner wrote it: the avatar on the account's colour.
     pub fn me(mut self) -> Self {
         self.me = true;
@@ -148,24 +176,53 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                 ]
                 .spacing(6)
                 .align_y(Alignment::End);
+                let aside = h.unsubscribe.is_some();
                 if !h.address.is_empty() {
-                    who = who.push(
-                        text(h.address)
-                            .size(12.0)
-                            .font(fonts::MANROPE)
-                            .color(t.faint)
-                            .width(Length::Fill),
-                    );
+                    let address = text(h.address)
+                        .size(12.0)
+                        .font(fonts::MANROPE)
+                        .color(t.faint);
+                    who = who.push(if aside {
+                        address
+                    } else {
+                        address.width(Length::Fill)
+                    });
                 }
-                let head = row![
-                    face,
-                    column![who, text(h.to).size(12.5).color(t.dim).width(Length::Fill)]
-                        .width(Length::Fill),
-                    text(h.date).size(12.0).color(t.faint),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .padding(Padding::from([10.0, 0.0]));
+                if let Some((words, message)) = h.unsubscribe {
+                    who = who.push(row![Space::new().width(4.0), pill(h.look, words, message)]);
+                }
+                // "Désabonné le…" on the second line: the sender's keeps
+                // its name, its address and "Se désabonner".
+                let to_line: Element<'a, Message> = match h.left {
+                    Some((words, more)) => row![
+                        text(h.to).size(12.5).color(t.dim),
+                        crate::ui::fold::left_chip(h.look, words, more),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                    .into(),
+                    None => text(h.to)
+                        .size(12.5)
+                        .color(t.dim)
+                        .width(Length::Fill)
+                        .into(),
+                };
+                let mut end = row![text(h.date).size(12.0).color(t.faint)]
+                    .spacing(4)
+                    .align_y(Alignment::Center);
+                if let Some((words, message)) = h.print {
+                    end = end.push(crate::ui::tool(
+                        h.look,
+                        crate::ui::Icon::Print,
+                        24.0,
+                        crate::ui::hint(words),
+                        message,
+                    ));
+                }
+                let head = row![face, column![who, to_line].width(Length::Fill), end]
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                    .padding(Padding::from([10.0, 0.0]));
                 if h.marked {
                     // A layer over the head: it takes the head's height.
                     let acc = h.look.accent.acc;
@@ -205,4 +262,50 @@ pub const INDENT: f32 = 44.0;
 /// A spacer of the indent's width.
 pub fn indent<'a, Message: 'a>() -> Element<'a, Message> {
     Space::new().width(INDENT).into()
+}
+
+/// "Se désabonner" beside the sender (`.us15r`): a pill in the account's
+/// colours, filled on hover.
+fn pill<'a, Message: Clone + 'a>(
+    look: Look,
+    words: String,
+    message: Message,
+) -> Element<'a, Message> {
+    let accent = look.accent;
+    let on_acc = look.t.on_acc;
+    let face = move |ink| {
+        row![
+            icon(Icon::Unsubscribe, 14.0, ink),
+            text(words.clone())
+                .size(12.0)
+                .font(fonts::MANROPE_EXTRABOLD)
+                .color(ink),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center)
+    };
+    let hovered = face(on_acc);
+    let plain = face(accent.text);
+    let body = |content| {
+        button(content)
+            .padding(Padding {
+                top: 1.0,
+                right: 10.0,
+                bottom: 1.0,
+                left: 7.0,
+            })
+            .on_press(message.clone())
+            .style(move |_, status| {
+                let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(if lit { accent.acc } else { accent.bg }.into()),
+                    border: Border::default()
+                        .rounded(999.0)
+                        .width(if lit { 0.0 } else { 1.5 })
+                        .color(accent.line),
+                    ..button::Style::default()
+                }
+            })
+    };
+    iced::widget::hover(body(plain), body(hovered))
 }

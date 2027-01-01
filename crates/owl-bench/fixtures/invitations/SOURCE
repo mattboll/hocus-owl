@@ -1,0 +1,13 @@
+Written by hocus-owl's maintainers for calendar invitations (issue #270,
+gmail-misses.md section 6.5, CONT-28), invented after the shapes Outlook
+and Google send. inbox-inv-01-outlook: a REQUEST as the third
+alternative, no charset, a Windows zone name with its VTIMEZONE.
+inbox-inv-02-google: a REQUEST inline plus Google's invite.ics, an IANA
+zone, the user accepted. inbox-inv-03-update: the same UID, a higher
+SEQUENCE, half an hour later. inbox-inv-04-cancel: a CANCEL.
+inbox-inv-05-reply: a REPLY, the attendee accepts. inbox-inv-06-publish: a
+PUBLISH in New York's zone. inbox-inv-07-weekly: a weekly recurrence with
+an EXDATE and one instance moved (RECURRENCE-ID). inbox-inv-08-all-day: an
+all-day event over two days. inbox-inv-09-broken: an ICS cut short, with
+no UID: no card, the part stays an attachment.
+Addresses in example.com and .example only. Lines end in CRLF.

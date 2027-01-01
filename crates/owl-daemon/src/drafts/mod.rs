@@ -13,7 +13,7 @@ use owl_compose::{Answer as Reply, Limits, Mailbox, Me, Original, Stamp};
 use owl_config::Provider;
 use owl_link::{
     DiscardAnswer, DraftAnswer, DraftFieldsLine, DraftFile, DraftSavedAnswer, OutboxAction,
-    OutboxAnswer, Peer, Problem, SendAnswer, Speaker, UndoAnswer,
+    OutboxAnswer, Peer, Problem, SendAnswer, UndoAnswer,
 };
 use owl_store::{
     Audience, Draft, DraftAttachmentId, DraftError, DraftFields, DraftRef, NewDraft, NewSend, Pace,
@@ -58,10 +58,7 @@ fn not_an_agent(peer: &Peer) -> Result<(), Problem> {
 
 /// The window's alone: the CLI and agents neither send nor discard.
 fn the_window(peer: &Peer, words: &str) -> Result<(), Problem> {
-    match peer.hello().speaker {
-        Speaker::Window => Ok(()),
-        Speaker::Cli | Speaker::Mcp { .. } => Err(Problem::new(code::NOT_ALLOWED, words)),
-    }
+    crate::daemon::only_the_window(peer, words)
 }
 
 /// What a draft's request needs of the account, from the configuration:
@@ -1320,6 +1317,89 @@ pub(crate) async fn undo_held(writer: &Writer, name: &str) -> Result<Option<Undo
             conversations: 0,
         }
     }))
+}
+/// Unsubscribing by mail (gmail-misses.md section 1.2): a new message to
+/// the list's address with its `mailto:` subject and body only, no
+/// signature, held in the outbox as any send (the user's gesture, needs
+/// §6.4), from the offered address `message` was written to, as a reply
+/// would be (richer-writing.md section 3.2), else the account's default.
+/// `record` is the unsubscribing's, which names the entry.
+pub(crate) async fn unsubscribe_by_mail(
+    daemon: &Arc<Daemon>,
+    id: &AccountId,
+    message: LocalId,
+    record: i64,
+    to: String,
+    subject: Option<String>,
+    body: Option<String>,
+) -> Result<OutboxId, Problem> {
+    let account = account(daemon, id)?;
+    if !account.submits {
+        return Err(Problem::new(
+            code::NO_SMTP,
+            format!(
+                "{} has no server to send mail through: set it in its settings.",
+                account.name
+            ),
+        ));
+    }
+    let lang = crate::gestures::account_lang(&account.writer).await;
+    let (name, from, provider) = (account.name.clone(), account.from.clone(), account.provider);
+    let offered = account.offered.clone();
+    on_store(&account, move |store| {
+        let from = received_from(store, message, &offered).map_or(from, as_person);
+        let draft = NewDraft {
+            mode: DraftMode::New,
+            conversation: None,
+            answered: None,
+            from,
+            fields: DraftFields {
+                to: vec![owl_store::Person {
+                    name: None,
+                    address: to,
+                }],
+                subject: subject.unwrap_or_default(),
+                text: body.unwrap_or_default(),
+                signed: false,
+                formats: None,
+                ..DraftFields::default()
+            },
+            in_reply_to: None,
+            references: Vec::new(),
+        };
+        let created = store
+            .create_draft(
+                &owl_store::Who::user(),
+                &draft,
+                &user_rights(&name),
+                &mut Pace::new(),
+                Instant::now(),
+            )
+            .map_err(|e| problem(&name, e))?;
+        let entry = enqueue(store, &name, provider, created.draft, lang, &Plain(None))?;
+        store
+            .unsubscribe_by_entry(record, entry.0)
+            .map_err(|e| store_problem(&name, e))?;
+        Ok(entry)
+    })
+    .await
+}
+
+/// The offered address `message` was written to, as a reply picks it;
+/// `None` when it names none or cannot be read.
+fn received_from(
+    store: &mut Store,
+    message: LocalId,
+    offered: &[owl_config::SendingAs],
+) -> Option<owl_config::SendingAs> {
+    let (raw, internal_date) = store.original(message).ok()?;
+    let original = Original {
+        raw: &raw,
+        internal_date,
+    };
+    let addresses: Vec<String> = offered.iter().map(|o| o.address.clone()).collect();
+    let at = owl_compose::received_at(&original, &addresses)?;
+    offered.iter().find(|o| o.address == at).cloned()
 }
 
 #[cfg(test)]

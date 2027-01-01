@@ -80,6 +80,11 @@ impl Reader {
             apart
         });
         reader = reader.child(tools);
+        if let Some(find) = self.find_described(lang, acts) {
+            reader = reader.child(find);
+            // The field holds the keyboard while it is open.
+            focus = Some("reader:find".to_owned());
+        }
 
         // "Pas pour les agents"'s choices, while they show.
         if self.popover {
@@ -295,6 +300,7 @@ impl Reader {
                 });
             }
         }
+        message = message.children(self.invitations_described(cx, mail, acts));
         message = message.child(self.body_described(cx, mail, acts, subtrees, focus));
         if !mail.read.attachments.is_empty() && !mail.read.headers_only {
             message = message.children(attachments_described(lang, mail, acts));

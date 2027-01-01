@@ -26,6 +26,8 @@ pub enum Icon {
     Chevron,
     /// Points down: an open fold.
     ChevronDown,
+    /// The find's previous place.
+    ChevronUp,
     /// A paper clip: a folded message's attachments.
     Clip,
     /// A picture: the remote images' line.
@@ -51,6 +53,8 @@ pub enum Icon {
     Archive,
     /// Plus tard; a gesture waiting.
     Clock,
+    /// A printer: "Imprimer" (gmail-misses.md section 4.2).
+    Print,
     /// An envelope with a dot: "Non lu".
     Unread,
     /// Back along an arrow: "Annuler".
@@ -77,9 +81,17 @@ pub enum Icon {
     Spam,
     /// A bin with its lid: Corbeille, the place.
     Trash,
+    /// An envelope crossed out (the mockup's `unsub`): "Se désabonner".
+    Unsubscribe,
+    /// A map's pin (the mockup's `pin`): an invitation's place.
+    Pin,
+    /// Two heads (the mockup's `people`): an invitation's guests.
+    People,
+    /// An arrow down to a line (the mockup's `dl`): a file to save.
+    Download,
 }
 
-const ICONS: usize = 40;
+const ICONS: usize = 46;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -95,6 +107,7 @@ impl Icon {
         Icon::SpinQuarter,
         Icon::Chevron,
         Icon::ChevronDown,
+        Icon::ChevronUp,
         Icon::Clip,
         Icon::Image,
         Icon::List,
@@ -110,6 +123,7 @@ impl Icon {
         Icon::Play,
         Icon::Archive,
         Icon::Clock,
+        Icon::Print,
         Icon::Unread,
         Icon::Undo,
         Icon::Tick,
@@ -123,6 +137,10 @@ impl Icon {
         Icon::Quote,
         Icon::Spam,
         Icon::Trash,
+        Icon::Unsubscribe,
+        Icon::Pin,
+        Icon::People,
+        Icon::Download,
     ];
 
     /// Its paths and its stroke's width, as the mockup draws it.
@@ -151,6 +169,22 @@ impl Icon {
                 r#"<path d="M4.5 6.5h15M9.5 6.5V4.9a1.4 1.4 0 0 1 1.4-1.4h2.2a1.4 1.4 0 0 1 1.4 1.4v1.6"/><path d="M6.3 6.5l.9 12.1a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.9-12.1M10 10.5v6M14 10.5v6"/>"#,
                 1.7,
             ),
+            Icon::Pin => (
+                r#"<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>"#,
+                1.7,
+            ),
+            Icon::People => (
+                r#"<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.6c2.4.2 4 1.7 4.5 4.4"/>"#,
+                1.7,
+            ),
+            Icon::Download => (
+                r#"<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>"#,
+                1.7,
+            ),
+            Icon::Unsubscribe => (
+                r#"<rect x="3" y="5.5" width="14" height="11" rx="2"/><path d="M3.5 7l6.5 4.5L16.5 7"/><circle cx="18" cy="17" r="4"/><path d="M15.8 19.2l4.4-4.4"/>"#,
+                1.7,
+            ),
             Icon::Shield => (
                 r#"<path d="M12 3.5l7.5 3v5.5c0 4.4-3.2 7.6-7.5 8.5-4.3-.9-7.5-4.1-7.5-8.5V6.5z"/><path d="M12 8.5v4M12 15.5v.3"/>"#,
                 1.9,
@@ -164,6 +198,7 @@ impl Icon {
             Icon::SpinQuarter => (r#"<path d="M4.72 4.72A10.3 10.3 0 0 1 19.28 4.72"/>"#, 3.4),
             Icon::Chevron => (r#"<path d="M9 6l6 6-6 6"/>"#, 2.0),
             Icon::ChevronDown => (r#"<path d="M6 9l6 6 6-6"/>"#, 2.0),
+            Icon::ChevronUp => (r#"<path d="M6 15l6-6 6 6"/>"#, 2.0),
             Icon::Clip => (
                 r#"<path d="M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/>"#,
                 1.7,
@@ -209,6 +244,10 @@ impl Icon {
             Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
             Icon::Archive => (
                 r#"<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9M10 12.5h4"/>"#,
+                1.7,
+            ),
+            Icon::Print => (
+                r#"<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14.5h10v6H7z"/>"#,
                 1.7,
             ),
             Icon::Clock => (

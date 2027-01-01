@@ -1,0 +1,64 @@
+From: Claire Dumas <claire.dumas@ondine.example>
+To: Alex Martin <alex.martin@ondine.example>
+Subject: Invitation : Revue de sprint 48, jeu. 3 déc. 14:00
+Date: Thu, 26 Nov 2026 07:40:00 +0100
+Message-ID: <inv-01@ondine.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La démo de l'export, puis les tickets du sprint 49. Apportez vos questions.
+
+Claire
+--alt
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+<p>La démo de l'export, puis les tickets du sprint 49. Apportez vos questions.
+
+Claire</p>
+--alt
+Content-Type: text/calendar; method=REQUEST
+Content-Transfer-Encoding: 8bit
+
+BEGIN:VCALENDAR
+PRODID:-//Example//Calendar 1.0//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VTIMEZONE
+TZID:Romance Standard Time
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:revue-48@ondine.example
+SEQUENCE:0
+DTSTAMP:20261125T090000Z
+DTSTART;TZID=Romance Standard Time:20261203T140000
+DTEND;TZID=Romance Standard Time:20261203T150000
+SUMMARY:Revue de sprint 48
+LOCATION:Salle Rhône\, https://meet.example.com/kdr-wxyz-pqa
+ORGANIZER;CN=Claire Dumas:mailto:claire.dumas@ondine.example
+ATTENDEE;CN=Claire Dumas;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:claire.dumas@ondine.example
+ATTENDEE;CN=Alex Martin;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:alex.martin@ondine.example
+ATTENDEE;CN=Malik Benali;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:malik.benali@ondine.example
+ATTENDEE;CN=Inès Caron;PARTSTAT=TENTATIVE;ROLE=REQ-PARTICIPANT:mailto:ines.caron@ondine.example
+ATTENDEE;CN=Sophie Garnier;PARTSTAT=ACCEPTED;ROLE=REQ-PARTICIPANT:mailto:sophie.garnier@ondine.example
+ATTENDEE;CN=Ninon Roy;PARTSTAT=DECLINED;ROLE=REQ-PARTICIPANT:mailto:ninon.roy@ondine.example
+ATTENDEE;CN=Thomas Vidal;PARTSTAT=NEEDS-ACTION;ROLE=REQ-PARTICIPANT:mailto:thomas.vidal@ondine.example
+END:VEVENT
+END:VCALENDAR
+--alt--

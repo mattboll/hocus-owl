@@ -833,6 +833,7 @@ pub fn accounts(colour: &str) -> Event {
     Event::Accounts(AccountsAnswer {
         agents_on: true,
         appearance: None,
+        spelling: Vec::new(),
         accounts: vec![
             AccountRights {
                 agents_read: AgentsRead::AllButSetApart,
@@ -1163,10 +1164,16 @@ impl owl_link::Handler for Fake {
                 })
             }
             Request::Gesture(GestureRequest::Retry { .. })
-            | Request::Gesture(GestureRequest::Drop { .. }) => {
+            | Request::Gesture(GestureRequest::Drop { .. })
+            | Request::Gesture(GestureRequest::UnsubscribeCancel { .. }) => {
                 Ok(serde_json::json!({ "words": "done" }))
             }
-            Request::Window(WindowRequest::WindowState { .. }) => {
+            // Held a fifth of a second: the tests wait that long.
+            Request::Gesture(GestureRequest::Unsubscribe { .. }) => Ok(serde_json::json!({
+                "record": 7, "way": "one_click", "title": "GitLab", "hold_ms": 200
+            })),
+            Request::Window(WindowRequest::WindowState { .. })
+            | Request::Settings(owl_link::SettingsRequest::AddSpellingWord { .. }) => {
                 Ok(serde_json::json!({ "words": "Noted." }))
             }
             _ => return std::future::ready(Err(Problem::new("other", "not the fake's"))),
@@ -1239,8 +1246,23 @@ impl FakeDaemon {
             .collect()
     }
 
+    /// The words added to the spell-check's dictionary, in order.
+    pub fn spelling(&self) -> Vec<String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|r| match r {
+                Request::Settings(owl_link::SettingsRequest::AddSpellingWord { word }) => {
+                    Some(word.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The gestures' requests asked, in order: gestures, openings,
-    /// Annuler, "Réessayer" and "Laisser".
+    /// Annuler, "Réessayer" and "Laisser", "Se désabonner" and its Annuler.
     pub fn gestures(&self) -> Vec<Request> {
         self.asked
             .lock()
@@ -1254,6 +1276,8 @@ impl FakeDaemon {
                         | Request::Gesture(GestureRequest::Undo { .. })
                         | Request::Gesture(GestureRequest::Retry { .. })
                         | Request::Gesture(GestureRequest::Drop { .. })
+                        | Request::Gesture(GestureRequest::Unsubscribe { .. })
+                        | Request::Gesture(GestureRequest::UnsubscribeCancel { .. })
                 )
             })
             .cloned()

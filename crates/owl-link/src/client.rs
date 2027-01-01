@@ -249,6 +249,32 @@ impl Client {
         .await
     }
 
+    /// "Se désabonner" (gmail-misses.md section 1.3): the window's alone.
+    pub async fn unsubscribe(
+        &self,
+        account: AccountId,
+        message: owl_types::LocalId,
+    ) -> Result<crate::UnsubscribeAnswer, CallError> {
+        self.typed(Request::Gesture(GestureRequest::Unsubscribe {
+            account,
+            message,
+        }))
+        .await
+    }
+
+    /// Annuler on an unsubscribing still held.
+    pub async fn unsubscribe_cancel(
+        &self,
+        account: AccountId,
+        record: i64,
+    ) -> Result<DoneAnswer, CallError> {
+        self.typed(Request::Gesture(GestureRequest::UnsubscribeCancel {
+            account,
+            record,
+        }))
+        .await
+    }
+
     /// "Réessayer" on a refused record.
     pub async fn retry(&self, account: AccountId, record: i64) -> Result<DoneAnswer, CallError> {
         self.typed(Request::Gesture(GestureRequest::Retry { account, record }))

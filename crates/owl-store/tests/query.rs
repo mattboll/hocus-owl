@@ -294,7 +294,7 @@ fn each_operator_and_its_negation() {
     // Trash and spam left out unless asked for; drafts unless `in:drafts`
     // asks (writing.md, section 4).
     let everything = store
-        .query(&Query { parts: Vec::new() }, &Audience::User, 200, None)
+        .query(&Query::all(Vec::new()), &Audience::User, 200, None)
         .unwrap();
     let universe: BTreeSet<i64> = everything.page.iter().map(|c| c.newest.0).collect();
     assert_eq!(universe, set(&[1, 2, 3, 4, 5]));
@@ -398,6 +398,86 @@ fn every_part_must_match_the_same_message() {
     );
     let results = search(&store, "merci", &Audience::User);
     assert_eq!((results.page[0].messages, results.page[0].matching), (2, 1));
+}
+
+/// The mails of `owl-sync`'s `gmail::search::`, each its own
+/// conversation: `t1` and `t2` (7, 8) in the Trash.
+fn seed_groups(store: &mut Store) {
+    gmail_mailboxes(store);
+    let mails = [
+        (1, "alpha bravo", ALL_MAIL, true),
+        (2, "alpha charlie", ALL_MAIL, true),
+        (3, "charlie", ALL_MAIL, false),
+        (4, "bravo", ALL_MAIL, true),
+        (5, "alpha", ALL_MAIL, false),
+        (6, "yankee", ALL_MAIL, true),
+        (7, "xray yankee", TRASH, true),
+        (8, "yankee", TRASH, true),
+    ];
+    for (n, text, mailbox, seen) in mails {
+        put(
+            store,
+            &Mail {
+                n,
+                text: text.to_owned(),
+                mailbox,
+                seen,
+                ..Mail::default()
+            },
+        );
+    }
+}
+
+/// `a b OR c` is `a (b OR c)`, as Gmail answered `X-GM-RAW` on the test
+/// account on 2026-12-29 (`owl-sync`'s `gmail::search::`), with the same
+/// mails: these are its answers.
+#[test]
+fn or_binds_as_gmail_answered() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    seed_groups(&mut store);
+    let measured: &[(&str, &[i64])] = &[
+        ("alpha bravo OR charlie", &[1, 2]),
+        ("alpha (bravo OR charlie)", &[1, 2]),
+        ("(alpha bravo) OR charlie", &[1, 2, 3]),
+        ("bravo OR charlie alpha", &[1, 2]),
+        ("alpha AND bravo OR charlie", &[1, 2]),
+        ("alpha bravo or charlie", &[]),
+        ("alpha -(bravo OR charlie)", &[5]),
+        ("yankee", &[6]),
+    ];
+    for (input, expected) in measured {
+        assert_eq!(found(&store, input), set(expected), "{input}");
+    }
+    // Braces, negated groups, and an OR across FTS5 and the rest.
+    let ours: &[(&str, &[i64])] = &[
+        ("{bravo charlie}", &[1, 2, 3, 4]),
+        ("{bravo charlie} alpha", &[1, 2]),
+        ("alpha -{bravo charlie}", &[5]),
+        ("alpha -(alpha bravo)", &[2, 5]),
+        ("alpha (is:unread OR bravo)", &[1, 5]),
+        ("is:unread OR bravo", &[1, 3, 4, 5]),
+        ("-(is:unread OR bravo) {alpha charlie}", &[2]),
+        ("(alpha OR bravo) (bravo OR charlie)", &[1, 2, 4]),
+        ("alpha OR (bravo -alpha)", &[1, 2, 4, 5]),
+    ];
+    for (input, expected) in ours {
+        assert_eq!(found(&store, input), set(expected), "{input}");
+    }
+}
+
+/// The Trash comes in when any branch asks for it, under no `-`, and then
+/// for the whole query: Gmail's reading of one branch cannot be told over
+/// IMAP (gmail-misses.md section 2.1).
+#[test]
+fn in_trash_in_one_branch_brings_the_trash_in() {
+    let bench = Bench::new();
+    let mut store = bench.open();
+    seed_groups(&mut store);
+    assert_eq!(found(&store, "(in:trash xray) OR yankee"), set(&[6, 7, 8]));
+    assert_eq!(found(&store, "{in:trash alpha} yankee"), set(&[7, 8]));
+    assert_eq!(found(&store, "-(in:trash) yankee"), set(&[6]));
+    assert_eq!(found(&store, "-(-in:trash) yankee"), set(&[7, 8]));
 }
 
 #[test]
