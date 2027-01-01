@@ -32,6 +32,7 @@ engine = [
     "dep:cssparser",
     "dep:html2text",
     "dep:image",
+    "dep:krilla",
     "dep:owl-confine",
     "dep:owl-facts",
     "dep:owl-sanitize",
@@ -61,6 +62,7 @@ blitz-traits = { workspace = true, optional = true }
 cssparser = { workspace = true, optional = true }
 html2text = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
+krilla = { workspace = true, optional = true }
 owl-confine = { workspace = true, optional = true }
 owl-facts = { workspace = true, optional = true }
 owl-sanitize = { workspace = true, optional = true }
@@ -73,6 +75,7 @@ unicode-segmentation = { workspace = true, optional = true }
 [dev-dependencies]
 image.workspace = true
 owl-bench.workspace = true
+pdf-extract.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "time"] }
 
 [[test]]

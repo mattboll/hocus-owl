@@ -11,6 +11,7 @@ mod described;
 mod keys;
 mod linked;
 mod moving;
+mod printing;
 mod signing;
 mod triaging;
 mod unsubscribing;
@@ -199,6 +200,8 @@ pub enum Message {
     Triage(crate::triage::Msg),
     /// "Se désabonner": the press, the hold, how it ended.
     Unsubscribe(unsubscribing::Msg),
+    /// "Imprimer" (gmail-misses.md section 4.2).
+    Print(printing::Msg),
     /// The composer's: opened with [`composer::Msg::Open`].
     Composer(composer::Msg),
     /// Brouillons, the outbox's bars, Boîte d'envoi.
@@ -293,6 +296,7 @@ pub struct Window {
     accessible: Option<Accessible>,
     triage: triaging::Triaging,
     unsubscribing: unsubscribing::Unsubscribing,
+    printing: printing::Printing,
     composing: Composing,
     sending: Sending,
     /// The window has the keyboard.
@@ -383,6 +387,7 @@ impl Window {
             accessible: None,
             triage: triaging::Triaging::default(),
             unsubscribing: unsubscribing::Unsubscribing::default(),
+            printing: printing::Printing::default(),
             composing: Composing::default(),
             sending: Sending::default(),
             focused: false,
@@ -412,7 +417,8 @@ impl Window {
         if let (Some(account), Some(entry)) = (&window.current, boot.restart.outbox) {
             window.sending.put_first(account.clone(), entry.0);
         }
-        (window, Task::none())
+        let probe = window.print_probe();
+        (window, probe)
     }
 
     /// The window offered to screen readers, on the session's
@@ -690,6 +696,7 @@ impl Window {
             }
             Message::Sending(msg) => self.on_sending(msg),
             Message::Unsubscribe(msg) => self.on_unsubscribe(msg),
+            Message::Print(msg) => self.on_print(msg),
             // A sheet open takes the keyboard.
             Message::Write(_) if self.sheets.is_open() || self.triage_modal() => Task::none(),
             Message::Write(write) => {
@@ -912,6 +919,8 @@ impl Window {
             }
             Message::List(message) => self.list.update(message).map(Message::List),
             Message::Reader(reader::Msg::Act(act)) => self.act_on_open(act),
+            Message::Reader(reader::Msg::Print(which)) => self.print(which),
+            Message::Reader(reader::Msg::Printed { job, pdf }) => self.printed(job, pdf),
             Message::Reader(reader::Msg::Refused { retry, record }) => {
                 self.refused_choice(retry, record)
             }
@@ -1417,6 +1426,7 @@ impl Window {
             still: self.still(),
             unasked: self.unasked().is_some(),
             unsubscribing: self.unsubscribing.held_of(&reading.id),
+            print: self.can_print(),
         }
     }
 

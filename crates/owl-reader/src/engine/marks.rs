@@ -80,7 +80,7 @@ fn look(paper: Theme, current: bool) -> Look {
 
 /// A box of lines: its layout, and where its lines start on the page,
 /// CSS pixels.
-fn lines(
+pub(super) fn lines(
     doc: &BaseDocument,
     root: NodeId,
     border_box: Rect,

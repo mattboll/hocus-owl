@@ -22,9 +22,12 @@ mod found;
 mod images;
 mod invitations;
 mod page;
+mod printing;
 pub mod process;
 mod view;
 pub mod web;
+
+pub use printing::failure as print_failure;
 
 pub use described::Described;
 pub use finding::{FindMsg, field_id as find_field_id};
@@ -417,6 +420,14 @@ pub enum Msg {
     Compose(Box<crate::composer::Msg>),
     /// Find in the open mail (gmail-misses.md, section 3).
     Find(FindMsg),
+    /// "Imprimer" (gmail-misses.md section 4.2): one mail, or the
+    /// conversation; the window asks the desktop's dialog first.
+    Print(Option<LocalId>),
+    /// The reader's PDF for a print, or why there is none: the window's.
+    Printed {
+        job: u64,
+        pdf: Result<Vec<u8>, owl_reader::ErrorCode>,
+    },
 }
 
 pub struct Reader {
@@ -465,6 +476,10 @@ pub struct Reader {
     /// The last message whose head was pressed, and when: a double click
     /// on a folded one opens it, the second press does not fold it again.
     toggled: Option<(LocalId, std::time::Instant)>,
+    /// The print asked of the reader process, until it answers.
+    printing: Option<u64>,
+    /// That print, while folded mails of it are read from the store.
+    print_pending: Option<printing::Pending>,
     /// The invitations whose guests are listed.
     guests: HashSet<LocalId>,
 }
@@ -494,6 +509,8 @@ impl Reader {
             shown: None,
             sheet: None,
             popover: false,
+            printing: None,
+            print_pending: None,
             hover: None,
             focus: None,
             pressed: None,
@@ -949,13 +966,16 @@ impl Reader {
                 body,
             } => {
                 if !self.generation_is(generation) {
-                    return Task::none();
+                    return self.print_body_came(generation);
                 }
                 if let Some(mail) = self.mail_mut(message) {
                     mail.body = body;
                 }
                 self.load(message);
-                self.find_body_came(message)
+                Task::batch([
+                    self.find_body_came(message),
+                    self.print_body_came(generation),
+                ])
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
@@ -982,6 +1002,8 @@ impl Reader {
             }
             Msg::Key(key) => self.key(key, cx),
             Msg::Find(find) => self.find_msg(find, cx),
+            // The window's: it asks the desktop, then hands the PDF over.
+            Msg::Print(_) | Msg::Printed { .. } => Task::none(),
             Msg::ImagesOnce(message) => self.allow_once(message),
             Msg::ImagesAlways(message) => self.allow_always(message, cx),
             Msg::ImagesOff(message) => self.images_off(message, cx),

@@ -208,6 +208,8 @@ fn key(stroke: &Stroke) -> Option<Message> {
             Some("c") => reader(reader::Key::Copy),
             // Find in the open mail (gmail-misses.md, section 3.2).
             Some("f") => find(reader::FindMsg::Open),
+            // Print the conversation (gmail-misses.md, section 4.2).
+            Some("p") => Some(Message::Reader(reader::Msg::Print(None))),
             Some("g") => find(reader::FindMsg::Step {
                 back: stroke.modifiers.shift(),
             }),

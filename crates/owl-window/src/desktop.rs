@@ -439,7 +439,7 @@ trait FileChooser {
     interface = "org.freedesktop.portal.Request",
     default_service = "org.freedesktop.portal.Desktop"
 )]
-trait PortalRequest {
+pub(crate) trait PortalRequest {
     #[zbus(signal)]
     fn response(&self, response: u32, results: HashMap<String, OwnedVariant>) -> zbus::Result<()>;
 }

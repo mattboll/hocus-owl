@@ -35,6 +35,9 @@ pub struct MessageHead<Message> {
     /// coming), then "Se désabonner" (gmail-misses.md section 1.2).
     left: Option<(String, bool)>,
     unsubscribe: Option<(String, Message)>,
+    /// The printer after the date, always there on an open mail
+    /// (gmail-misses.md section 4.2, the mockup's S59): its tip's words.
+    print: Option<(String, Message)>,
 }
 
 /// An open message's head.
@@ -57,6 +60,7 @@ pub fn message_head<Message>(
         on_press: None,
         left: None,
         unsubscribe: None,
+        print: None,
     }
 }
 
@@ -64,6 +68,12 @@ impl<Message> MessageHead<Message> {
     /// "Se désabonner" next to the sender, as Gmail places it (`.us15r`).
     pub fn unsubscribe(mut self, words: impl Into<String>, message: Message) -> Self {
         self.unsubscribe = Some((words.into(), message));
+        self
+    }
+
+    /// "Imprimer ce mail": the printer after the date.
+    pub fn print(mut self, words: impl Into<String>, message: Message) -> Self {
+        self.print = Some((words.into(), message));
         self
     }
 
@@ -197,14 +207,22 @@ impl<'a, Message: Clone + 'a> From<MessageHead<Message>> for Element<'a, Message
                         .width(Length::Fill)
                         .into(),
                 };
-                let head = row![
-                    face,
-                    column![who, to_line].width(Length::Fill),
-                    text(h.date).size(12.0).color(t.faint),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .padding(Padding::from([10.0, 0.0]));
+                let mut end = row![text(h.date).size(12.0).color(t.faint)]
+                    .spacing(4)
+                    .align_y(Alignment::Center);
+                if let Some((words, message)) = h.print {
+                    end = end.push(crate::ui::tool(
+                        h.look,
+                        crate::ui::Icon::Print,
+                        24.0,
+                        crate::ui::hint(words),
+                        message,
+                    ));
+                }
+                let head = row![face, column![who, to_line].width(Length::Fill), end]
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                    .padding(Padding::from([10.0, 0.0]));
                 if h.marked {
                     // A layer over the head: it takes the head's height.
                     let acc = h.look.accent.acc;

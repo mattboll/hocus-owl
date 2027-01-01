@@ -91,8 +91,10 @@ iced = { workspace = true, features = ["wayland", "x11"] }
 raw-window-handle.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
-# The Settings, OpenURI and FileChooser portals, on the session bus.
+# The Settings, OpenURI, FileChooser and Print portals, on the session bus.
 zbus = { workspace = true, features = ["proxy"] }
+# The print's PDF handed to the Print portal in a sealed memfd.
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 iced_runtime.workspace = true
@@ -108,6 +110,8 @@ owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never
 # depends on the sync.
 owl-sync.workspace = true
+# The PDF handed to the fake Print portal, read back.
+pdf-extract.workspace = true
 rustix = { workspace = true, features = ["process"] }
 # The journal counted as readers read it: empty after every flow.
 rusqlite.workspace = true

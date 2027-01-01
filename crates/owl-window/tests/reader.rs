@@ -117,8 +117,29 @@ pub async fn scene_find_hidden() -> Scene {
     .await
 }
 
+/// The same, the desktop's portals on `portal`, a bus of the test's
+/// (the fake Print portal's, #268).
+pub async fn scene_printing(portal: &str) -> Scene {
+    scene_on(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        None,
+        Some(portal.to_owned()),
+    )
+    .await
+}
+
 /// The same, with the test's own web.
 async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Scene {
+    scene_on(linked, web, folder, None).await
+}
+
+async fn scene_on(
+    linked: bool,
+    web: Arc<FakeWeb>,
+    folder: Option<&str>,
+    portal: Option<String>,
+) -> Scene {
     let mut bench = Bench::new();
     bench.configure_world();
     let world = bench.seed_world("travail", TRAVAIL);
@@ -137,7 +158,8 @@ async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Sc
                 .zip(ids),
         );
     }
-    let (desktop, started, web) = reader_desktop_with(&bench, web);
+    let (mut desktop, started, web) = reader_desktop_with(&bench, web);
+    desktop.portal = portal;
     let boot = world_boot(&bench, "travail", FR, desktop);
     let (daemon, recorder, mut w) = if linked {
         let daemon = bench.start_daemon().await;

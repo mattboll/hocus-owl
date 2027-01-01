@@ -6,6 +6,7 @@ mod common;
 mod confinement;
 mod finding;
 mod network;
+mod printing;
 mod process;
 mod quotes;
 mod reading;

@@ -1153,6 +1153,21 @@ refused = "Pas désabonné de {title} : l’expéditeur a refusé (erreur {statu
 failed = "Pas de réseau : réessaie plus tard"
 page = "Page de désabonnement ouverte dans le navigateur"
 
+[print]
+button = "Imprimer"
+key = "Ctrl+P"
+this_mail = "Imprimer ce mail"
+preparing = "Préparation de l’impression…"
+failed = "L’impression n’a pas pu être préparée : {why}"
+count = { one = "{n} mail", other = "{n} mails" }
+one_of = "mail {at} sur {count}"
+to = "À"
+cc = "Cc"
+attachments = "Pièces jointes"
+too_large = "elle dépasserait 64 Mo"
+engine = "le lecteur n’a pas pu mettre un mail en page"
+desktop = "le dialogue d’impression du bureau n’a pas répondu"
+
 # A calendar invitation's card above its mail (gmail-misses.md section 6.2).
 [invitation]
 request = "Invitation"

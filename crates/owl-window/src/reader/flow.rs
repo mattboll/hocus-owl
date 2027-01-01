@@ -372,6 +372,19 @@ impl Reader {
                 self.found(doc, generation, count, current, folded);
                 Task::none()
             }
+            Event::Printed { job, pdf } => {
+                if self.printed(job) {
+                    return Task::done(Msg::Printed { job, pdf: Ok(pdf) });
+                }
+                Task::none()
+            }
+            Event::Error {
+                doc: Some(job),
+                code,
+            } if self.printed(job) => Task::done(Msg::Printed {
+                job,
+                pdf: Err(code),
+            }),
             Event::Error { doc, code } => {
                 match (doc, code) {
                     (Some(id), ErrorCode::Render | ErrorCode::UnknownDoc) => {

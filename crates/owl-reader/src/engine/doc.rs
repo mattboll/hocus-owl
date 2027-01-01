@@ -486,6 +486,49 @@ impl Doc {
         self.zoom
     }
 
+    /// What a print's page may not cut through (gmail-misses.md section
+    /// 4.3): each line of text and each image, top and bottom, logical
+    /// pixels.
+    pub fn keep_whole(&self) -> Vec<(f32, f32)> {
+        let zoom = f64::from(self.zoom);
+        let mut whole = Vec::new();
+        for (root, border_box) in &self.text_boxes {
+            let Some((layout, _, y, _)) = marks::lines(&self.html, *root, *border_box) else {
+                continue;
+            };
+            let scale = f64::from(layout.scale());
+            for line in layout.lines() {
+                let m = line.metrics();
+                let top = y + f64::from(m.block_min_coord) / scale;
+                let bottom = y + f64::from(m.block_max_coord) / scale;
+                whole.push(((top * zoom) as f32, (bottom * zoom) as f32));
+            }
+        }
+        for image in self.html.query_selector_all("img").unwrap_or_default() {
+            if let Some(r) = self.html.get_client_bounding_rect(image) {
+                whole.push(((r.y * zoom) as f32, ((r.y + r.height) * zoom) as f32));
+            }
+        }
+        whole
+    }
+
+    /// The paint commands of `y..y + height`, logical pixels, the page's
+    /// top at `y`: what a print draws as vectors.
+    pub fn record(&mut self, y: f32, height: f32) -> anyrender::Scene {
+        let dpr = f64::from(self.scale * self.zoom);
+        let css_top = f64::from(y / self.zoom);
+        let (w_dev, h_dev) = (
+            (self.width * self.scale).ceil() as u32,
+            (height * self.scale).ceil().max(1.0) as u32,
+        );
+        let mut scene = anyrender::Scene::new();
+        let doc: &mut BaseDocument = &mut self.html;
+        doc.set_viewport_scroll(Point { x: 0.0, y: css_top });
+        paint_scene(&mut scene, doc, dpr, w_dev, h_dev, 0, 0);
+        doc.set_viewport_scroll(Point { x: 0.0, y: 0.0 });
+        scene
+    }
+
     fn tiles(&self) -> u32 {
         (self.height / TILE_HEIGHT as f32).ceil().max(1.0) as u32
     }

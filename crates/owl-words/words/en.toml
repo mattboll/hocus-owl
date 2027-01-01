@@ -1211,6 +1211,21 @@ refused = "Not unsubscribed from {title}: the sender refused (error {status})"
 failed = "No network: try again later"
 page = "Unsubscribe page opened in the browser"
 
+[print]
+button = "Print"
+key = "Ctrl+P"
+this_mail = "Print this mail"
+preparing = "Preparing to print…"
+failed = "The print could not be prepared: {why}"
+count = { one = "{n} mail", other = "{n} mails" }
+one_of = "mail {at} of {count}"
+to = "To"
+cc = "Cc"
+attachments = "Attachments"
+too_large = "it would pass 64 MB"
+engine = "the reader could not lay a mail out"
+desktop = "the desktop’s print dialog did not answer"
+
 # A calendar invitation's card above its mail (gmail-misses.md section 6.2).
 [invitation]
 request = "Invitation"
