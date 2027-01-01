@@ -9,7 +9,7 @@
 //! box that clips it (the card included: off-screen positioning, a box of
 //! no height with its overflow hidden).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use accesskit::{Node as A11yNode, NodeId as A11yId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use blitz_dom::util::ToColorColor;
@@ -81,6 +81,9 @@ pub struct Inspection {
     pub text_roots: Vec<NodeId>,
     /// The links before the fold's line, in the page's order.
     pub fold_after: usize,
+    /// The elements whose own text is hidden: the find skips it
+    /// (gmail-misses.md, section 3.3).
+    pub hidden_in: HashSet<NodeId>,
 }
 
 #[derive(Clone, Copy)]
@@ -159,6 +162,7 @@ struct Walker<'a> {
     items: Vec<Item>,
     html: String,
     text_roots: Vec<NodeId>,
+    hidden_in: HashSet<NodeId>,
     fold: Option<&'a Folded>,
     fold_after: usize,
 }
@@ -265,6 +269,7 @@ impl Walker<'_> {
         let element = node.parent.and_then(|p| self.doc.get_node(p));
         if ctx.gone || element.is_none_or(|e| self.hides_text(e, ctx)) {
             self.hidden += text.chars().count();
+            self.hidden_in.extend(element.map(|e| e.id));
             return String::new();
         }
         let bounds = element
@@ -605,6 +610,7 @@ impl Walker<'_> {
             },
             visible_html: html,
             text_roots: self.text_roots,
+            hidden_in: self.hidden_in,
             fold_after: self.fold_after,
         }
     }
@@ -669,6 +675,7 @@ pub fn inspect(
         items: Vec::new(),
         html: String::new(),
         text_roots: Vec::new(),
+        hidden_in: HashSet::new(),
         fold,
         fold_after: 0,
     };

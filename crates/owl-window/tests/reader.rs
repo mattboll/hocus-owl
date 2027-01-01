@@ -106,6 +106,17 @@ pub async fn scene_quotes() -> Scene {
     .await
 }
 
+/// The same, with a folded mail whose one word for the find is hidden
+/// text (`find-hidden`, #267).
+pub async fn scene_find_hidden() -> Scene {
+    scene_with(
+        false,
+        FakeWeb::new(|_| Some(picture(120, 80))),
+        Some("find-hidden"),
+    )
+    .await
+}
+
 /// The same, with the test's own web.
 async fn scene_with(linked: bool, web: Arc<FakeWeb>, folder: Option<&str>) -> Scene {
     let mut bench = Bench::new();
@@ -886,7 +897,7 @@ impl Held {
 
 /// Every open mail of the conversation shown read and laid out, `n` of
 /// them.
-fn all_laid(w: &owl_window::Window, n: usize) -> bool {
+pub fn all_laid(w: &owl_window::Window, n: usize) -> bool {
     w.reader().shown().is_some_and(|s| {
         s.mails.len() == n && s.mails.iter().filter(|m| m.open).all(|m| settled(&m.body))
     })
@@ -1126,7 +1137,7 @@ async fn a_reply_s_quoted_history_folds_to_one_line() {
 }
 
 /// Whether mail `message` is laid out with its history `open`.
-fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
+pub fn history_is(w: &owl_window::Window, message: LocalId, open: bool) -> bool {
     laid_of(w, message).is_some_and(|(_, l)| l.fold.is_some_and(|f| f.open == open))
 }
 

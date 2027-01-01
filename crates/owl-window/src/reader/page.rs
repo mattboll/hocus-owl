@@ -58,6 +58,8 @@ pub struct Page<'a, Message> {
     on_link: bool,
     /// A focused link's box to bring on screen.
     reveal: Option<owl_reader::Rect>,
+    /// The box to reveal is centred when it is off screen (the find's).
+    centre: bool,
     rim: Color,
     /// The desktop's double-click time.
     double_click: Duration,
@@ -112,6 +114,7 @@ pub fn page<'a, Message>(
         laid_at,
         on_link: false,
         reveal: None,
+        centre: false,
         rim: Color::TRANSPARENT,
         double_click: super::DOUBLE_CLICK,
         on: Box::new(on),
@@ -126,6 +129,11 @@ impl<Message> Page<'_, Message> {
 
     pub fn reveal(mut self, reveal: Option<owl_reader::Rect>) -> Self {
         self.reveal = reveal;
+        self
+    }
+
+    pub fn centre(mut self, centre: bool) -> Self {
+        self.centre = centre;
         self
     }
 
@@ -247,7 +255,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Page<'_, Message>
                         let top = bounds.y + rect.y;
                         let bottom = top + rect.h;
                         let margin = 48.0;
-                        let delta = if top < viewport.y + margin {
+                        let off = bottom < viewport.y || top > viewport.y + viewport.height;
+                        let delta = if self.centre && off {
+                            (top + bottom - viewport.height) / 2.0 - viewport.y
+                        } else if top < viewport.y + margin {
                             top - viewport.y - margin
                         } else if bottom > viewport.y + viewport.height - margin {
                             bottom - (viewport.y + viewport.height) + margin
@@ -258,6 +269,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Page<'_, Message>
                             shell.publish((self.on)(PageEvent::Reveal(delta)));
                         }
                     }
+                } else {
+                    // The same box again, later, is brought on screen again.
+                    state.revealed = None;
                 }
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {

@@ -16,6 +16,7 @@ pub mod anchor;
 pub mod aside;
 mod described;
 pub mod files;
+mod finding;
 mod flow;
 mod found;
 mod images;
@@ -25,6 +26,7 @@ mod view;
 pub mod web;
 
 pub use described::Described;
+pub use finding::{FindMsg, field_id as find_field_id};
 pub use found::{Excerpt, Found};
 pub use page::PageEvent;
 pub use view::Cx;
@@ -396,6 +398,8 @@ pub enum Msg {
     },
     /// The composer under the conversation: the window's.
     Compose(Box<crate::composer::Msg>),
+    /// Find in the open mail (gmail-misses.md, section 3).
+    Find(FindMsg),
 }
 
 pub struct Reader {
@@ -428,6 +432,12 @@ pub struct Reader {
     pressed: Option<(u64, f32, f32, Option<usize>)>,
     selection: Option<String>,
     reveal: Option<(u64, owl_reader::Rect)>,
+    /// The box to reveal is the find's current place: centred when it is
+    /// off screen.
+    reveal_centre: bool,
+    /// Find in the open mail, while its field is open.
+    finding: Option<finding::Finding>,
+    find_generation: u64,
     tiles_bytes: usize,
     /// A search's result found in an attachment's text: its excerpt.
     found: Option<Excerpt>,
@@ -470,6 +480,9 @@ impl Reader {
             pressed: None,
             selection: None,
             reveal: None,
+            reveal_centre: false,
+            finding: None,
+            find_generation: 0,
             tiles_bytes: 0,
             found: None,
             asides: aside::Asides::default(),
@@ -680,6 +693,7 @@ impl Reader {
         self.reveal = None;
         self.found = None;
         self.hit = None;
+        self.finding = None;
     }
 
     fn scroll_to_top(&self) -> Task<Msg> {
@@ -911,7 +925,7 @@ impl Reader {
                     mail.body = body;
                 }
                 self.load(message);
-                Task::none()
+                self.find_body_came(message)
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {
@@ -923,6 +937,7 @@ impl Reader {
                 if again {
                     return Task::none();
                 }
+                self.find_keeps(message);
                 let open = self.mail(message).is_some_and(|m| m.open);
                 if open {
                     if let Some(mail) = self.mail_mut(message) {
@@ -930,10 +945,13 @@ impl Reader {
                     }
                     Task::none()
                 } else {
-                    self.open_mail(message, cx)
+                    let task = self.open_mail(message, cx);
+                    self.find_opened(message);
+                    task
                 }
             }
             Msg::Key(key) => self.key(key, cx),
+            Msg::Find(find) => self.find_msg(find, cx),
             Msg::ImagesOnce(message) => self.allow_once(message),
             Msg::ImagesAlways(message) => self.allow_always(message, cx),
             Msg::ImagesOff(message) => self.images_off(message, cx),
