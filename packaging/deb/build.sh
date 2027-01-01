@@ -88,7 +88,9 @@ install -m 755 "$top/packaging/deb/postrm" "$root/DEBIAN/postrm"
 # What the programs link; the window opens more at run time, which
 # dpkg-shlibdeps cannot see: Wayland's client library and xkbcommon
 # (winit), Vulkan's loader, EGL and its Wayland library (wgpu). X11's
-# (a session without Wayland) are left out.
+# (a session without Wayland) are left out. And tzdata, the time-zone
+# database the extractor reads an invitation's zones from
+# (gmail-misses.md section 6).
 printf 'Source: hocus-owl\n\nPackage: hocus-owl\nArchitecture: any\n' \
     > "$work/src/debian/control"
 (cd "$work/src" && dpkg-shlibdeps -O \
@@ -112,7 +114,7 @@ Version: $version-$revision
 Architecture: $arch
 Maintainer: Matthieu Bollot <m.bollot@code-troopers.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f 1)
-Depends: $depends, libwayland-client0, libwayland-egl1, libxkbcommon0, libvulkan1, libegl1
+Depends: $depends, libwayland-client0, libwayland-egl1, libxkbcommon0, libvulkan1, libegl1, tzdata
 Recommends: gnome-keyring, gnome-online-accounts, dbus-user-session, xdg-desktop-portal, hunspell-fr, hunspell-en-us
 Section: mail
 Priority: optional

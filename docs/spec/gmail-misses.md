@@ -707,6 +707,12 @@ are not checked (no window); MCP gets nothing.
 
 - 6.1: Decided (maintainer, 2026-12-29): "Ouvrir dans Google Agenda" for Gmail accounts; facts only on
   plain servers.
+- 6.1, zones: Decided (maintainer, 2027-01-01): `jiff` (MIT/Unlicense) with
+  the system's time-zone database (tzdata's `/usr/share/zoneinfo`, which
+  the confined extractor may read, decision 0003), in place of `chrono-tz`,
+  reported unmaintained (RUSTSEC-2026-0555); Windows names through
+  `windows-zones` (CLDR's table), its five old names (Asia/Calcutta…)
+  mapped to tzdata's current ones. The package depends on `tzdata`.
 
 ## 7. The mockup: what its "Au Sprint 15" view adds
 

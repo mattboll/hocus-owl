@@ -855,6 +855,14 @@ impl Window {
                     None => Task::none(),
                 }
             }
+            Message::Reader(reader::Msg::OpenReplaced(conversation, message)) => {
+                self.list.open_elsewhere(list::Opened {
+                    conversation,
+                    message,
+                    named: true,
+                });
+                self.follow_list()
+            }
             Message::Reader(reader::Msg::Unsubscribe(message, way)) => {
                 match self.reader.shown().map(|s| s.account.clone()) {
                     Some(account) => self.on_unsubscribe(unsubscribing::Msg::Ask {

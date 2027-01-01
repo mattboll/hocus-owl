@@ -1210,3 +1210,44 @@ done = "Unsubscribed from {title}: the sender sometimes takes a few days"
 refused = "Not unsubscribed from {title}: the sender refused (error {status})"
 failed = "No network: try again later"
 page = "Unsubscribe page opened in the browser"
+
+# A calendar invitation's card above its mail (gmail-misses.md section 6.2).
+[invitation]
+request = "Invitation"
+update = "Update"
+cancel = "Cancelled"
+publish = "Event"
+reply_yes = "Reply: {who} accepts"
+reply_no = "Reply: {who} declines"
+reply_maybe = "Reply: {who} says maybe"
+reply_other = "Reply from {who}"
+hours = "{from} – {to}"
+in_zone = "{hours} in {city}"
+all_day = "all day"
+until_day = "until {day}"
+organizes = "{who} organises"
+you_and = { one = "you and {n} other", other = "you and {n} others" }
+guests = { one = "{n} guest", other = "{n} guests" }
+you = "you"
+answer_yes = "yes"
+answer_no = "no"
+answer_maybe = "maybe"
+answer_none = "no answer"
+answer_delegated = "delegated"
+you_answered = "You answered {answer}"
+you_had_answered = "You had answered {answer}"
+was_at = "before: {was}"
+replaced = "Replaced on {day}"
+cancelled_on = "Cancelled on {day}"
+see_update = "See the update"
+see_cancel = "See the cancellation"
+open_calendar = "Open in Google Calendar"
+check_sender = "Check the sender first"
+save_ics = "Save the .ics file"
+daily = { one = "Every day", other = "Every {n} days" }
+weekly = { one = "Every week", other = "Every {n} weeks" }
+monthly = { one = "Every month", other = "Every {n} months" }
+yearly = { one = "Every year", other = "Every {n} years" }
+on_days = "on {days}"
+times = { one = "{n} time", other = "{n} times" }
+repeats = "Repeats"

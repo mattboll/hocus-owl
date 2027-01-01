@@ -48,7 +48,7 @@ fn world(bench: &Bench) {
 }
 
 /// A browser that notes the pages it is given in `noted`.
-fn noting(noted: &Path) -> Desktop {
+pub(crate) fn noting(noted: &Path) -> Desktop {
     Desktop {
         browser: Program {
             program: "/bin/sh".into(),

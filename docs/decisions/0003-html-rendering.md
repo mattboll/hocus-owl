@@ -186,8 +186,11 @@ fork and exec, an empty environment, the memory and file-size limits,
     holding some, resolved once at start, never in the home folder (a
     Debian system links MathJax's fonts from `/usr/share/javascript`).
     Each only if it exists;
-  - the extractor: nothing. Every format it reads is parsed from the
-    bytes it is given.
+  - the extractor: the system's time-zone database only
+    (`/usr/share/zoneinfo`, `/usr/share/lib/zoneinfo`, `/etc/zoneinfo`,
+    each only if it exists), for an invitation's zones (gmail-misses.md
+    section 6, amended 2027-01-01 with jiff). Every format it reads is
+    parsed from the bytes it is given.
 - **No socket, in every layer.** A seccomp filter answers `socket` and
   `socketpair` with EPERM (and refuses system calls of another ABI): the
   workers talk on the pipes they were started with.

@@ -52,6 +52,7 @@ fn a_fresh_store_has_every_table() {
             "fetches",
             "fts_attachments",
             "fts_messages",
+            "invitations",
             "journal",
             "journal_targets",
             "labels",

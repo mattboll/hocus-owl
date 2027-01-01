@@ -28,6 +28,7 @@ pub mod format_bar;
 pub mod grown;
 pub mod history;
 pub mod icon;
+pub mod invitation;
 pub mod line;
 pub mod link;
 pub mod marks;

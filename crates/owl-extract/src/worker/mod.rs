@@ -11,6 +11,9 @@ use owl_extract::{Hint, MAX_OUT};
 /// What the worker found.
 pub enum Found {
     Text(String),
+    /// A calendar part's events (gmail-misses.md section 6.3), and its
+    /// words to index.
+    Calendar(owl_extract::Calendar),
     /// Why there is no text, for the logs.
     NoText(String),
     /// Why the archive was refused.
@@ -26,6 +29,7 @@ enum Kind {
     Compound,
     Image,
     Html,
+    Calendar,
     Text,
     Other,
 }
@@ -40,6 +44,11 @@ pub fn extract(part: &[u8], hint: &Hint) -> Found {
         Kind::Compound => Found::NoText("legacy or encrypted Office file".to_owned()),
         Kind::Image => Found::NoText("image".to_owned()),
         Kind::Html => Found::Text(text::html(part)),
+        Kind::Calendar => match owl_extract::calendar::read(part) {
+            Some((events, text)) => Found::Calendar(owl_extract::Calendar { text, events }),
+            // A broken ICS: no card, its text as any text's.
+            None => Found::Text(text::plain(part)),
+        },
         Kind::Text => Found::Text(text::plain(part)),
         Kind::Other => Found::NoText(format!("a kind not read: {}", hint.mime_type)),
     }
@@ -75,6 +84,13 @@ fn kind(part: &[u8], hint: &Hint) -> Kind {
         &["html", "htm", "xhtml"],
     ) {
         return Kind::Html;
+    }
+    if is(
+        hint,
+        &["text/calendar", "application/ics"],
+        &["ics", "ical", "ifb"],
+    ) {
+        return Kind::Calendar;
     }
     let texts = [
         "txt", "text", "csv", "tsv", "md", "log", "ics", "vcf", "json", "xml",

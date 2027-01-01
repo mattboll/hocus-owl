@@ -3084,6 +3084,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jiff"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0555a5f2ac759c253a55f129e234c771e6fc23d9c904f4ac86b58a6628f1318"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5696afae4d60b0c721d361e00360451209d2319fcf23867ad0563e6931f04726"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9a9558b2642928ea592329a003faa905f360fd458e4abf7d5e9b801c67d300b"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4420,15 +4455,21 @@ version = "0.1.0"
 dependencies = [
  "calamine",
  "chardetng",
+ "chrono",
  "encoding_rs",
+ "jiff",
  "libc",
  "owl-bench",
  "owl-confine",
  "owl-mime",
+ "owl-types",
  "pdf-extract",
  "quick-xml 0.42.0",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
+ "windows-zones",
  "zip",
 ]
 
@@ -4712,6 +4753,7 @@ dependencies = [
  "owl-bench",
  "owl-compose",
  "owl-config",
+ "owl-extract",
  "owl-facts",
  "owl-link",
  "owl-mime",
@@ -7908,6 +7950,12 @@ checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link 0.2.1",
 ]
+
+[[package]]
+name = "windows-zones"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63ae84175a43edc6003f35141cdad049cf63e932a6a9264ed694bd008269358"
 
 [[package]]
 name = "windows_aarch64_gnullvm"

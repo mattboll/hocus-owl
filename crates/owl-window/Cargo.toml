@@ -100,6 +100,9 @@ iced_test.workspace = true
 # The screenshots' remote images, made as PNG by the test.
 image.workspace = true
 owl-bench.workspace = true
+# The invitations' calendar parts read as the worker reads them, written
+# to the store as its queue does.
+owl-extract.workspace = true
 # The tests read the sandbox's keyring: nothing in it before "Suivant".
 owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never
