@@ -49,6 +49,8 @@ pub struct Cx<'a> {
     pub unasked: bool,
     /// The mails whose unsubscribing is held: their heads offer none.
     pub unsubscribing: &'a std::collections::HashSet<owl_types::LocalId>,
+    /// "Imprimer" is offered: the desktop has the Print portal.
+    pub print: bool,
 }
 
 impl Cx<'_> {
@@ -430,6 +432,14 @@ impl Reader {
         } else {
             tools.push(apart)
         };
+        // "Imprimer", the bar's last (the mockup's S59).
+        if cx.print {
+            let print =
+                ui::tool_button(cx.look, Icon::Print, owl_words::print::BUTTON.get(cx.lang))
+                    .key(owl_words::print::KEY.get(cx.lang))
+                    .on_press(Msg::Print(None));
+            tools = tools.push(row![vsep(), print].align_y(Alignment::Center));
+        }
         // `.rtool` wraps when the pane is narrow.
         container(tools.wrap().vertical_spacing(2))
             .width(Length::Fill)
@@ -556,6 +566,12 @@ impl Reader {
             .to(to)
             .date(date)
             .marked(marked);
+        if cx.print {
+            head = head.print(
+                owl_words::print::THIS_MAIL.get(cx.lang),
+                Msg::Print(Some(m.id)),
+            );
+        }
         if me {
             head = head.me().face(face);
         }

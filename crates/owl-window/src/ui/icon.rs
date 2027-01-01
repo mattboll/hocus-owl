@@ -53,6 +53,8 @@ pub enum Icon {
     Archive,
     /// Plus tard; a gesture waiting.
     Clock,
+    /// A printer: "Imprimer" (gmail-misses.md section 4.2).
+    Print,
     /// An envelope with a dot: "Non lu".
     Unread,
     /// Back along an arrow: "Annuler".
@@ -83,7 +85,7 @@ pub enum Icon {
     Unsubscribe,
 }
 
-const ICONS: usize = 42;
+const ICONS: usize = 43;
 
 impl Icon {
     const ALL: [Icon; ICONS] = [
@@ -115,6 +117,7 @@ impl Icon {
         Icon::Play,
         Icon::Archive,
         Icon::Clock,
+        Icon::Print,
         Icon::Unread,
         Icon::Undo,
         Icon::Tick,
@@ -220,6 +223,10 @@ impl Icon {
             Icon::Play => (r#"<path d="M8 5.5l11 6.5-11 6.5z"/>"#, 1.7),
             Icon::Archive => (
                 r#"<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9M10 12.5h4"/>"#,
+                1.7,
+            ),
+            Icon::Print => (
+                r#"<path d="M7 9V3.5h10V9"/><rect x="3.5" y="9" width="17" height="8" rx="2"/><path d="M7 14.5h10v6H7z"/>"#,
                 1.7,
             ),
             Icon::Clock => (
