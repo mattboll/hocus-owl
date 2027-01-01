@@ -1035,6 +1035,17 @@ pub(crate) fn only_the_user(peer: &Peer, words: &str) -> Result<(), Problem> {
     Ok(())
 }
 
+/// The window's alone: the command line and agents asking are refused
+/// with `words` (sending, discarding, signatures, unsubscribing).
+pub(crate) fn only_the_window(peer: &Peer, words: &str) -> Result<(), Problem> {
+    match peer.hello().speaker {
+        owl_link::Speaker::Window => Ok(()),
+        owl_link::Speaker::Cli | owl_link::Speaker::Mcp { .. } => {
+            Err(Problem::new(code::NOT_ALLOWED, words))
+        }
+    }
+}
+
 pub(crate) fn no_such_account(id: &str) -> Problem {
     Problem::new(
         code::NO_SUCH_ACCOUNT,
