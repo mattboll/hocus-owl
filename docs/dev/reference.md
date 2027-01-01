@@ -971,6 +971,16 @@ gives: a control character for a letter, the comma itself for `,`, which
 a focused field types. The window reads every key in one place,
 `Stroke::of` (`app/keys.rs`).
 
+Printing (gmail-misses.md section 4) goes through the desktop's Print
+portal only. Tests never reach the session's: `owl_bench::FakePrint`
+owns the portal's name on the bench's private bus (so not beside
+`FakePortal`), answers `PreparePrint` at once (`Dialog::Print`: A4 and
+`PRINT_TOKEN`; `Dialog::Cancel`), and keeps what `Print` is handed
+(`printed()`); the window reaches it with `Desktop.portal` set to that
+bus (`reader::scene_printing`). The window's `printing::`; the reader's
+`printing::` makes the PDF itself. The S59 shots write the PDF handed
+over as `s59-printed.pdf`. Printing for real on GNOME is done by hand.
+
 ## Motion
 
 What moves (opening.md section 6) is timed in the kit's `ui::motion`
