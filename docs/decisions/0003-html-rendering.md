@@ -156,7 +156,8 @@ maintainer scores the bake-off page.
   stylo_traits, stylo_taffy, selectors 0.41, cssparser 0.38,
   cssparser-macros, app_units, dtoa-short, to_shmem, to_shmem_derive,
   uluru); no LGPL or GPL crate. WebKitGTK 6 itself is LGPL-2.1, a system
-  library.
+  library. Since Sprint 15, `spellbook` too (MPL-2.0, unmodified, the
+  composer's spell-check, gmail-misses.md section 5).
 
 ## The workers' confinement (2026-12-18)
 
