@@ -154,3 +154,29 @@ fn the_limits_attendees_and_size() {
     let (events, _) = owl_extract::calendar::read(unknown.as_bytes()).unwrap();
     assert!(events[0].when.as_ref().unwrap().floating);
 }
+
+#[test]
+fn the_system_s_time_zone_database_is_there() {
+    // Zones are read from tzdata (gmail-misses.md section 6): without it
+    // every invitation's time would float, and the tests above fail on it.
+    assert!(
+        !jiff::tz::db().is_definitively_empty(),
+        "no time-zone database: install tzdata (/usr/share/zoneinfo)"
+    );
+}
+
+#[test]
+fn a_windows_zone_cldr_names_by_an_old_name() {
+    // CLDR's table says Asia/Calcutta, a link tzdata-legacy alone keeps:
+    // read as Asia/Kolkata, with no VTIMEZONE to fall back on.
+    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:kolkata@example.com\r\n\
+               DTSTART;TZID=India Standard Time:20270115T093000\r\nSUMMARY:Stand-up\r\n\
+               END:VEVENT\r\nEND:VCALENDAR\r\n";
+    let (events, _) = owl_extract::calendar::read(ics.as_bytes()).unwrap();
+    let when = events[0].when.as_ref().unwrap();
+    let zone = when.zone.as_ref().unwrap();
+    assert_eq!(zone.iana.as_deref(), Some("Asia/Kolkata"));
+    assert_eq!(zone.offset, 5 * 3600 + 1800);
+    // 9:30 in Kolkata is 4:00 UTC.
+    assert_eq!(when.start % 86_400, 4 * 3600);
+}

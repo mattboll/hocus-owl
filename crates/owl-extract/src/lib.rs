@@ -5,8 +5,9 @@
 //! on its standard output. [`extract`] runs it under spike 10's limits: an
 //! address space of 1 GiB, 10 s of CPU, 15 s of wall clock, no file
 //! written, no core, an empty environment, the lowest priority; the
-//! worker then confines itself before reading a byte (owl-confine: an
-//! empty root, else Landlock; no socket, no network) and says how on its
+//! worker then confines itself before reading a byte (owl-confine: a
+//! root holding the time-zone database only, else Landlock; no socket,
+//! no network) and says how on its
 //! first line, `confined WORDS`. The parent reads at most 2 MB back.
 //! Whatever the worker does, only it dies, and the answer is the
 //! attachment's status.
@@ -377,9 +378,7 @@ async fn answer(stdout: &mut BufReader<ChildStdout>) -> io::Result<Option<Outcom
         return Ok(None);
     };
     let why = fields.next().unwrap_or("");
-    if !why.is_empty() {
-        tracing::debug!(status = word, why, "the worker answered");
-    }
+    heard(word, why);
     let mut text = vec![0; len];
     stdout.read_exact(&mut text).await?;
     Ok(match word {
@@ -494,9 +493,7 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
     let (line, rest) = split_line(answer).unwrap_or((answer, &[][..]));
     let line = String::from_utf8_lossy(line);
     let (word, why) = line.split_once(' ').unwrap_or((&line, ""));
-    if !why.is_empty() {
-        tracing::debug!(status = word, why, "the worker answered");
-    }
+    heard(word, why);
     match word {
         status::TEXT => Outcome::Text(capped(String::from_utf8_lossy(rest).into_owned())),
         status::CALENDAR => serde_json::from_slice(rest)
@@ -506,6 +503,20 @@ fn outcome(answer: &[u8], status: ExitStatus) -> Outcome {
         status::TOO_LARGE => Outcome::TooLarge,
         status::BOMB => Outcome::Bomb,
         _ => Outcome::WorkerDied,
+    }
+}
+
+/// A worker's why, for the logs. A calendar's is a missing time-zone
+/// database: its events' times then float or come from the calendar
+/// itself, which the user sees, so it is a warning.
+fn heard(word: &str, why: &str) {
+    if why.is_empty() {
+        return;
+    }
+    if word == status::CALENDAR {
+        tracing::warn!(why, "a calendar part read without the system's time zones");
+    } else {
+        tracing::debug!(status = word, why, "the worker answered");
     }
 }
 

@@ -1,11 +1,13 @@
 //! A calendar part's events (gmail-misses.md section 6.3, CONT-28): the
 //! ICS unfolded and read line by line, each VEVENT's facts, its times
 //! made instants. Zones by their IANA name, else their Windows name
-//! (Outlook's, through CLDR's table), else the offsets of their own
-//! `VTIMEZONE`. Untrusted input: lengths and counts are capped, nothing
+//! (Outlook's, through CLDR's table), both read from the system's
+//! time-zone database (tzdata, through jiff), else the offsets of their
+//! own `VTIMEZONE`. Untrusted input: lengths and counts are capped, nothing
 //! panics, and an ICS with no usable event gives none.
 
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
+use jiff::tz::{AmbiguousOffset, TimeZone};
 use owl_types::invitation::{
     Answer, Freq, Invitation, MAX_ATTENDEES, Method, Person, Rule, When, Zone,
 };
@@ -326,22 +328,17 @@ fn time(l: &Line, zones: &[&Component]) -> Option<(i64, bool, bool, Option<Zone>
 /// calendar's own `VTIMEZONE`.
 fn zone(tzid: &str, wall: NaiveDateTime, zones: &[&Component]) -> Option<(i64, Zone)> {
     let name = tzid.trim().trim_start_matches('/');
-    let iana = name
-        .parse::<chrono_tz::Tz>()
-        .ok()
-        .or_else(|| windows_zones::iana(name)?.parse::<chrono_tz::Tz>().ok());
+    let iana = system_zone(name).or_else(|| system_zone(windows_zones::iana(name)?));
     if let Some(tz) = iana {
-        let local = tz.from_local_datetime(&wall).earliest().or_else(|| {
+        let at = earliest(&tz, wall).or_else(|| {
             // In a spring gap: the hour after.
-            tz.from_local_datetime(&(wall + Duration::hours(1)))
-                .earliest()
+            earliest(&tz, wall.checked_add_signed(Duration::hours(1))?)
         })?;
-        let offset = local.naive_local().signed_duration_since(local.naive_utc());
         return Some((
-            local.timestamp(),
+            at.as_second(),
             Zone {
-                iana: Some(tz.name().to_owned()),
-                offset: offset.num_seconds() as i32,
+                iana: tz.iana_name().map(str::to_owned),
+                offset: tz.to_offset(at).seconds(),
             },
         ));
     }
@@ -353,6 +350,50 @@ fn zone(tzid: &str, wall: NaiveDateTime, zones: &[&Component]) -> Option<(i64, Z
         wall.and_utc().timestamp() - i64::from(offset),
         Zone { iana: None, offset },
     ))
+}
+
+/// The zone `name` in the system's database, or the one it was renamed
+/// to there.
+fn system_zone(name: &str) -> Option<TimeZone> {
+    let name = RENAMED
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(name))
+        .map_or(name, |(_, new)| new);
+    TimeZone::get(name).ok()
+}
+
+/// The old names CLDR's Windows table still gives, and tzdata's current
+/// ones: tzdata keeps the old as links that Debian and Ubuntu moved to
+/// tzdata-legacy, which few systems have.
+const RENAMED: &[(&str, &str)] = &[
+    ("America/Godthab", "America/Nuuk"),
+    ("Asia/Calcutta", "Asia/Kolkata"),
+    ("Asia/Katmandu", "Asia/Kathmandu"),
+    ("Asia/Rangoon", "Asia/Yangon"),
+    ("Europe/Kiev", "Europe/Kyiv"),
+];
+
+/// The first instant the wall time `wall` names in `tz`: the earlier of a
+/// fold's two, none in a gap.
+fn earliest(tz: &TimeZone, wall: NaiveDateTime) -> Option<jiff::Timestamp> {
+    let small = |n: u32| i8::try_from(n).ok();
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(wall.year()).ok()?,
+        small(wall.month())?,
+        small(wall.day())?,
+        small(wall.hour())?,
+        small(wall.minute())?,
+        small(wall.second())?,
+        0,
+    )
+    .ok()?;
+    let ambiguous = tz.to_ambiguous_timestamp(civil);
+    match ambiguous.offset() {
+        AmbiguousOffset::Gap { .. } => None,
+        AmbiguousOffset::Unambiguous { .. } | AmbiguousOffset::Fold { .. } => {
+            ambiguous.earlier().ok()
+        }
+    }
 }
 
 /// The offset a `VTIMEZONE` gives at the wall time `wall`: the observance
