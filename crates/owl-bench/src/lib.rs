@@ -25,6 +25,8 @@ mod goa;
 mod ours;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(target_os = "linux")]
+mod print;
 mod process;
 mod proxy;
 mod sandbox;
@@ -59,6 +61,8 @@ pub use ours::ours;
 pub use owl_confine::Layer;
 #[cfg(target_os = "linux")]
 pub use portal::{ColorScheme, FakePortal, PORTAL_NAME, PORTAL_PATH};
+#[cfg(target_os = "linux")]
+pub use print::{Dialog, FakePrint, PRINT_TOKEN, Printed};
 pub use process::{Helper, MissingProgram, die_with_parent, find_program, program, reaped};
 pub use proxy::{Command, Direction, Event, Proxy};
 pub use sandbox::Sandbox;
