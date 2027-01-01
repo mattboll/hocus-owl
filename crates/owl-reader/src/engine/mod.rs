@@ -15,6 +15,7 @@ mod inspect;
 mod marks;
 mod normal;
 mod plain;
+mod print;
 mod quirks;
 mod select;
 mod sort;
@@ -159,6 +160,7 @@ fn doc_of(request: &Request) -> u64 {
         | Request::FocusLink { doc, .. }
         | Request::Drop { doc }
         | Request::FindIn { doc, .. } => *doc,
+        Request::Print(print) => print.job,
     }
 }
 
@@ -203,6 +205,16 @@ fn handle(docs: &mut HashMap<u64, Doc>, fonts: &FontContext, request: Request) -
             Some(d) => d.find_in(generation, &text, current),
             None => unknown(doc),
         },
+        Request::Print(asked) => {
+            let job = asked.job;
+            match print::print(*asked, fonts) {
+                Ok(pdf) => vec![Event::Printed { job, pdf }],
+                Err(code) => vec![Event::Error {
+                    doc: Some(job),
+                    code,
+                }],
+            }
+        }
     }
 }
 
