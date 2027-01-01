@@ -2318,6 +2318,55 @@ async fn the_long_conversation() {
     }
 }
 
+/// Every tile of every open mail, as scrolling would ask, painted.
+async fn painted(w: &mut crate::driven::Driven) {
+    use owl_window::reader::{Body, Msg, PageEvent};
+    w.until("its open mails laid out", |w| {
+        w.reader().shown().is_some_and(|s| {
+            s.mails
+                .iter()
+                .filter(|m| m.open)
+                .all(|m| crate::reader::settled(&m.body))
+        })
+    })
+    .await;
+    let pages: Vec<(u64, f32)> = w
+        .window
+        .reader()
+        .shown()
+        .into_iter()
+        .flat_map(|s| s.mails.iter())
+        .filter(|m| m.open)
+        .filter_map(|m| match &m.body {
+            Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
+            _ => None,
+        })
+        .collect();
+    for (doc, height) in &pages {
+        w.update(Message::Reader(Msg::Page(
+            *doc,
+            PageEvent::Paint {
+                y: 0.0,
+                height: *height,
+            },
+        )));
+    }
+    // The tiles come from the reader process, which `settled` does not
+    // wait for.
+    w.until("every tile", |w| {
+        w.reader().shown().is_some_and(|s| {
+            s.mails.iter().filter(|m| m.open).all(|m| match &m.body {
+                Body::Read { doc: Some(doc), .. } => doc
+                    .laid
+                    .as_ref()
+                    .is_none_or(|l| doc.tiles.len() as f32 >= (l.height / 512.0).ceil()),
+                _ => true,
+            })
+        })
+    })
+    .await;
+}
+
 /// #267, beside the mockup's S58: Ctrl+F's field, empty; "jeudi" in
 /// the open mails, then the next place; "comptes", three folded mails
 /// opened, and the first of them scrolled to; "acompte", nothing; both
@@ -2326,42 +2375,7 @@ async fn the_long_conversation() {
 #[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
 async fn the_find_in_the_open_mail() {
     use iced::Size;
-    use owl_window::reader::{Body, FindMsg, Msg, PageEvent};
-
-    /// Every tile of every open mail, as scrolling would ask, painted.
-    async fn painted(w: &mut crate::driven::Driven) {
-        w.until("its open mails laid out", |w| {
-            w.reader().shown().is_some_and(|s| {
-                s.mails
-                    .iter()
-                    .filter(|m| m.open)
-                    .all(|m| crate::reader::settled(&m.body))
-            })
-        })
-        .await;
-        let pages: Vec<(u64, f32)> = w
-            .window
-            .reader()
-            .shown()
-            .into_iter()
-            .flat_map(|s| s.mails.iter())
-            .filter(|m| m.open)
-            .filter_map(|m| match &m.body {
-                Body::Read { doc: Some(doc), .. } => Some((doc.id, doc.laid.as_ref()?.height)),
-                _ => None,
-            })
-            .collect();
-        for (doc, height) in &pages {
-            w.update(Message::Reader(Msg::Page(
-                *doc,
-                PageEvent::Paint {
-                    y: 0.0,
-                    height: *height,
-                },
-            )));
-        }
-        w.settled().await;
-    }
+    use owl_window::reader::{FindMsg, Msg};
 
     let dir = shots();
     for scheme in [Scheme::Light, Scheme::Dark] {
@@ -2416,6 +2430,60 @@ async fn the_find_in_the_open_mail() {
                     (iced::Point::new(1000.0, 500.0), -900.0),
                 );
             }
+        }
+    }
+}
+
+/// #268, beside the mockup's S59: "Imprimer" last in the reader's
+/// toolbar and a printer in each open mail's head; Ctrl+P, the toast
+/// while the reader makes the PDF; both themes. The PDF the (fake)
+/// desktop was handed is written as `s59-printed.pdf`.
+#[tokio::test]
+#[ignore = "the maintainer's screenshots: OWL_SHOTS=<folder> … --run-ignored only"]
+async fn the_print() {
+    use iced::Size;
+    use iced::keyboard::Modifiers;
+    use owl_bench::{Dialog, FakePrint, Sandbox};
+    use owl_window::reader::Msg;
+
+    let dir = shots();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let bus_box = Sandbox::new();
+        let bus = bus_box.bus();
+        let fake = FakePrint::start(&bus, Dialog::Print);
+        let mut s = crate::reader::scene_printing(bus.address()).await;
+        let w = &mut s.w;
+        w.update(Message::Scheme(scheme));
+        w.update(Message::Reader(Msg::Scale(2.0)));
+        w.update(Message::Resized(Size::new(1366.0, 768.0)));
+        s.open("inbox-01-lenoir.eml").await;
+        let w = &mut s.w;
+        painted(w).await;
+        let name = scheme_name(scheme);
+        let shot = |w: &crate::driven::Driven, what: &str| {
+            shoot(
+                &dir,
+                &format!("s59-{what}-{name}"),
+                (1366.0, 768.0),
+                w.window.look(),
+                w.window.view(),
+            );
+        };
+        shot(w, "bar");
+        let ctrl_p = w
+            .window
+            .key_pressed(crate::keyboard::Layout::French.holding(Modifiers::CTRL, "p"))
+            .expect("Ctrl+P is read");
+        w.update(ctrl_p);
+        w.until("the toast while the reader makes it", |w| {
+            w.toast().is_some()
+        })
+        .await;
+        shot(w, "preparing");
+        w.until("handed to the desktop", |_| !fake.printed().is_empty())
+            .await;
+        if scheme == Scheme::Light {
+            std::fs::write(dir.join("s59-printed.pdf"), &fake.printed()[0].bytes).unwrap();
         }
     }
 }

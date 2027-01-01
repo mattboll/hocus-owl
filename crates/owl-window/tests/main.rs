@@ -22,6 +22,7 @@ mod list;
 mod mailto;
 mod motion;
 mod notify;
+mod printing;
 mod read_only;
 mod reader;
 mod reading;

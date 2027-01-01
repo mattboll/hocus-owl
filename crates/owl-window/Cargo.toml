@@ -110,6 +110,8 @@ owl-secrets.workspace = true
 # The tests seed stores as the copy writes them; the window itself never
 # depends on the sync.
 owl-sync.workspace = true
+# The PDF handed to the fake Print portal, read back.
+pdf-extract.workspace = true
 rustix = { workspace = true, features = ["process"] }
 # The journal counted as readers read it: empty after every flow.
 rusqlite.workspace = true

@@ -4814,6 +4814,7 @@ dependencies = [
  "owl-sync",
  "owl-types",
  "owl-words",
+ "pdf-extract",
  "raw-window-handle",
  "ref-cast",
  "rusqlite",
