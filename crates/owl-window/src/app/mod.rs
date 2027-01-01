@@ -48,7 +48,7 @@ use crate::theme::{Accent, Look, Scheme};
 use crate::ui::motion::{Pace, Tween};
 use described::{Accessible, a11y_events};
 pub use keys::{GO_WAIT, Go};
-use keys::{Map, chooser_key, escape_from_field};
+use keys::{Map, chooser_key, escape_from_field, escape_from_find};
 pub use unsubscribing::Msg as UnsubscribeMsg;
 pub use upgrading::Asked;
 use upgrading::Upgrade;
@@ -550,6 +550,8 @@ impl Window {
             None
         } else if self.composing.is_open() {
             Some(Map::BesideComposer)
+        } else if self.reader.finding() {
+            Some(Map::Finding)
         } else {
             Some(Map::Alone)
         }
@@ -614,6 +616,8 @@ impl Window {
             // The Plus tard chooser's field keeps its keys, Escape too.
             if self.choosing() {
                 all.push(iced::event::listen_with(chooser_key));
+            } else if self.reader.finding() {
+                all.push(iced::event::listen_with(escape_from_find));
             } else if self.search.is_shown() {
                 all.push(iced::event::listen_with(escape_from_field));
             }

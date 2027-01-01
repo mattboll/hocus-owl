@@ -59,6 +59,16 @@ pub enum Request {
     FocusLink { doc: u64, index: usize },
     /// Forgets a mail.
     Drop { doc: u64 },
+    /// Find in the open mail (gmail-misses.md, section 3.3): every place
+    /// `text` is in the mail's visible text marked, the `current`th
+    /// stronger; answered with `found`. Empty text clears the marks. The
+    /// same text again only moves the current mark.
+    FindIn {
+        doc: u64,
+        generation: u64,
+        text: String,
+        current: Option<usize>,
+    },
 }
 
 /// A mail to lay out.
@@ -179,6 +189,16 @@ pub enum Event {
     Error {
         doc: Option<u64>,
         code: ErrorCode,
+    },
+    /// What `find_in` found: how many places, the current one's box, and
+    /// whether the folded quoted history holds the text too (the window
+    /// unfolds it).
+    Found {
+        doc: u64,
+        generation: u64,
+        count: usize,
+        current: Option<Rect>,
+        folded: bool,
     },
 }
 
@@ -311,6 +331,12 @@ enum RequestHead {
     Drop {
         doc: u64,
     },
+    FindIn {
+        doc: u64,
+        generation: u64,
+        text: String,
+        current: Option<usize>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -352,6 +378,13 @@ enum EventHead {
     Error {
         doc: Option<u64>,
         code: ErrorCode,
+    },
+    Found {
+        doc: u64,
+        generation: u64,
+        count: usize,
+        current: Option<Rect>,
+        folded: bool,
     },
 }
 
@@ -472,6 +505,20 @@ impl Request {
                 &[],
             ),
             Request::Drop { doc } => frame(&RequestHead::Drop { doc: *doc }, &[]),
+            Request::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            } => frame(
+                &RequestHead::FindIn {
+                    doc: *doc,
+                    generation: *generation,
+                    text: text.clone(),
+                    current: *current,
+                },
+                &[],
+            ),
         }
     }
 
@@ -525,6 +572,17 @@ impl Request {
             RequestHead::Pointer { doc, x, y, kind } => Request::Pointer { doc, x, y, kind },
             RequestHead::FocusLink { doc, index } => Request::FocusLink { doc, index },
             RequestHead::Drop { doc } => Request::Drop { doc },
+            RequestHead::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            } => Request::FindIn {
+                doc,
+                generation,
+                text,
+                current,
+            },
         })
     }
 }
@@ -570,6 +628,22 @@ impl Event {
                 },
                 &[],
             ),
+            Event::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            } => frame(
+                &EventHead::Found {
+                    doc: *doc,
+                    generation: *generation,
+                    count: *count,
+                    current: *current,
+                    folded: *folded,
+                },
+                &[],
+            ),
         }
     }
 
@@ -593,6 +667,19 @@ impl Event {
             EventHead::Hover { doc, link, rect } => Event::Hover { doc, link, rect },
             EventHead::Selection { doc, text } => Event::Selection { doc, text },
             EventHead::Error { doc, code } => Event::Error { doc, code },
+            EventHead::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            } => Event::Found {
+                doc,
+                generation,
+                count,
+                current,
+                folded,
+            },
         })
     }
 }
@@ -678,6 +765,27 @@ mod tests {
             },
         });
         round_trip_request(Request::Drop { doc: 7 });
+        round_trip_request(Request::FindIn {
+            doc: 7,
+            generation: 3,
+            text: "délai".into(),
+            current: Some(2),
+        });
+        let found = Event::Found {
+            doc: 7,
+            generation: 3,
+            count: 4,
+            current: Some(Rect {
+                x: 1.0,
+                y: 2.0,
+                w: 3.0,
+                h: 4.0,
+            }),
+            folded: true,
+        };
+        let bytes = found.encode().unwrap();
+        let (kind, payload) = read_frame(&mut bytes.as_slice()).unwrap().unwrap();
+        assert_eq!(Event::decode(kind, &payload).unwrap(), found);
         let tile = Event::Tile(Tile {
             doc: 7,
             y: 512,

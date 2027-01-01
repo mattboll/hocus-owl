@@ -71,12 +71,10 @@ owl-words.workspace = true
 # Remote images over https, after the user's gesture (reader/web.rs),
 # verified by the system's certificates (owl-net's configuration).
 owl-net.workspace = true
-rustls.workspace = true
 # A link's answers, typed; the survey's facts a store keeps (JSON).
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "net", "process", "rt", "sync", "time"] }
-tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # Google's pages for an account, remote images' and the file chooser's

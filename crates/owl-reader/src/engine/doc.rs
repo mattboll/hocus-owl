@@ -25,6 +25,7 @@ use peniko::{Color, Fill};
 
 use super::breaks;
 use super::inspect::{Inspection, Numbering, inspect};
+use super::marks::{self, Finding};
 use super::quirks::{self, Mode};
 use super::select::{self, Place, Span, Unit};
 use super::{fold, normal, tables};
@@ -123,6 +124,12 @@ pub struct Doc {
     sent: BTreeSet<u32>,
     /// The line the quoted history folds to.
     fold: Option<Fold>,
+    /// The elements whose own text is hidden.
+    hidden_in: std::collections::HashSet<NodeId>,
+    /// The page's colour scheme: the find's marks are drawn for it.
+    paper: Theme,
+    /// The find in the open mail: what it found, and the current place.
+    finding: Option<Finding>,
     /// What its layout's passes cost (#229).
     #[cfg_attr(not(test), expect(dead_code, reason = "the tests count them"))]
     relayouts: Relayouts,
@@ -136,6 +143,8 @@ struct Fold {
     hidden: Vec<usize>,
     /// The links before it.
     after: usize,
+    /// Its lines while folded.
+    text: String,
 }
 
 fn scheme(theme: Theme) -> ColorScheme {
@@ -429,7 +438,11 @@ impl Doc {
                 open: f.open,
                 hidden: f.hidden,
                 after: inspection.fold_after,
+                text: f.text,
             }),
+            hidden_in: inspection.hidden_in.clone(),
+            paper: theme,
+            finding: None,
             relayouts,
         };
         (doc, inspection)
@@ -512,6 +525,7 @@ impl Doc {
             .unwrap_or_default();
         let background = self.background;
         let scale = self.scale;
+        let (finding, paper, roots) = (self.finding.as_ref(), self.paper, &self.text_boxes);
         let doc: &mut BaseDocument = &mut self.html;
         doc.set_viewport_scroll(Point { x: 0.0, y: css_top });
         let rgba = render_to_buffer::<VelloCpuImageRenderer, _>(
@@ -525,6 +539,14 @@ impl Doc {
                     AntiAliasing::Enabled,
                 );
                 paint_scene(scene, doc, dpr, w_dev, h_dev, 0, 0);
+                if let Some(finding) = finding {
+                    let at = marks::TileAt {
+                        css_top,
+                        dpr,
+                        height: f64::from(h_dev),
+                    };
+                    marks::paint(scene, doc, roots, finding, paper, &at);
+                }
                 let stroke = Stroke::new(2.0 * f64::from(scale));
                 for r in &ring {
                     scene.stroke(
@@ -834,6 +856,80 @@ impl Doc {
             rect: Some(rect),
         });
         Some(events)
+    }
+
+    /// Find in the open mail: every place `text` is marked, the
+    /// `current`th stronger; what changed painted again. The same text
+    /// again only moves the current mark.
+    pub fn find_in(
+        &mut self,
+        generation: u64,
+        text: &str,
+        current: Option<usize>,
+    ) -> Vec<protocol::Event> {
+        let needle = crate::find::needle(text);
+        let extent = |f: &Finding, only: Option<Option<usize>>| {
+            f.hits
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| only.is_none_or(|c| c == Some(*n)))
+                .filter_map(|(_, h)| h.extent())
+                .reduce(|(a0, a1), (b0, b1)| (a0.min(b0), a1.max(b1)))
+        };
+        let same = self.finding.as_ref().is_some_and(|f| f.text == text);
+        let changed = if same {
+            let Some(f) = self.finding.as_mut() else {
+                return Vec::new();
+            };
+            let old = extent(f, Some(f.current));
+            f.current = current.filter(|c| *c < f.hits.len());
+            Self::union(old, extent(f, Some(f.current)))
+        } else {
+            let old = self.finding.as_ref().and_then(|f| extent(f, None));
+            self.finding = needle.as_ref().map(|needle| {
+                let hits = marks::hits(
+                    &self.html,
+                    &self.text_boxes,
+                    &self.hidden_in,
+                    self.fold.as_ref().map(|f| f.line),
+                    needle,
+                );
+                Finding {
+                    text: text.to_owned(),
+                    current: current.filter(|c| *c < hits.len()),
+                    hits,
+                }
+            });
+            Self::union(old, self.finding.as_ref().and_then(|f| extent(f, None)))
+        };
+        let z = self.zoom;
+        let mut events: Vec<protocol::Event> = self
+            .repaint(changed.map(|(a, b)| (a * z, b * z)))
+            .into_iter()
+            .map(protocol::Event::Tile)
+            .collect();
+        let finding = self.finding.as_ref();
+        let current = finding
+            .and_then(|f| f.hits.get(f.current?))
+            .and_then(marks::Hit::bounds)
+            .map(|b| protocol::Rect {
+                x: b.x0 as f32 * z,
+                y: b.y0 as f32 * z,
+                w: b.width() as f32 * z,
+                h: b.height() as f32 * z,
+            });
+        let folded = match (&needle, &self.fold) {
+            (Some(needle), Some(fold)) => !fold.open && crate::find::holds(&fold.text, needle),
+            _ => false,
+        };
+        events.push(protocol::Event::Found {
+            doc: self.id,
+            generation,
+            count: finding.map_or(0, |f| f.hits.len()),
+            current,
+            folded,
+        });
+        events
     }
 
     /// The box around link `index`'s fragments, logical pixels.

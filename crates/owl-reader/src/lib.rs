@@ -6,6 +6,7 @@
 //! the `engine` feature, for the program.
 
 pub mod client;
+pub mod find;
 pub mod fonts;
 pub mod protocol;
 

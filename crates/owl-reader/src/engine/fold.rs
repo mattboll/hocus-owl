@@ -44,6 +44,9 @@ pub struct Folded {
     /// The remote images of the history while it is folded, by their
     /// places in the cleaning's list: not fetched until it unfolds.
     pub hidden: Vec<usize>,
+    /// The history's lines while it is folded: where the find in the
+    /// open mail looks before it is unfolded (gmail-misses.md, 3.2).
+    pub text: String,
 }
 
 /// Where the content starts: the mail's card, or our page's text.
@@ -623,6 +626,7 @@ pub fn fold(doc: &mut BaseDocument, history: &History, paper: Theme) -> Option<F
         open,
         label,
         hidden: images,
+        text: if open { String::new() } else { raw.join("\n") },
     })
 }
 

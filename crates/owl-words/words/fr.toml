@@ -697,6 +697,17 @@ text_big = "trop gros pour lire son texte"
 text_encrypted = "chiffré : son nom seulement"
 text_failed = "texte illisible : son nom seulement"
 
+# Chercher dans le mail ouvert, Ctrl+F (gmail-misses.md, section 3.2).
+find_placeholder = "Chercher dans cette conversation"
+find_of = "{at} sur {count}"
+find_none = "Aucun résultat"
+find_not_copied = { one = "({n} mail pas encore copié)", other = "({n} mails pas encore copiés)" }
+find_previous = "Précédent"
+find_previous_key = "Maj+Entrée"
+find_next = "Suivant"
+find_next_key = "Entrée"
+find_close = "Fermer"
+
 [refusal]
 protocol = "Le processus de fond de Hocus Owl est d’une autre version : redémarre-le."
 no_such_account = "Ce compte n’est plus dans Hocus Owl."
