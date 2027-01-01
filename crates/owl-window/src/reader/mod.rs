@@ -478,6 +478,8 @@ pub struct Reader {
     toggled: Option<(LocalId, std::time::Instant)>,
     /// The print asked of the reader process, until it answers.
     printing: Option<u64>,
+    /// That print, while folded mails of it are read from the store.
+    print_pending: Option<printing::Pending>,
     /// The invitations whose guests are listed.
     guests: HashSet<LocalId>,
 }
@@ -508,6 +510,7 @@ impl Reader {
             sheet: None,
             popover: false,
             printing: None,
+            print_pending: None,
             hover: None,
             focus: None,
             pressed: None,
@@ -963,13 +966,16 @@ impl Reader {
                 body,
             } => {
                 if !self.generation_is(generation) {
-                    return Task::none();
+                    return self.print_body_came(generation);
                 }
                 if let Some(mail) = self.mail_mut(message) {
                     mail.body = body;
                 }
                 self.load(message);
-                self.find_body_came(message)
+                Task::batch([
+                    self.find_body_came(message),
+                    self.print_body_came(generation),
+                ])
             }
             Msg::Page(doc, event) => self.page(doc, event),
             Msg::Toggle(message) => {

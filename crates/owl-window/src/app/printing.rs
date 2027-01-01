@@ -92,16 +92,29 @@ impl Window {
                     .and_then(|s| self.address(&s.account))
                     .unwrap_or_default();
                 let clock = self.clock;
-                match self.reader.print(which, prepared.paper, account, &clock) {
-                    Some(job) => {
+                let reader_account = self.reader_account();
+                let cx = super::reader_cx(
+                    self.lang,
+                    &self.link,
+                    &self.accounts,
+                    reader_account.as_ref(),
+                );
+                match self
+                    .reader
+                    .print(which, prepared.paper, account, &clock, &cx)
+                {
+                    Some((job, reading)) => {
                         self.printing.job = Some((job, prepared.token));
                         let said = words::PREPARING.get(lang).to_owned();
                         self.printing.preparing = Some(said.clone());
                         self.triage.toast = Some(Toast::said(said));
+                        reading.map(Message::Reader)
                     }
-                    None => self.print_failed(Some(ErrorCode::Render)),
+                    None => {
+                        self.print_failed(Some(ErrorCode::Render));
+                        Task::none()
+                    }
                 }
-                Task::none()
             }
             Msg::Prepared {
                 answer: Ok(None), ..

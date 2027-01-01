@@ -8,7 +8,9 @@ use owl_store::Person;
 use owl_types::LocalId;
 use owl_words::{Lang, print as words, when};
 
-use super::{Body, Images, Mail, Reader};
+use iced::Task;
+
+use super::{Body, Ctx, Images, Mail, Msg, Reader};
 use crate::clock::Clock;
 
 /// A person as a print's head writes them: their name, else their
@@ -36,22 +38,111 @@ fn date(lang: Lang, clock: &Clock, seconds: i64) -> String {
     )
 }
 
+/// A print asked while some of its mails (folded ones) were not read
+/// from the store yet: sent to the reader process once they are.
+#[derive(Debug)]
+pub(super) struct Pending {
+    job: u64,
+    /// The conversation shown when it was asked.
+    generation: u64,
+    which: Option<LocalId>,
+    paper: Paper,
+    account: String,
+    clock: Clock,
+}
+
 impl Reader {
     /// Asks the reader process for `which` mail's print, or the whole
-    /// conversation's, on `paper`; the job's number, none when nothing is
-    /// shown or no reader runs.
+    /// conversation's, on `paper`, once every mail of it is read from the
+    /// store (the folded ones are read here); the job's number and the
+    /// reading, none when nothing is shown or no reader runs.
     pub fn print(
         &mut self,
         which: Option<LocalId>,
         paper: Paper,
         account: String,
         clock: &Clock,
-    ) -> Option<u64> {
+        cx: &Ctx<'_>,
+    ) -> Option<(u64, Task<Msg>)> {
         if !matches!(self.process, super::Process::Ready { .. }) {
             return None;
         }
-        let lang = self.lang;
         let shown = self.shown.as_ref()?;
+        let chosen: Vec<&Mail> = shown
+            .mails
+            .iter()
+            .filter(|m| which.is_none_or(|id| m.read.id == id))
+            .collect();
+        if chosen.is_empty() {
+            return None;
+        }
+        let unread: Vec<LocalId> = chosen
+            .iter()
+            .filter(|m| matches!(m.body, Body::Waiting))
+            .map(|m| m.read.id)
+            .collect();
+        let job = self.next_doc;
+        self.next_doc += 1;
+        self.printing = Some(job);
+        let pending = Pending {
+            job,
+            generation: shown.generation,
+            which,
+            paper,
+            account,
+            clock: *clock,
+        };
+        if unread.is_empty() {
+            self.send_print(pending);
+            return Some((job, Task::none()));
+        }
+        self.print_pending = Some(pending);
+        let reads = unread
+            .into_iter()
+            .map(|id| self.read_body(id, cx.client.clone()));
+        Some((job, Task::batch(reads)))
+    }
+
+    /// A body came for the conversation `generation`: the print waiting
+    /// for it sent once nothing it holds is still being read, or failed
+    /// when another conversation is shown by now.
+    pub(super) fn print_body_came(&mut self, generation: u64) -> Task<Msg> {
+        let Some(pending) = self.print_pending.take() else {
+            return Task::none();
+        };
+        if pending.generation != generation || !self.generation_is(generation) {
+            self.printing = None;
+            return Task::done(Msg::Printed {
+                job: pending.job,
+                pdf: Err(ErrorCode::Render),
+            });
+        }
+        let waiting = self.shown.as_ref().is_some_and(|s| {
+            s.mails.iter().any(|m| {
+                pending.which.is_none_or(|id| m.read.id == id) && matches!(m.body, Body::Waiting)
+            })
+        });
+        if waiting {
+            self.print_pending = Some(pending);
+        } else {
+            self.send_print(pending);
+        }
+        Task::none()
+    }
+
+    fn send_print(&mut self, pending: Pending) {
+        let Pending {
+            job,
+            which,
+            paper,
+            account,
+            clock,
+            ..
+        } = pending;
+        let lang = self.lang;
+        let Some(shown) = self.shown.as_ref() else {
+            return;
+        };
         let total = shown.mails.len();
         let chosen: Vec<(usize, &Mail)> = shown
             .mails
@@ -67,8 +158,7 @@ impl Reader {
                     count: total.to_string(),
                 },
             ),
-            (Some(_), None) => return None,
-            (None, _) => words::count(lang, total as u64),
+            _ => words::count(lang, total as u64),
         };
         let subject = chosen
             .first()
@@ -76,11 +166,8 @@ impl Reader {
             .unwrap_or_default();
         let mails = chosen
             .iter()
-            .map(|(_, mail)| self.print_mail(mail, clock))
+            .map(|(_, mail)| self.print_mail(mail, &clock))
             .collect();
-        let job = self.next_doc;
-        self.next_doc += 1;
-        self.printing = Some(job);
         self.send(Request::Print(Box::new(Print {
             job,
             paper,
@@ -89,7 +176,6 @@ impl Reader {
             count,
             mails,
         })));
-        Some(job)
     }
 
     fn print_mail(&self, mail: &Mail, clock: &Clock) -> PrintMail {
@@ -144,6 +230,7 @@ impl Reader {
     pub(super) fn printed(&mut self, job: u64) -> bool {
         if self.printing == Some(job) {
             self.printing = None;
+            self.print_pending = None;
             true
         } else {
             false
